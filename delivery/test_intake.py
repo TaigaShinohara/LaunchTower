@@ -304,7 +304,7 @@ class IntakeTests(unittest.TestCase):
 
         self.settings.update(platform="android", track="alpha")
         self.register()
-        with patch("launchtower.store_readback", return_value={"source": "play_api", "outcome": "observed",
+        with patch("launchtower.store_readback", return_value={"source": "play_api", "version": self.settings["version"], "play_track": "alpha", "outcome": "observed",
                    "state": "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW", "versionCode": "108"}), \
              patch("stores.Google") as api:
             plan = self.call("resume", phase="test", prepare=False, store=True, device=None, device_id=None)["resume"]

@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import appleauth
@@ -1122,7 +1122,7 @@ class Google:
 
     def status(self, release):
         track = play_track_name(release)
-        result = self.client.request(f"/androidpublisher/v3/applications/{self.app}/tracks/{track}/releases")
+        result = self.client.request(f"/androidpublisher/v3/applications/{self.app}/tracks/{quote(track, safe='')}/releases")
         versions = []
         track_builds = set()
         for item in result.get("releases", []):
@@ -1134,7 +1134,7 @@ class Google:
                                      "versionCode": release["build"]})
         if len(versions) > 1:
             raise StoreError("同じversionCodeが複数の配信に含まれています。Play Consoleで確認してください。")
-        return {"app": self.app, "track": release["track"],
+        return {"app": self.app, "track": release["track"], "play_track": track,
                 **(versions[0] if versions else {"state": "not_observed", "other_builds": sorted(track_builds)})}
 
     def is_published(self, release, remote):

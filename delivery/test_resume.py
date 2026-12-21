@@ -47,9 +47,26 @@ class ResumeTests(unittest.TestCase):
             "stage": stage, "device": "Phone", "note": "fixture evidence", "outcome": "pass", "source": "tester",
             "operation": None, "os": None, "version": None, "build": None, "build_source": None, **kwargs})
 
+    def published_on_play(self, release):
+        from stores import play_track_name
+        from launchtower import save_readback
+        save_readback(self.db, self.profile["targets"]["android"], release, "test_store", "", {
+            "source": "play_api", "outcome": "observed", "version": release["version"],
+            "play_track": play_track_name(release), "versionCode": release["build"],
+            "state": "RELEASE_LIFECYCLE_STATE_PUBLISHED"})
+
+    def test_manual_distribution_is_not_play_proof(self):
+        release = self.release("android", "internal")
+        self.observe(release, "distribution", device=None, source="store")
+        self.assertEqual(self.resume(release)["steps"][0]["code"], "distribution")
+        self.published_on_play(release)
+        self.assertEqual(self.resume(release)["steps"][0]["code"], "participation")
+        with patch("launchtower.store_readback", return_value={"source": "play_api", "outcome": "unconfirmed"}):
+            self.assertEqual(self.resume(release, store=True)["steps"][0]["state"], "blocked")
+
     def test_test_waiting_still_exposes_independent_audits_and_device_scope(self):
         release = self.release("android", "internal", test_plan={"Phone": ["Open PDF", "Reopen after restart"]})
-        self.observe(release, "distribution", device=None, source="store")
+        self.published_on_play(release)
         self.observe(release, "participation")
         self.observe(release, "availability", note="Item not found", outcome="blocked")
         plan = self.resume(release)
@@ -97,7 +114,7 @@ class ResumeTests(unittest.TestCase):
         self.profile["repo"] = str(self.folder / "missing-project")
         save_config(self.db, "profiles", self.profile)
         release = self.release("android", "internal")
-        receipt = {"source": "play_api", "outcome": "observed", "state": "RELEASE_LIFECYCLE_STATE_PUBLISHED"}
+        receipt = {"source": "play_api", "versionCode": release["build"], "version": release["version"], "play_track": "qa", "outcome": "observed", "state": "RELEASE_LIFECYCLE_STATE_PUBLISHED"}
         with patch("launchtower.store_readback", return_value=receipt):
             result = self.resume(release, store=True, prepare=True)
         self.assertTrue(result["local_issue"])
@@ -149,7 +166,7 @@ class ResumeTests(unittest.TestCase):
 
     def test_test_complete_requires_identity_even_after_qa_passes(self):
         release = self.release("android", "internal", test_plan={"Phone": ["Open PDF"]})
-        self.observe(release, "distribution", device=None, source="store")
+        self.published_on_play(release)
         for stage in ("participation", "availability", "installation"):
             self.observe(release, stage)
         self.observe(release, "qa", operation="Open PDF")
@@ -287,7 +304,7 @@ class ResumeTests(unittest.TestCase):
         self.profile["targets"]["android"]["qa_command"] = ["fixture-qa"]
         save_config(self.db, "profiles", self.profile)
         release = self.release("android", "alpha", build="110", test_plan={"Phone": ["Open PDF"]})
-        self.observe(release, "distribution", device=None, source="store")
+        self.published_on_play(release)
         self.observe(release, "participation")
         self.observe(release, "availability", outcome="waiting", note="Opted in; delivery not yet available")
         artifact = {"name": "artifact", "state": "pass", "sha256": "c" * 64}
@@ -445,7 +462,7 @@ class ResumeTests(unittest.TestCase):
     def test_play_production_conflict_reopens_alpha_defect_and_prevents_deferral(self):
         alpha = self.release("android", "alpha", build="110", test_plan={"Phone": ["Open PDF"]})
         production = self.release("android", "production", build="110")
-        self.observe(alpha, "distribution", device=None, source="store")
+        self.published_on_play(alpha)
         self.observe(alpha, "participation")
         self.observe(alpha, "availability")
         self.observe(alpha, "installation", version="1.0.12", build="110", build_source="device")

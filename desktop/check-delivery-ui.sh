@@ -57,7 +57,8 @@ import sys
 
 repo, fixture = map(Path, sys.argv[1:])
 profile = {"id": "fixture", "name": "Launch Tower UI Fixture", "repo": str(repo), "targets": {
-    "android": {"bundle": "org.example.fixture", "build_method": "ci"},
+    "android": {"bundle": "org.example.fixture", "build_method": "ci",
+                "store_id": "org.example.fixture", "provider": "fixture"},
     "ios": {"bundle": "org.example.fixture", "build_method": "ci", "store_id": "123", "provider": "fixture"}
 }}
 (fixture / "profile.json").write_text(json.dumps(profile))
@@ -77,6 +78,26 @@ gate record-store-conditions fixture/ios/1.0.12/108/production \
     --values-json '{"agreements":"active","regions":["JP"]}'
 id=fixture/android/1.0.12/108/internal
 gate test-link "$id" --url https://play.google.com/apps/testing/org.example.fixture
+# 配信メモだけでは対象版の証明にならない。検査用のPlay応答を通常の照合処理に渡す。
+python3 - "$tools" "$workspace" "$id" <<'PYTHON'
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+from launchtower_engine import database, fetch, save_store_reading, store_readback
+
+with database(Path(sys.argv[2])) as db, patch("stores.Client") as client:
+    release = fetch(db, "releases", sys.argv[3])
+    target = fetch(db, "profiles", "fixture")["targets"]["android"]
+    client.return_value.request.return_value = {"releases": [
+        {"track": "qa", "activeArtifacts": [{"versionCode": 108}],
+         "releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_PUBLISHED"}]}
+    result = store_readback(target, release, "test")
+    if result.get("versionCode") != "108":
+        sys.exit("検査用の内部テスト版を照合できません")
+    save_store_reading(db, target, release, "test", result)
+PYTHON
 gate record-test "$id" distribution --outcome pass --source store --note '対象トラックが有効'
 gate record-test "$id" participation --outcome pass --source tester --device 'Android QA' --note '参加した'
 gate record-test "$id" availability --outcome blocked --source tester --device 'Android QA' --note 'アイテムが見つからない'

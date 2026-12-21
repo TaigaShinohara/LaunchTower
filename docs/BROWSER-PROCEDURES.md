@@ -226,3 +226,11 @@ A rule not yet read from an official page is shown as unconfirmed with the page 
 ## Price and in-app products
 
 Run `play-script <ID>` for the Play app price and `product-script <ID>` for the products of either store. Ask for everything under `decide` at once, then show the person each Product ID and amount and wait for a yes before saving: an ID cannot be changed or reused. Read back the ID, type, price and state. Tax and bank details, agreements, activation and submission stay with the person.
+
+### Play のトラックとビルドを読み戻す
+
+Android の `record-readback`（test_store / production_store）と `record-store-state`（release）は、Mac の Google Chrome の最前面のタブを読み取る。指定した管理画面 URL と同じアプリで、対象リリースを1件だけ表示する。URL にクエリやフラグメントを含めない。入力した版、ビルド、状態は照合用で、入力だけでは確認済みにならない。
+
+トラック列（または選択中のタブ）、バージョンコード列、ステータス列のある表を対象とする。読み取りに必要な Apple Events の権限がない場合、読み込み中、複数候補、未知の表示形式、不一致の場合は停止する。設定は自動変更しない。対象画面を確認して同じコマンドで読み直す。実画面の対応範囲は次の承認済み案件で確認する。
+
+API でストア上の状態を照会するには `resume <ID> --store` を使う。画面の照合に失敗した場合は、API の成功や過去の記録、手入力の配信メモでは解除できない。新しい画面の照合が必要になる。照合自体は審査提出や公開を行わない。
