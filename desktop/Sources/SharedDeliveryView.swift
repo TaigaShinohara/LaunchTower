@@ -762,7 +762,7 @@ struct SharedDeliveryView: View {
         }
     }
 
-    var body: some View {
+    private var columns: some View {
         HSplitView {
             // シンプル表示では、一覧の列をたたむ。「アプリ一覧」で出し、行を選ぶとまたたたむ。
             if simpleRelease == nil || showList {
@@ -923,6 +923,10 @@ struct SharedDeliveryView: View {
             }
             .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var workspaceView: some View {
+        columns
         // 案件がないうちは現在地に出すものがない。シンプル表示でも出さない。どちらも開閉の好みは変えない。
         .inspector(isPresented: Binding(get: { showJourney && hasRail && railReady && !simple },
                                         set: { if hasRail && !simple { showJourney = $0 } })) {
@@ -953,6 +957,10 @@ struct SharedDeliveryView: View {
         .onChange(of: handoffData) { _, _ in recomputeArranged() }
         .onChange(of: scopeFilter) { _, _ in recomputeArranged() }
         .onChange(of: arrangeTrigger, initial: true) { _, _ in recomputeArranged() }
+    }
+
+    private var registrationView: some View {
+        workspaceView
         .sheet(item: $aliasTarget) { target in
             AliasSheet(original: target.name, save: { aliases.set($0, for: target.id) }, alias: aliases[target.id] ?? "")
         }
@@ -980,12 +988,20 @@ struct SharedDeliveryView: View {
             DeliveryCheckAnchor(id: busy ? "delivery-busy" : "delivery-idle").allowsHitTesting(false)
         }
         #endif
+    }
+
+    private var monitoredView: some View {
+        registrationView
         .onChange(of: busy) { _, working in if !working { startRegistered() } }
         .onChange(of: monitor.revision) { _, _ in reloadQueuedList() }
         .onChange(of: monitor.destination, initial: true) { _, id in
             if id != nil && listLoad.attempted { reloadQueuedList() }
         }
         .onChange(of: busy) { _, working in if !working { selectNotice() } }
+    }
+
+    private var confirmationView: some View {
+        monitoredView
         .alert(storeRun?.title ?? "", isPresented: Binding(get: { storeRun != nil }, set: { if !$0 { storeRun = nil } }),
                presenting: storeRun) { item in
             Button(item.toStore ? "下書きまで進める" : "点検とビルドを進める") { startRun(item) }
@@ -1001,6 +1017,10 @@ struct SharedDeliveryView: View {
         } message: { item in
             Text(item.message)
         }
+    }
+
+    private var selectionView: some View {
+        confirmationView
         .onChange(of: simple) { _, _ in review = nil }
         .onChange(of: selectedID) { _, _ in review = nil; showDetails = false; jump = Jump()
             if let release = selected {
@@ -1019,6 +1039,10 @@ struct SharedDeliveryView: View {
                 )
             }
         }
+    }
+
+    private var approvalView: some View {
+        selectionView
         .sheet(item: $pending) { item in
             VStack(alignment: .leading, spacing: 12) {
                 Text(item.arguments[0] == "submit" ? "審査に提出する内容を確認" : "本番公開の内容を確認").font(.title2.bold())
@@ -1061,6 +1085,10 @@ struct SharedDeliveryView: View {
                 perform(["intake", item.id, "--revision", item.intake.revision, "--answers-json", String(decoding: data, as: UTF8.self)])
             }
         }
+    }
+
+    private var preflightView: some View {
+        approvalView
         .sheet(isPresented: $showPreflight) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("始める前の確認").font(.title2.bold())
@@ -1134,6 +1162,10 @@ struct SharedDeliveryView: View {
             .padding(22)
             .frame(width: 490)
         }
+    }
+
+    private var reviewView: some View {
+        preflightView
         .sheet(item: $findingReview) { item in
             VStack(alignment: .leading, spacing: 12) {
                 Text("指摘の確認結果を記録").font(.title2.bold())
@@ -1175,6 +1207,10 @@ struct SharedDeliveryView: View {
                 else { perform(command) }
             }
         }
+    }
+
+    var body: some View {
+        reviewView
         .sheet(isPresented: $showPacket) {
             let play = releases.first { $0.id == packetID && $0.platform == "android" }
             VStack(alignment: .leading, spacing: 14) {
