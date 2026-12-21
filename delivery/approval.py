@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from intake import WORLDWIDE, WORLDWIDE_LABEL, summary_rows
-from workflow import CHECK_LABELS, TEST_LABELS
+from workflow import CHECK_LABELS, NON_GATING, TEST_LABELS
 
 
 LISTING_FIELDS = {
@@ -63,6 +63,50 @@ def section(code, title, rows):
     return {"id": code, "title": title, "rows": [{"label": label, "value": value} for label, value in rows]}
 
 
+def play_effect(release, state, action):
+    overview = "Play Console の Publishing overview"
+    if action == "publish":
+        return f"製品版の公開を判断します。{overview} で対象版と一緒に公開される変更を確認し、本人が公開してください。"
+    scope = f"{overview} で、保存済みの未送信の変更も同時に審査に送られないか確認してください。"
+    if release.get("first") is True:
+        return "初回の製品版は Play Console で提出します。審査承認後に自動公開される可能性があります。" + scope
+    if release.get("first") is not False:
+        return "製品版の初回公開か更新かを確かめ、審査後の公開条件を確認してください。" + scope
+    settings = state.get("draft_settings", {})
+    managed = settings.get("managed_publishing")
+    effect = "製品版の更新を審査に提出する前に、内容を確認します。"
+    if release.get("publication") == "manual":
+        effect += "手動公開を選んでいます。Launch Tower からの提出には、24時間以内に「公開の管理」がオンであることを確認した記録が必要です。"
+    if managed is True:
+        effect += "公開の管理は確認時にオンでした。オンの間は審査承認後に本人が公開します。"
+    elif managed is False:
+        effect += "公開の管理は確認時にオフでした。オフのまま Play Console で提出すると審査承認後に自動公開されます。"
+    else:
+        effect += "公開の管理は未確認または確認期限切れです。設定を再確認して記録してください。審査承認後、オンなら本人の公開を待ち、オフなら自動公開されます。"
+    return effect + scope
+
+
+def check_rows(checks, action):
+    # Match require_ready(state, ("publication",)). Publication itself is checked after the operation.
+    rows = []
+    for item in checks:
+        if item["name"] == "publication":
+            continue
+        label = CHECK_LABELS.get(item["name"], item["name"])
+        status = STATE.get(item["state"], item["state"])
+        if item["state"] != "pass":
+            if item.get("category") in NON_GATING:
+                status = "任意・注意（操作を妨げません） · " + status
+            elif item["state"] in ("stale", "not_checked"):
+                status = "必須・再検査 · " + status
+            else:
+                status = ("公開前に必須" if action == "publish" else "提出前に必須") + " · " + status
+            if item.get("message") and item["name"] in ("store_regions", "store_declarations"):
+                status += " · " + item["message"]
+        rows.append((label, status + (" · 追加QA" if item.get("category") == "additional_qa" else "")))
+    return rows
+
+
 def packet_sections(release, target, state, readbacks, action, metadata_digest, linked_testing=()):
     regions = "、".join(release.get("regions") or [])
     if release.get("region_scope") == WORLDWIDE:
@@ -86,9 +130,7 @@ def packet_sections(release, target, state, readbacks, action, metadata_digest, 
                     for key, value in fields.items()]
     image_rows = [(f"{image['locale']} · {image['slot']} · {image['order']}枚目",
                    f"{Path(image['path']).name}\nSHA-256 {image['sha256']}") for image in state["images"]]
-    listed_checks = [(CHECK_LABELS.get(item["name"], item["name"]), STATE.get(item["state"], item["state"])
-                      + (" · 追加QA" if item.get("category") == "additional_qa" else ""))
-                     for item in state["checks"] if item["name"] != "publication"]
+    listed_checks = check_rows(state["checks"], action)
     attestations = [(CHECK_LABELS[name], f"{STATE.get(checks[name]['state'], '未確認')}\n{checks[name]['message']}")
                     for name in ("declarations", "device", "storefront", "qa") if name in checks]
     for test in (state.get("testing"), *linked_testing):
@@ -138,14 +180,10 @@ def packet_sections(release, target, state, readbacks, action, metadata_digest, 
     if not production:
         effect = (f"テストトラック（{release['track']}）へ送る内容を本人が確認します。" if action == "submit" else
                   f"テストトラック（{release['track']}）の公開内容を本人が確認します。") + " 製品版の公開ではありません。"
-    if action == "submit" and release.get("publication") == "automatic":
+    elif release["platform"] == "android":
+        effect = play_effect(release, state, action)
+    elif action == "submit" and release.get("publication") == "automatic":
         effect += " 審査承認後に自動公開します。"
-    if release["platform"] == "android" and action == "submit":
-        effect += " Play Consoleで同時に送信される変更を確認してください。"
-        if release.get("publication") == "manual":
-            effect += " 公開の管理がオフの場合は、審査承認後に自動で公開されます。"
-        if release.get("first"):
-            effect += " 初回は審査後の公開条件まで確認してください。"
     states = state.get("store_states") or []
     store_state_sections = ([section("store_states", "管理画面で読み戻した状態", [
         (f"{row['title']}", f"{row['value']} · {'再確認が必要（ローカルの内容が変わりました）' if row['state'] == 'stale' else '読み戻し済み'}"
@@ -163,7 +201,7 @@ def packet_sections(release, target, state, readbacks, action, metadata_digest, 
         section("images", "掲載画像と順序", image_rows or [("掲載画像", "未確認")]),
         section("evidence", "申告とQAの根拠", attestations),
         *store_state_sections,
-        section("checks", "提出前の確認結果", listed_checks),
+        section("checks", "公開前の確認結果" if action == "publish" else "提出前の確認結果", listed_checks),
         section("store", "ストア照会と操作の範囲",
                 [("ストアの記録", remote_text), ("照会日時", store.get("observed_at") or "未確認"), ("操作", effect)]),
     ]

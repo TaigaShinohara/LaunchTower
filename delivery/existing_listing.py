@@ -71,7 +71,7 @@ def locale_for(code, locales):
     return exact[0] if exact else alike[0] if len(alike) == 1 else None
 
 
-def find(repo, platform, locales):
+def find(repo, platform, locales, trace=None):
     """{file name relative to the listing folder: (text, place it was read from)} for one target."""
     repo, store = Path(repo), "android" if platform == "android" else "apple"
     rows = {}
@@ -110,19 +110,28 @@ def find(repo, platform, locales):
                 field = next((key for key, words in HEADINGS[store].items() if heading.lower() in words), None)
                 if field:
                     add(f"{locale}/{field}.txt", body, path)
+    if trace is not None:
+        for name, found in sorted(rows.items()):
+            if len({value for value, _ in found}) > 1:
+                trace.append(f"{name}　出典が一致せず保留　" + "、".join(sorted({path for _, path in found})))
     return {name: found[0] for name, found in rows.items() if len({value for value, _ in found}) == 1}
 
 
-def fill(repo, platform, locales, folder):
+def fill(repo, platform, locales, folder, trace=None):
     """Write what `find` returns into the listing files that exist and are empty. [{"file", "from"}]"""
     folder, done = Path(folder), []
     if not Path(repo).is_dir() or not folder.is_dir():
         return done
-    for name, (text, place) in sorted(find(repo, platform, locales).items()):
+    for name, (text, place) in sorted(find(repo, platform, locales, trace).items()):
         path = folder / name
         if path.is_file() and not path.is_symlink() and not path.read_text(encoding="utf-8", errors="ignore").strip():
             path.write_text(text + "\n", encoding="utf-8")
             done.append({"file": name, "from": place})
+            if trace is not None:
+                trace.append(f"{name}　転記・本人承認前　{place}")
+        elif trace is not None:
+            state = "既存文を保持" if path.is_file() and not path.is_symlink() else "転記対象外"
+            trace.append(f"{name}　{state}　候補 {place}")
     return done
 
 

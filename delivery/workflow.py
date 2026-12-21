@@ -91,6 +91,11 @@ def apple_build_step(release, results, phase):
 
 def rejection_step(identifier, remote_state, results):
     """App Review rejected the version or an item of its submission. The reason itself is read on the store's screen."""
+    if remote_state == "RELEASE_LIFECYCLE_STATE_NOT_APPROVED":
+        return step("review_feedback", "Play の審査結果と修正を記録", "operator", "blocked",
+                    "Google Play がこのビルドを承認しませんでした。",
+                    f"Play Console のポリシーのステータスで対象版と指摘を確認し、record-rejection {identifier} --note <要点> で記録します。"
+                    "修正後は --fixed <対応内容> で記録し、再点検してから再提出を本人が判断します。")
     found = (results or {}).get("review") or {}
     if found.get("stage") != "rejected":
         return step("review_feedback", "審査結果を確認", "operator", "blocked",
@@ -240,6 +245,17 @@ def held_operations(testing):
     return {(item["device"], item["operation"]) for item in testing.get("qa_decisions", [])} - passed
 
 
+def qa_coverage(release, testing):
+    planned = {(device, op) for device, ops in release.get("test_plan", {}).items() for op in ops}
+    passed = {(row["device"], row["operation"]) for row in testing["stages"]["qa"] if row["outcome"] == "pass"}
+    held = held_operations(testing) & planned
+    missing = planned - passed
+    title = (f"実機QA　合格 {len(planned & passed)}/{len(planned)}・保留 {len(held)}・残り {len(missing - held)}"
+             if planned else "実機QAの計画なし")
+    return {"title": title, "remaining": [f"{d} · {op}" + ("（保留）" if (d, op) in held else "")
+                                      for d, op in sorted(missing)]}
+
+
 def test_record_progress(release, testing):
     """テスト記録の進み具合。計画した端末ごとに、参加・入手・インストール・操作確認の各段階の最新結果を並べる。"""
     stages = testing.get("stages", {})
@@ -323,10 +339,14 @@ def production_steps(release, state, receipt):
         published = any(item["name"] == "publication" and item["state"] == "pass" for item in state["checks"])
         if published:
             return [step("complete", "公開先を確認済み", "none", "complete", "予定地域で対象版の公開を確認しました。", "この版の確認は完了です。")]
-        command = ["verify-publication", identifier] if release["platform"] != "android" and state["regions"] else None
+        plan = state.get("publication_plan") or {}
+        command = (["verify-publication", identifier] if release["platform"] != "android" and
+                   (state["regions"] or plan.get("worldwide")) else None)
+        missing = [code for code in plan.get("regions", []) if plan["countries"][code]["state"] != "confirmed"]
+        instruction = plan.get("issue") or ("未確認の地域: " + "、".join(missing) if missing else "予定地域ごとに対象版の入手を確認する。")
         return [step("publication", "予定地域での入手を確認", "ai" if command else "operator", "ready",
                      "ストアで対象ビルドの公開を確認しました。",
-                     "予定地域ごとに対象版の入手を確認する。", args=command)]
+                     instruction, args=command)]
     review_wait = matches and remote_state in REVIEW_WAIT
     tasks, followups = [], []
     # 対象ビルドが版に紐づいて有効なら、処理の結果は済んだ話として出さない。
@@ -336,6 +356,8 @@ def production_steps(release, state, receipt):
     rejected = ((results or {}).get("review") or {}).get("stage") == "rejected"
     # 直した内容を記録した差し戻しは、下書きと同じように再提出の準備へ進める。
     resubmitting = bool(state.get("rejection_fixed"))
+    if release["platform"] == "android" and state.get("play_fix_needed") and remote_state not in REVIEW_REJECTED:
+        tasks.append(rejection_step(identifier, "RELEASE_LIFECYCLE_STATE_NOT_APPROVED", None))
     if matches and remote_state in REVIEW_REJECTED or rejected:
         if not resubmitting:
             tasks.append(rejection_step(identifier, remote_state, results))
@@ -385,7 +407,16 @@ def production_steps(release, state, receipt):
         task["check_category"] = check.get("category", "required")
         (followups if task["check_category"] in NON_GATING else tasks).append(task)
     if matches and remote_state in REVIEW_APPROVED and not rejected:
-        # ストアが承認した版は、公開の本人確認が先頭に立つ。手元に残った確認は後ろに並べ、公開の判断材料として見せる。
+        # Play の公開操作は本人が Console で行う。手元の必須項目が残る間は公開へ誘導しない。
+        if release["platform"] == "android":
+            if tasks:
+                for task in tasks:
+                    task["reason"] = "審査通過済みです。公開前に確認が必要です。" + task["reason"]
+                return tasks + followups
+            return [step("play_publish", "公開前の確認事項を読む", "owner", "waiting",
+                         "審査を通過しました。まだ公開されていません。",
+                         f"公開の概要で {release['version']}（ビルド {release['build']}）と同時に公開される変更を確認し、本人が公開を決めます。"
+                         "操作後はストアの状態を再照会してください。"), *followups]
         return [publish_approval(identifier), *tasks, *followups]
     if review_wait:
         waiting = step("review", "ストアの審査・配信処理待ち", "store", "waiting", f"最新のストア状態は {remote_state} です。",
@@ -394,6 +425,11 @@ def production_steps(release, state, receipt):
         return [waiting, *tasks, *followups]
     if tasks:
         return tasks + followups
+    if resubmitting and matches and remote_state == "RELEASE_LIFECYCLE_STATE_NOT_APPROVED":
+        return [step("play_resubmit", "Play Console で再提出を判断", "owner", "waiting",
+                     "修正を記録しました。ストアにはまだ差し戻しが表示されています。",
+                     "再点検後の確認票と、Play Console で対象ビルド・同時に送る変更・公開方式を確認し、本人が再提出を判断します。操作後に再照会してください。"),
+                *followups]
     if receipt.get("outcome") == "unconfirmed":
         return [step("store_connection", "ストアの接続を確認", "operator", "blocked", receipt["message"],
                      "読み取り権限を確認するか、公式画面で版・ビルドを照合する。"), *followups]
@@ -447,6 +483,8 @@ IMPACTS = {
     "registration": "アプリへのストア接続・入稿に必要です。",
     "apple_processing": "Appleの処理が終わるまで、対象ビルドはテスト配信にも審査用の紐づけにも使えません。",
     "apple_processing_failed": "対象ビルドはテスト配信にも審査にも使えません。",
+    "play_publish": "Play Console で本人が公開すると、同時に選択した変更も反映されます。",
+    "play_resubmit": "Play Console での再提出には、今回の修正内容の本人確認が必要です。",
     "review_feedback": "却下された版は、指摘に対応して再提出するまで公開されません。",
     "local_audits": "ローカルの検証結果を記録します。",
 }

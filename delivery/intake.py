@@ -387,6 +387,9 @@ def checklist(release, target):
             state = "saved" if saved else "prefilled"
         # 先に表示するのは次の作業に必要な質問と、見直しが必要な回答。
         field = {**item, "value": value, "state": state, "primary": key in primary or state == "changed"}
+        if key in APP_DECLARATIONS:
+            field["common"] = target.get("declarations", {}).get(key)
+            field["version_specific"] = key in saved.get("answers", {})
         if state == "changed":
             field["previous"] = saved["submitted"].get(key, "")
         if reused := saved.get("reused_from", {}).get(key):

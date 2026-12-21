@@ -103,7 +103,7 @@ STALE_NOTE = {
 }
 KEEP_CHUNKS = (b"iCCP", b"sRGB", b"gAMA", b"cHRM")  # how the colours are meant to look; kept when the alpha is dropped
 IGNORED_SHOWN = 10
-LOOK = ("各画像を自分で開いて、撮りたい画面か・起動画面や空白でないか・個人情報や仮のデータが写っていないかを確かめてください。"
+LOOK = ("端末枠・言語ごとに小さな表示で文字が読めることと、最初から実際の主要な内容が見えることを確認してください。各画像を自分で開いて、撮りたい画面か・起動画面や空白でないか・個人情報や仮のデータが写っていないかを確かめてください。"
         "この機能は画像の中身を判定していません。確かめたら、同じコマンドに --reviewed <値> を付けて取り込みます。")
 LOOK_REPLACED = "差し替えで外す古い画像（replaces）も開いて、入れ替えてよいかを確かめてください。"
 SKIP_CURRENT = "素材パックの同じ言語・枠・番号・寸法の画像は、元（撮影画像・キャプション・テンプレートなど）が変わっていないため、差し替えません。"
@@ -937,3 +937,44 @@ def run(release_id, pack, platform, locales, slots, source, *, locale=None, loca
             "pack_check": {"problems": problems,
                            "message": "素材パックの既存の検査（assets.inspect_images）の結果です。取り込みの合否には使っていません。"},
             "images": images}
+
+
+def record_originals(source, platform, locales, slot, locale=None, locale_map=None):
+    """Keep an independent, byte-for-byte copy beside each explicitly selected capture."""
+    if slot not in SLOT_CHOICES.get(platform, ()):
+        raise ValueError("撮影した端末の掲載枠を --slot で指定してください。")
+    folder = capture_folder(source)
+    if (folder / "compose-sheet.json").exists():
+        raise ValueError("加工結果は device-capture import --record-only で記録してください。")
+    groups, _ = discover(folder)
+    mapping = assign_locales(groups, locale, parse_map(locale_map), locales, store_locales.table(), platform)
+    rows = []
+    for name, pictures in groups.items():
+        for number, path in pictures.items():
+            data = read_source(path)
+            inspect_png(data)
+            backup = path.with_name(backup_name(path, data))
+            if not os.path.lexists(backup):
+                with open(backup, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+                    stream.write(data)
+            if read_source(backup) != data:
+                raise ValueError("同じ名前の退避画像が異なるため上書きしません。")
+            rows.append({"slot": slot, "locale": mapping[name], "number": number, "path": str(path),
+                         "sha256": hashlib.sha256(data).hexdigest(), "backup": str(backup)})
+    return rows
+
+
+def restore_original(row, output):
+    """Export a recorded original. Never overwrite the capture, its backup or a pack file."""
+    path = Path(output).expanduser()
+    if path.suffix.lower() != ".png" or os.path.lexists(path):
+        raise ValueError("復元先は未使用の .png ファイル名にしてください。")
+    data = read_source(Path(row["backup"]))
+    if hashlib.sha256(data).hexdigest() != row.get("backup_sha256", row["sha256"]):
+        raise ValueError("退避画像が変わっています。復元しません。")
+    inspect_png(data)
+    with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+        stream.write(data)
+    if read_source(path) != data:
+        raise ValueError("復元した画像を確認できませんでした。")
+    return {"restored": str(path), "sha256": hashlib.sha256(data).hexdigest()}

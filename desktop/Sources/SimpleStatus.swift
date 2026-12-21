@@ -69,9 +69,35 @@ enum SimpleStatus {
     }
 
     /// 頼める作業で、どちらを押したか。押した後は「できた」を出す。
-    enum Handed: Equatable, Sendable {
-        case copied
-        case opened
+    enum Handed: String, Codable, Sendable {
+        case copied, opened, arranged, received, checked, console
+    }
+
+    /// The key is an opaque digest of one workspace, release, phase, step and input revision.
+    struct Handoffs: Codable {
+        struct Item: Codable {
+            let key: String
+            let via: Handed
+        }
+        private var items: [Item] = []
+
+        init(_ data: Data) {
+            items = (try? JSONDecoder().decode([Item].self, from: data)) ?? []
+        }
+
+        func state(_ key: String) -> Handed? {
+            items.last { $0.key == key }?.via
+        }
+
+        func saving(_ via: Handed, for key: String) -> Data {
+            let valid = key.utf8.count == 64 && key.allSatisfy { $0.isHexDigit && $0.isASCII }
+            var updated = items
+            if valid {
+                updated.removeAll { $0.key == key }
+                updated.append(Item(key: key, via: via))
+            }
+            return (try? JSONEncoder().encode(updated.suffix(512))) ?? Data()
+        }
     }
 
     enum AskAction: String, Equatable, Sendable {
@@ -124,10 +150,10 @@ enum SimpleStatus {
     }
 
     static let lockedNote = "ほかのアプリの作業が終わると、操作できます。"
-    static let askDetail = "AIアシスタントに頼めます。"
+    static let askDetail = "依頼文をコピーして、AIアシスタントに自分で渡します。自動送信はしません。"
     static let copiedNote = "コピーしました。AIアシスタントに貼り付けてください。"
     static let openedNote = "フォルダを開きました。"
-    static let storeOpenedNote = "ブラウザで開きました。"
+    static let storeOpenedNote = "この工程で管理画面を開いた記録があります。操作結果は未確認です。"
 
     /// - Parameters:
     ///   - release: 見ているバージョンのID（`アプリ/配信先/版/ビルド/トラック`）。
@@ -142,7 +168,10 @@ enum SimpleStatus {
                         launched: Bool, phase: String?, last: Last, handed: Handed? = nil, stage: Stage? = nil,
                         store: String? = nil, storeOpened: Bool = false) -> Display {
         if busy, concerns(running, release: release) {
-            return Display(kind: .working, title: workingTitle(running, stage: stage, release: release), detail: nil,
+            let waiting = stage.map { ["build_wait", "memory_wait"].contains($0.name) &&
+                ($0.release.map { app(of: $0) == app(of: release) } ?? true) } ?? false
+            let detail = waiting ? "操作は不要です。約15秒ごとに再確認します。待機は既定で最大10分です。" : nil
+            return Display(kind: .working, title: workingTitle(running, stage: stage, release: release), detail: detail,
                            attention: nil, note: nil, locked: false)
         }
         // 作業中は、前の操作の結果を出さない。終わってから、失敗は理由として、それ以外は添え書きとして出す。
@@ -150,6 +179,9 @@ enum SimpleStatus {
         let failure = last.failed ? message : nil
         let note = busy ? lockedNote : (last.failed ? nil : message)
         if !askIntake, let step, step.state == "complete" {
+            if step.code == "test_complete" {
+                return Display(kind: .done, title: step.title, detail: step.reason, attention: failure, note: note, locked: busy)
+            }
             if launched {
                 return Display(kind: .done, title: "打ち上げ成功", detail: "公開を確認しました。", attention: failure, note: note, locked: busy)
             }
@@ -165,7 +197,14 @@ enum SimpleStatus {
         }
         if let ask = step.ask, !ask.isEmpty {
             // 点検の出力の1行目は出さない。何が指摘されたかは、頼む文面と「詳細」にある。
-            let pressed = handed == .copied ? copiedNote : handed == .opened ? openedNote : nil
+            let pressed: String? = switch handed {
+            case .copied: copiedNote
+            case .opened: openedNote
+            case .arranged: "外部に依頼済みです。成果を受け取ったら記録してください。"
+            case .received: "成果を受け取りました。再点検はまだです。"
+            case .checked: "再点検済みです。残った指摘を確認してください。"
+            default: nil
+            }
             return Display(kind: .turn, title: askWords(step.code, title: step.title).title,
                            detail: ask.text == nil ? nil : askDetail, attention: failure,
                            note: busy ? lockedNote : pressed ?? note, locked: busy, quote: ask.text.flatMap(firstLine))
@@ -185,6 +224,10 @@ enum SimpleStatus {
                            note: opened, locked: busy)
         }
         let detail = firstLine(step.resumeWhen)
+        if ["mac_setup", "authentication", "build_inputs", "build_failed"].contains(step.code) {
+            return Display(kind: .turn, title: step.title, detail: detail, attention: failure ?? firstLine(step.reason),
+                           note: note ?? "ご本人の確認が必要です。確認後に再実行してください。", locked: busy)
+        }
         if step.category == "store_wait" {
             return Display(kind: .waiting, title: step.title, detail: detail, attention: failure, note: note, locked: busy)
         }
@@ -207,7 +250,7 @@ enum SimpleStatus {
     static func stageTitle(_ name: String) -> String? {
         [
             "source": "点検中", "build_preflight": "点検中", "metadata": "紹介文を点検中",
-            "build_wait": "ビルドの開始待ち", "build": "ビルド中", "qa": "テスト中", "registered_qa": "テスト中",
+            "build_wait": "別のビルドの終了待ち", "memory_wait": "メモリの空き待ち", "build": "ビルド中", "qa": "テスト中", "registered_qa": "テスト中",
             "store": "ストアを確認中", "device": "端末を確認中", "publication": "公開を確認中",
             "upload_build": "ビルドをアップロード中", "local_draft": "下書きを準備中", "apple_draft": "下書きを保存中",
             "play_edit": "下書きを確認中", "review_draft": "審査の下書きを準備中", "approval": "承認を確認中",
@@ -228,6 +271,11 @@ enum SimpleStatus {
     /// 頼める作業のボタン。最初は「頼む文面をコピー」と自分でやるほう。どちらかを押した後は、「できた」と同じ操作のやり直し。
     static func askButtons(_ ask: Ask, code: String, title: String, handed: Handed?) -> [AskButton] {
         let words = askWords(code, title: title)
+        if !ask.isEmpty, handed == .arranged || handed == .received || handed == .checked {
+            return [AskButton(action: .done, label: "この版を再点検", main: true)]
+                + (ask.text == nil ? [] : [AskButton(action: .copy, label: "もう一度コピー", main: false)])
+                + (ask.folder == nil ? [] : [AskButton(action: .open, label: "フォルダを開く", main: false)])
+        }
         if handed == .copied, ask.text != nil {
             return [AskButton(action: .done, label: words.done, main: true),
                     AskButton(action: .copy, label: "もう一度コピー", main: false)]
@@ -302,5 +350,44 @@ enum SimpleStatus {
         text.split(whereSeparator: \.isNewline).lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
+    }
+}
+
+/// 実案件のIDや配信コマンドを持たない、練習専用の進捗。
+enum DeliveryPractice: String, Sendable {
+    case check, decide, held, corrected, finished
+
+    var display: SimpleStatus.Display {
+        let title: String
+        let detail: String
+        switch self {
+        case .check:
+            title = "掲載文と画像を点検する"
+            detail = "架空のメモアプリで、掲載文と1枚目の画像が合うか点検します。"
+        case .decide:
+            title = "画像をどうしますか？"
+            detail = "掲載文は「色でメモを整理」。1枚目は白紙です。色分けしたメモの画面に差し替えるか、いったん保留できます。"
+        case .held:
+            title = "画像の差し替えを保留中"
+            detail = "判断を保留した場所に戻りました。前の点検はやり直さず、画像を選べます。"
+        case .corrected:
+            title = "差し替えた画像を再点検する"
+            detail = "1枚目を、赤と青に色分けしたメモが並ぶ画面に変更しました。"
+        case .finished:
+            title = "練習の点検が終わりました"
+            detail = "掲載文と画像が一致しました。実際の配信では、次の操作をする前に対象の版と配信先を確認します。"
+        }
+        return SimpleStatus.Display(kind: self == .finished ? .done : .turn, title: title, detail: detail,
+                                    attention: self == .decide ? "1枚目に主要な機能が写っていません。" : nil,
+                                    note: nil, locked: false)
+    }
+
+    var next: DeliveryPractice {
+        switch self {
+        case .check: .decide
+        case .decide, .held: .corrected
+        case .corrected: .finished
+        case .finished: .check
+        }
     }
 }

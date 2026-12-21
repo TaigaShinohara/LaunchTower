@@ -113,6 +113,11 @@ class ListingTests(Case):
         self.assertEqual("A", existing_listing.find(self.repo, "ios", ["ja"])["ja/name.txt"][0])
         self.write("docs/listing.ja.md", "# App Store\n\n## 名称\n\nB\n")
         self.assertNotIn("ja/name.txt", self.fill())
+        trace = []
+        existing_listing.fill(self.repo, "ios", ["ja"], self.listing, trace)
+        self.assertIn("出典が一致せず保留", str(trace))
+        self.assertIn("docs/listing.ja.md", str(trace))
+        self.assertEqual("", self.text("ja/name.txt"))
 
     def test_google_play_texts_come_from_their_own_folder(self):
         self.write("fastlane/metadata/android/ja-JP/title.txt", "サンプル")

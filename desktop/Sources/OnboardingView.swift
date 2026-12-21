@@ -9,6 +9,7 @@ struct OnboardingView: View {
     let finish: (OnboardingDestination) -> Void
     @AccessibilityFocusState private var headingFocused: Bool
     @State private var closed = false
+    @State private var demo = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pending: OnboardingFocus?
@@ -59,6 +60,18 @@ struct OnboardingView: View {
                 }
             }
             footer.frame(minHeight: 48)
+            if page == .welcome || page == .start {
+                HStack {
+                    Button("架空のアプリで試す") { demo = true }
+                    if page == .welcome {
+                        Button("案内を省いて、このMacに追加…") {
+                            if store.finish(.skipped) { close(.createProject) }
+                        }.disabled(store.problem != nil)
+                    }
+                }
+                Text("保存した所から一覧で再開できます。審査提出には別途承認が必要です。")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 36)
         .padding(.vertical, 22)
@@ -67,14 +80,7 @@ struct OnboardingView: View {
             store.visit()
             headingFocused = true
         }
-        .task(id: pending) {
-            guard let choice = pending else { return }
-            do { try await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 450)) }
-            catch { return }
-            guard pending == choice, page == .concern, !closed else { return }
-            pending = nil
-            _ = store.choose(choice)
-        }
+        .sheet(isPresented: $demo) { DeliveryPracticePane() }
         .onDisappear { pending = nil; store.leave() }
     }
 
@@ -82,7 +88,7 @@ struct OnboardingView: View {
         VStack(spacing: 12) {
             ForEach(OnboardingFocus.allCases, id: \.self) { choice in
                 Button {
-                    guard pending == nil else { return }
+                    guard pending != choice else { return }
                     NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { pending = choice }
                 } label: {
@@ -150,7 +156,12 @@ struct OnboardingView: View {
     }
 
     @ViewBuilder private var footer: some View {
-        if page == .practice {
+        if page == .concern {
+            Button("この選択で次へ") {
+                if let choice = pending ?? store.state.focus, store.choose(choice) { pending = nil }
+            }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                .disabled(store.problem != nil || (pending == nil && store.state.focus == nil))
+        } else if page == .practice {
             Button("あとで試す") {
                 if store.finish(.deferred) { close(.projects) }
             }

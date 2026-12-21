@@ -64,6 +64,7 @@ struct ReleaseApprovalPacket: Decodable, Sendable {
     let changes: [Change]
     let sections: [Section]
     let review_summary: ReviewSummary?
+    let play_console_ready: Bool?
 
     var hasReviewContent: Bool {
         let ids = Set(sections.filter { !$0.rows.isEmpty }.map(\.id))
@@ -80,6 +81,7 @@ struct ReleaseApprovalPacket: Decodable, Sendable {
 
     init(baseline_at: String? = nil, changes: [Change], sections: [Section]) {
         self.review_summary = nil
+        self.play_console_ready = nil
         self.baseline_at = baseline_at
         self.changes = changes
         self.sections = sections

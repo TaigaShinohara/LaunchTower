@@ -393,7 +393,7 @@ def write(out, files):
     return [{"path": name, "bytes": len(text.encode())} for name, text in sorted(files.items())]
 
 
-def draft(app, values, target, repo, out, workspace, root, environ=None, today=None, approved=False, data=None):
+def draft(app, values, target, repo, out, workspace, root, environ=None, today=None, approved=False, data=None, reviewed=None):
     """The whole command: read the answers, draw the pages, write them. The result never holds the email."""
     data = data or load()
     today = today or date.today()
@@ -408,6 +408,21 @@ def draft(app, values, target, repo, out, workspace, root, environ=None, today=N
     state["app"] = app
     extras = {lang: read_extra(repo, lang) for lang in languages}
     files, used, notes = build(state, data, languages, base, extras, today, approved)
+    if reviewed is not None:
+        if not approved:
+            raise ValueError("確認した下書きは --approved と一緒に指定してください。")
+        # Compare in memory only. These pages contain the public contact address.
+        expected, _, _ = build(state, data, languages, base, extras, today, False)
+        base_path = Path(reviewed)
+        try:
+            matches = not base_path.is_symlink() and all(
+                (base_path / name).is_file() and (base_path / name).resolve() == base_path.resolve() / name
+                and (base_path / name).read_bytes() == text.encode("utf-8") for name, text in expected.items())
+            matches = matches and {entry.relative_to(base_path).as_posix() for entry in base_path.rglob("*.html")} == set(expected)
+        except (OSError, RuntimeError):
+            matches = False
+        if not matches:
+            raise ValueError("確認した下書きと現在の内容が一致しません。下書きを作り直して読み直してください。")
     written = write(out_path, files)
     open_gaps = gaps(state, target.get("contact_public"))
     return {"state": "approved" if approved else "draft", "languages": languages, "base_language": base,

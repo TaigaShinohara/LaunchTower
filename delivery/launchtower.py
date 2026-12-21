@@ -40,7 +40,7 @@ from requirements import CONDITIONS as STORE_CONDITIONS, APP_CONDITIONS, console
 from requirements import validate as validate_requirements
 from screenshot_sizes import PLATFORM_KINDS as APPLE_SCREENSHOT_PLATFORMS, report as size_report, required_gaps
 from testing import TEST_STAGES, latest_qa_issues, save_observation, test_progress, validate_invite
-from workflow import (NON_GATING, PUBLISHED, REVIEW_APPROVED, REVIEW_REJECTED, REVIEW_WAIT, SUBMISSION_READY,
+from workflow import (qa_coverage, NON_GATING, PUBLISHED, REVIEW_APPROVED, REVIEW_REJECTED, REVIEW_WAIT, SUBMISSION_READY,
                       apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps, workflows)
 
 
@@ -176,7 +176,7 @@ def fingerprint(value):
 LISTENER = None
 # The parts `announce` names. The Mac app has a short working word for each (`SimpleStatus.stageTitle`); a name it does not
 # know keeps the word of the whole command, so a new one works before it has words.
-STAGES = ("store", "device", "build_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
+STAGES = ("store", "device", "build_wait", "memory_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
           "local_draft", "publication", "upload_build", "apple_draft", "review_draft", "play_edit", "approval")
 
 
@@ -238,8 +238,9 @@ def valid_declaration(item, value):
     return value in {option["value"] for option in item["options"]} - {"pending"}
 
 
-def profile_from(source):
-    profile = read_json(source)
+def profile_from(source, profile=None):
+    if profile is None:
+        profile = read_json(source)
     fields_only(profile, "id name repo targets")
     token(profile["id"])
     if not isinstance(profile["name"], str) or not profile["name"].strip():
@@ -853,7 +854,8 @@ def testing_status(db, target, release, scope):
         decisions = [{key: entry[key] for key in ("device", "operation", "note", "decided_at")} for entry in entries.values()]
     readbacks = saved_readbacks(db, target, release, include_history=False)
     progress = test_progress(db, release, scope, readbacks["identity_conflicts"])
-    return {"channel": channel, "invite": invite, "qa_decisions": decisions, "handoff": {
+    return {"coverage": qa_coverage(release, {**progress, "qa_decisions": decisions}),
+            "channel": channel, "invite": invite, "qa_decisions": decisions, "handoff": {
         "version": release["version"], "build": release["build"], "url": invite,
         "method": fields.get("delivery_method"), "tester_roster": fields.get("tester_roster"),
         "message": f"{channel} · {release['version']}（ビルド {release['build']}）" + (f"\n{invite}" if invite else ""),
@@ -1203,6 +1205,145 @@ def internal_id_taken(db, folder, app, profile):
 REGISTERED_NEXT = "ストア画面でアプリを作ったら、その直後に `store-ids {app}` で不足しているIDと確認場所を表示し、`--values-json` で登録します（Play は開発者IDとアプリID。未登録だと `record-readback` が失敗します）。続きは `resume <ID>` と `kickoff <ID>` で進めます。"
 
 
+def start_files(folder, draft):
+    """Compare editable JSON against the answers. Never copy arbitrary edited values into the draft or the report."""
+    app, profile, releases = guide.files(draft["answers"])
+    target = folder / "starts" / app
+    changes, files = [], {}
+    for name, expected in {"profile.json": profile, **releases}.items():
+        path = target / name
+        if not path.exists() and not draft.get("written"):
+            continue
+        try:
+            actual = read_json(path)
+        except ValueError:
+            changes.append(f"{name} がないか、JSONを読み取れません。")
+            files[name] = digest(path, cached=False) if path.is_file() else None
+            continue
+        files[name] = actual
+        if encoded(actual) != encoded(expected):
+            fields = [key for key in expected if not isinstance(actual, dict)
+                      or key not in actual or encoded(actual[key]) != encoded(expected[key])]
+            if isinstance(actual, dict):
+                for key in ("version", "build"):
+                    if key in fields and re.fullmatch(r"[0-9.]{1,32}", str(actual.get(key))):
+                        fields[fields.index(key)] = f"{key}（回答 {expected[key]}、ファイル {actual[key]}）"
+                for key in ("platform", "track"):
+                    choices = STORES if key == "platform" else ("internal", "closed", "production", "alpha", "beta")
+                    if key in fields and isinstance(actual.get(key), str) and actual[key] in choices:
+                        fields[fields.index(key)] = f"{key}（回答 {expected[key]}、ファイル {actual[key]}）"
+                if actual.keys() - expected.keys():
+                    fields.append("追加項目")
+            changes.append(f"{name}（{'、'.join(fields)}）")
+    # A changed answer alone isn't an external edit. Show the comparison before rewriting in either case.
+    token = fingerprint(files)
+    confirm = changes and (draft.get("written") or token != draft.get("written_token"))
+    return files, {"file_changes": changes, **({"file_token": token} if confirm else {})}
+
+
+def check_start_files(folder, draft, confirmation):
+    files, review = start_files(folder, draft)
+    if review.get("file_token") != confirmation:
+        raise ValueError("設定ファイルが変わりました。start で差分を再表示し、ファイルを確認後に "
+                         "--confirm-files <file_token> を付けてください。")
+    return files
+
+
+def start_session(folder, db, args):
+    screen = getattr(args, "screen", False)
+    active = saved_setting(db, guide.DRAFT_ID)
+    revision = getattr(args, "revision", None)
+    if revision is not None and revision != fingerprint(active):
+        raise ValueError("別の画面で下書きが変わりました。再表示して対象と回答を確認してください。")
+    archive_id = "start:archive"
+    archive = (saved_setting(db, archive_id) or {}).get("items", {})
+    draft = active
+    if not draft or (draft.get("registered") and not (args.finish or args.register)):
+        draft = {"id": guide.DRAFT_ID, "answers": {}, "quick": screen}
+    resume = getattr(args, "resume_draft", None)
+    switching = resume is not None or getattr(args, "new_draft", False)
+    if switching:
+        if resume is not None and resume not in archive:
+            raise ValueError("下書き一覧を再表示して選び直してください。")
+        if draft["answers"] and not draft.get("registered"):
+            archive[draft.get("session_id") or os.urandom(12).hex()] = draft
+        draft = ({**archive.pop(resume), "session_id": resume} if resume is not None else
+                 {"id": guide.DRAFT_ID, "answers": {}, "quick": screen})
+    adopting = getattr(args, "adopt_proposal", False)
+    try:
+        answers = json.loads(args.answers_json) if args.answers_json is not None else {}
+    except ValueError:
+        raise ValueError("回答をJSONオブジェクトで指定してください。") from None
+    if not isinstance(answers, dict):
+        raise ValueError("回答をJSONオブジェクトで指定してください。")
+    old_repo = draft["answers"].get("repo")
+    if ("repo" in answers and old_repo not in (None, guide.PENDING)
+            and guide.clean("repo", answers["repo"], draft["answers"]) != old_repo):
+        archive[draft.get("session_id") or os.urandom(12).hex()] = draft
+        draft = {"id": guide.DRAFT_ID, "answers": {}, "quick": screen}
+        switching = True
+    if getattr(args, "app_id", None) is not None:
+        draft = guide.choose_id(draft, args.app_id)
+    if getattr(args, "quick", False) or getattr(args, "full", False):
+        draft = {**draft, "quick": bool(getattr(args, "quick", False))}
+    if getattr(args, "accept_defaults", False):
+        answers = {**guide.default_answers(draft), **answers}
+    if adopting:
+        draft = guide.adopt(draft, answers, fingerprint=getattr(args, "proposal_token", None))
+    elif answers or args.answers_json is not None:
+        draft = guide.update(draft, answers)
+    if switching or (draft != active and (screen or draft["answers"] or getattr(args, "quick", False) or getattr(args, "full", False))):
+        draft = {**draft, "revision": os.urandom(12).hex()}
+        with db:
+            for value in ([{"id": archive_id, "items": archive}, draft] if switching else [draft]):
+                db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (value["id"], encoded(value)))
+    values = draft["answers"]
+    report = guide.report(draft, screen)
+    if screen and getattr(args, "check_source", False) and values.get("repo") not in (None, guide.PENDING):
+        report["source"] = guide.source_state(values["repo"])
+    app = guide.app_id(values)
+    report.update(repo_path=values.get("repo"), internal_id=app or None,
+                  drafts=[{"id": key, "title": item["answers"].get("name") or Path(item["answers"].get("repo", "")).name or "名称未定",
+                           "repo": item["answers"].get("repo", "")} for key, item in archive.items()])
+    confirmation = getattr(args, "confirm_files", None)
+    created = []
+    if report["state"] == "ready" or args.finish:
+        app, profile, releases = guide.files(values)
+        target = folder / "starts" / app
+        if taken := internal_id_taken(db, folder, app, profile):
+            row = db.execute("SELECT data FROM profiles WHERE id=?", (app,)).fetchone()
+            try:
+                other = json.loads(row["data"]) if row else read_json(target / "profile.json")
+            except ValueError:
+                other = {}
+            report["id_conflict"] = f"{app} は{taken}が使用中です。"
+            if isinstance(other, dict):
+                report["id_conflict"] += f' {other.get("name", "")} {other.get("repo", "")}'
+        else:
+            report.update(start_files(folder, draft)[1])
+        if args.finish:
+            refuse_taken_id(db, folder, app, profile)
+            check_start_files(folder, draft, confirmation)
+            draft, app, target, _, created = write_start_files(folder, db, draft)
+            report.pop("file_token", None)
+            report["file_changes"] = []
+        if draft.get("written") and (args.finish or report["state"] == "ready"):
+            report.update(state="files_ready", folder=str(target), files=["profile.json", *releases],
+                          listing={"folder": str(target / guide.LISTING_DIR), "pack": str(target / guide.PACK_DIR),
+                                   "created": created, "not_covered": list(guide.NOT_COVERED)},
+                          next="内容を確認し、問題なければ `start --register` を実行してください。")
+        if report.get("file_token"):
+            report.update(folder=str(target), next="変更された設定を確認し、登録または再作成時に --confirm-files <file_token> を指定してください。")
+    if args.register and not args.finish:
+        app, ids = register_start(folder, db, draft, confirmation)
+        report.pop("file_token", None)
+        later = (f"後回しにした質問は `start --app {app} --missing` で答えます。"
+                 if draft.get("quick") and guide.deferred(values) else "")
+        report.update(state="registered", releases=ids, app=app, next=later + REGISTERED_NEXT.format(app=app))
+    report["draft_revision"] = fingerprint(saved_setting(db, guide.DRAFT_ID))
+    return {"start": report}
+
+
 def write_start_files(folder, db, draft):
     """Write the profile, the release files and an empty listing from a draft's answers. A listing file that exists is
     never overwritten. Returns the saved draft, the app ID, the folder, the release file names and the files created."""
@@ -1222,12 +1363,12 @@ def write_start_files(folder, db, draft):
             path.write_text(text)
             created.append(name)
     (target_folder / guide.PACK_DIR).mkdir(exist_ok=True)
-    draft = {**draft, "written": app}
+    draft = {**draft, "written": app, "written_token": fingerprint({"profile.json": profile, **releases})}
     save_config(db, "settings", draft)
     return draft, app, target_folder, list(releases), created
 
 
-def register_start(folder, db, draft):
+def register_start(folder, db, draft, confirmation=None):
     """Register the files `write_start_files` wrote. Returns the app ID and the release IDs."""
     app, profile, releases = guide.files(draft["answers"])
     if not draft.get("written"):
@@ -1236,8 +1377,24 @@ def register_start(folder, db, draft):
     if draft["written"] != app:
         raise ValueError("回答が変わりました。もう一度 --finish で登録用ファイルを作り直してください。")
     target_folder = folder / "starts" / app
-    execute(folder, db, argparse.Namespace(command="register", file=target_folder / "profile.json"))
-    ids = [execute(folder, db, argparse.Namespace(command="release", file=target_folder / name))["id"] for name in releases]
+    files = check_start_files(folder, draft, confirmation)
+    if not all(isinstance(value, dict) for value in files.values()):
+        raise ValueError("登録用のJSONを修正するか、--finish で作り直してください。")
+    # Validate all the reviewed documents before writing the first record. Use those same in-memory
+    # values for registration, even if an editor saves again while we work.
+    checked = profile_from(target_folder / "profile.json", files["profile.json"])
+    if checked["id"] != app:
+        raise ValueError("内部IDを変える場合は --id を使い、設定を作り直してください。")
+    refuse_taken_id(db, folder, app, checked)
+    identifiers = set()
+    for name in releases:
+        identifier = release_from(target_folder / name, checked, dict(files[name]))["id"]
+        if identifier in identifiers:
+            raise ValueError("設定ファイルに同じ配信先・版・ビルドが重複しています。登録前に設定を直してください。")
+        identifiers.add(identifier)
+    execute(folder, db, argparse.Namespace(command="register", file=target_folder / "profile.json", reviewed_profile=checked))
+    ids = [execute(folder, db, argparse.Namespace(command="release", file=target_folder / name,
+                                                 reviewed_release=files[name]))["id"] for name in releases]
     fill_build_settings(folder, db, app, account=True)
     save_config(db, "settings", {**draft, "registered": ids})
     return app, ids
@@ -1325,9 +1482,19 @@ def find_registered(db, target):
     return found[0] if found else None
 
 
+GO_STORE_HELP = ("--to-store は進行中の全版でストア照会・ビルド投入・下書き反映を行い、版ごとの保存済み承認か事前承認が有効なら審査に提出します。"
+                 "公開操作は行いませんが、公開方式が自動なら審査通過後に公開されます。下書きまでに限る場合は --draft-only を併用してください。")
+
+
 def go(folder, db, args):
     """`go`: one sheet of answers, then everything that can run, then what is left divided by who does it."""
+    if args.draft_only and not args.to_store:
+        raise ValueError("--draft-only は --to-store と一緒に指定してください。")
+    if args.expected_release and args.to_store and not args.draft_only:
+        raise ValueError("ストア操作で --expected-release を使う場合は --draft-only が必要です。")
     profile = find_registered(db, args.target)
+    if args.expected_release and (profile is None or args.answers_json is not None):
+        raise ValueError("確認した対象版を照合するには、登録済みアプリを選び、回答の変更は別に行ってください。")
     if profile is None:
         path = Path(args.target).expanduser()
         if not path.is_dir():
@@ -1405,14 +1572,24 @@ def go_run(folder, db, args, profile):
         (profile["id"],))]
     if not releases:
         raise ValueError("このアプリには、進められる版がありません。新しい版は update で登録してください。")
+    expected = getattr(args, "expected_release", None)
+    if expected and set(expected) != {release["id"] for release in releases}:
+        raise ValueError("確認した対象版と現在の対象版が異なります。配信一覧を更新して確認し直してください。")
+    only = getattr(args, "only_release", None)
+    if only:
+        if not expected or (args.to_store and not args.draft_only) or only not in expected:
+            raise ValueError("再開する版を対象一覧と照合できません。")
+        releases = [r for r in releases if r["id"] == only]
     to_store = bool(args.to_store)
+    submit = to_store and not getattr(args, "draft_only", False)
     settings = fill_build_settings(folder, db, profile["id"])
     profile = fetch(db, "profiles", profile["id"])
     releases = [fetch(db, "releases", release["id"]) for release in releases]
     # The store texts the app folder already holds go into the listing files that are still empty, before the audit reads them.
+    trace = {r["id"]: [] for r in releases}
     taken = {release["id"]: filled for release in releases if release.get("metadata")
              and (filled := existing_listing.fill(profile["repo"], release["platform"], profile["targets"][release["platform"]]["locales"],
-                                                  release["metadata"]))}
+                                                  release["metadata"], trace[release["id"]]))}
     # What signing needs is checked before the first build, so the person hears of it now and not after an archive.
     unbuilt = [release for release in releases if release["platform"] != "android"
                and profile["targets"][release["platform"]]["build_method"] != "ci"
@@ -1447,10 +1624,10 @@ def go_run(folder, db, args, profile):
             held |= not args.no_build and checks.get("artifact") in ("pending", "blocked") and not clear
             if build_now:
                 wait_for_host((10 if getattr(args, "wait", None) is None else args.wait) * 60,
-                              waiting=lambda: announce("build_wait", release))
+                              waiting=lambda code: announce("memory_wait", release) if code == "memory_pressure" else announce("build_wait", release))
             if build_now or to_store:
                 result = run(build_missing=build_now, store=to_store, apply_drafts=to_store, upload_build=to_store,
-                             submit=to_store)
+                             submit=submit)
                 progress += result.get("progress", [])
             release = fetch(db, "releases", release["id"])
             if any(item["name"] == "artifact" and item["state"] == "pass" for item in result.get("checks", [])):
@@ -1460,9 +1637,25 @@ def go_run(folder, db, args, profile):
             done.append({"id": release["id"], "progress": [{"check": "resume", "outcome": "unconfirmed", "message": message}]})
             continue
         rows.append((release, profile["targets"][release["platform"]], [*waiting.get(release["id"], []), *result.get("steps", [])]))
-        done.append({"id": release["id"], "state": result["state"], "progress": progress})
+        todo = [*waiting.get(release["id"], []), *result.get("steps", [])]
+        stops = [s.get("reason", "") + " " + s.get("resume_when", "") for s in todo
+                 if s.get("state") in ("blocked", "waiting") or s.get("owner") == "owner"]
+        stops += [c.get("message", "") for c in result.get("checks", []) if c["state"] == "blocked"]
+        versions = source_version.source_versions(profile.get("repo"), "android" if release["platform"] == "android" else "apple")
+        artifact = next((c for c in result.get("checks", []) if c["name"] == "artifact"), {})
+        intended = f'{release["version"]} ({release["build"]})'
+        actual = intended if artifact.get("state") == "pass" else artifact.get("message") or "未照合"
+        overview = [f"申請予定 {intended}　成果物 {actual}", "ソース " + ("、".join(f"{k} {v}" for k, v in versions.items()) or "未確認")]
+        done.append({"id": release["id"], "state": result["state"], "progress": progress,
+                     "stops": list(dict.fromkeys(x.strip() for x in stops if x.strip())),
+                     "details": overview + trace[release["id"]]})
         warnings += version_warnings(profile, release).get("version_warnings", [])
     left = autopilot.handoff(rows, profile["repo"])
+    store = "ストアへの書込みはありません。署名確認でAppleの開発者アカウントに照会する場合があります。" + GO_STORE_HELP
+    if to_store:
+        store = ("選択した版で" if only else "進行中の全版を対象に、") + "ストア照会・ビルド投入・下書き反映を進めました。各版の結果は releases の progress にあります。"
+        store += ("版ごとの保存済み承認か事前承認が有効なら審査提出も対象です。公開操作は行いません。" if submit else
+                  "下書き限定のため、承認の有無にかかわらず審査提出も公開操作も行いません。")
     # Answers that stand for work still to do (an address to make, a page to publish) are in `left` already.
     missing = [item for item in guide.missing_report(profile, releases[0])["missing"] if item["key"] not in autopilot.FOLLOWS]
     failed = [item["id"] for item in done if "state" not in item]
@@ -1474,9 +1667,38 @@ def go_run(folder, db, args, profile):
             **({"build_settings": settings} if any(item["filled"] or item["open"] for item in settings.values()) else {}),
             **({"mac_setup": mac} if mac else {}),
             **({"build_held": "ソースか配布設定の指摘を直すまで、ビルドは後回しにしました。"} if held else {}),
-            "store": "ストアの照会・ビルド投入・下書き反映のうち、進められるものを実行しました。結果は releases の progress にあります。審査送信は、本人の承認があるときだけです。" if to_store else
-                     "ストアには接続していません。--to-store を付けると、ストアの照会・ビルド投入・下書き反映まで進め、本人の承認があれば審査へ送信します。",
+            "store": store,
             "next": (f"照合できない版があります: {', '.join(failed)}。" if failed else "") + autopilot.outcome(left)}
+
+
+def declaration_revision(db, profile, answers, confirmation):
+    """Show the affected versions and bind the subsequent save to the same declarations and overrides."""
+    updated, changes = guide.revise_declarations(profile, answers)
+    impacts, inputs = [], []
+    for row in db.execute("SELECT data FROM releases WHERE json_extract(data,'$.app')=? ORDER BY id", (profile["id"],)):
+        release = json.loads(row["data"])
+        platform = release["platform"]
+        before = profile["targets"].get(platform)
+        after = updated["targets"].get(platform)
+        if not before or before == after:
+            continue
+        previous, current = checklist(release, before), checklist(release, after)
+        inputs.append((release["id"], previous["revision"], current["revision"]))
+        old = {item["key"]: item["value"] for item in previous["fields"]}
+        new = {item["key"]: item["value"] for item in current["fields"]}
+        affected = [guide.FIELDS[key]["title"] for key in APP_DECLARATIONS if old.get(key) != new.get(key)]
+        if affected:
+            impacts.append(release["id"] + "　" + "、".join(affected) + "を変更。申告の準備・申告・提出前チェックリストを再確認。")
+        else:
+            impacts.append(release["id"] + "　この版の回答を維持（版別に保存済み、または対象外）。")
+    token = fingerprint([profile, updated, inputs])
+    preview = {"changes": changes, "impacts": impacts, "confirmation": token}
+    if confirmation is None:
+        return profile, preview
+    if confirmation != token:
+        raise ValueError("申告か対象版が変わりました。最新の変更内容を確認し直してください。")
+    save_config(db, "profiles", updated)
+    return updated, None
 
 
 def start_missing(folder, db, args):
@@ -1490,12 +1712,19 @@ def start_missing(folder, db, args):
         if not row:
             raise ValueError("このアプリには登録済みの版がありません。")
         release = json.loads(row["data"])
+        review = getattr(args, "review_declarations", False)
+        confirmation = getattr(args, "confirm_declarations", None)
+        if confirmation is not None and not (review and args.answers_json is not None):
+            raise ValueError("訂正する申告と変更内容の確認値を一緒に指定してください。")
         if args.answers_json is None:
-            return {"start_missing": guide.missing_report(profile, release)}
+            return {"start_missing": guide.declaration_editor(profile, release)}
         try:
             answers = json.loads(args.answers_json)
         except ValueError:
             raise ValueError("回答をJSONオブジェクトで指定してください。") from None
+        if review:
+            updated, preview = declaration_revision(db, profile, answers, confirmation)
+            return {"start_missing": {**guide.declaration_editor(updated, release), "preview": preview}}
         updated, added, kept = guide.apply_missing(profile, release, answers)
         carried = []
         if added:
@@ -1508,7 +1737,7 @@ def start_missing(folder, db, args):
             finally:
                 check.unlink(missing_ok=True)
             carried = replace_profile(db, args.app, profile, updated)
-        return {"start_missing": {**guide.missing_report(updated, release), "added": added,
+        return {"start_missing": {**guide.declaration_editor(updated, release), "added": added,
                                   "kept_unchanged": kept, "releases_updated": carried}}
 
 
@@ -1884,21 +2113,50 @@ def attach_workflow(db, target, release, state, keys=None):
     if found := saved_apple_results(db, target, release):
         state["apple_results"] = found
     state["rejection_fixed"] = bool(rejection_fix(db, target, release))
+    if release["platform"] == "android" and not state["rejection_fixed"]:
+        state["play_fix_needed"] = bool(returned_submission(db, target, release))
+    if note := latest_rejection_note(db, target, release):
+        state["review_note"] = note
     state["published_record"] = published_record(db, release, readback_scope(target))
+    if release["track"] == "production":
+        proof = next((item for item in state["checks"] if item["name"] == "publication"), {})
+        plan = publication_plan(db, target, release, conditions, proof)
+        state["publication_plan"] = plan
+        if plan["issue"] or proof.get("state") == "stale":
+            state["published_record"] = False
+            if proof.get("state") == "pass":
+                proof.update(state="stale", message=plan["issue"])
+                state["next"] = plan["issue"]
+    if state["published_record"]:
+        row = db.execute("SELECT time,data FROM evidence WHERE release=? AND name='published_record' AND state='pass'",
+                         (release["id"],)).fetchone()
+        if row:
+            proof = json.loads(row["data"])
+            links = [item["url"] for item in proof.get("storefronts", []) if item.get("matches") and item.get("url")]
+            state["arrival"] = {"date": row["time"], "regions": proof.get("regions") or [],
+                                "page": links[0] if links else None}
     state["workflow"] = workflows(release, state, readbacks)
-    attach_requests(db, target, release, state)
+    attach_requests(db, target, release, state, keys)
     return state
 
 
-def attach_requests(db, target, release, state):
+def attach_requests(db, target, release, state, keys=None):
     """Adds `ask` to the next step of each phase when the Mac app hands that step over (journey.ASKED): the text to paste
     into an AI assistant and the folder to open. Adds `question` when an answer settles the step (journey.DECIDED): what
     the app asks on its own screen. Both are part of the view and nothing is saved. autopilot is loaded only for a
     release that stands on such a step."""
-    for trip in state["workflow"]["journey"].values():
+    for phase, trip in state["workflow"]["journey"].items():
         step = trip["next"]
-        if step and step["code"] in ASKED:
+        if step and (step["code"] in ASKED or step.get("at_store")):
+            # Persist no paths, request text, declarations or credentials on the Mac.
             ledger = db.execute("PRAGMA database_list").fetchone()[2]
+            code = step["code"]
+            key = code if code in ASKED and code != "screenshots" else "storefront"
+            step["handoff_key"] = fingerprint([ledger, release["id"], phase, code, step.get("device"),
+                                                (keys or {}).get(key), target.get("bundle"), target.get("store_id"),
+                                                target.get("listing_copy"), target.get("locales"), step.get("at_store"),
+                                                step.get("reason"), release.get("pack"), release.get("metadata")])
+        if step and step["code"] in ASKED:
             found = autopilot.request(step, release, target, state.get("app") or release["app"], state.get("repo"),
                                       Path(ledger).parent if ledger else None)
             if found:
@@ -1940,15 +2198,70 @@ def required_sizes(target, release, images):
                          platform=target["platform"])
 
 
+def capture_history(db, release, stage=None, rows=()):
+    """A local event log, scoped to this exact release. A later success never upgrades an earlier review."""
+    key = "screens:" + release["id"]
+    if stage:
+        with db:
+            for row in rows:
+                identity = fingerprint([release["id"], stage, row])[:32]
+                event = {**row, "stage": stage, "at": now(), "event": identity}
+                db.execute("INSERT OR IGNORE INTO settings VALUES (?, ?)", (key + ":" + identity, encoded(event)))
+    return [json.loads(row["data"]) for row in db.execute(
+        "SELECT data FROM settings WHERE id GLOB ? ORDER BY rowid DESC", (key + ":*",))]
+
+
+def record_capture(folder, db, args):
+    release = fetch(db, "releases", args.id)
+    target = fetch(db, "profiles", release["app"])["targets"][release["platform"]]
+    if args.device_action == "restore":
+        row = next((item for item in capture_history(db, release) if item["event"] == args.event and item.get("backup")), None)
+        if row is None:
+            raise ValueError("この版で退避した画像の記録を指定してください。")
+        if release.get("pack") and Path(release["pack"]).resolve() in Path(args.out).expanduser().resolve().parents:
+            raise ValueError("復元先は素材パックの外にしてください。")
+        device_capture.keep_out_of_guarded(Path(args.out).expanduser().resolve().parent, folder, ROOT)
+        return device_import.restore_original(row, args.out)
+    if args.device_action == "history":
+        return {"history": capture_history(db, release)}
+    source = device_capture.check_out(args.source, folder, ROOT)
+    if release.get("pack") and Path(release["pack"]).resolve() in (source, *source.parents):
+        raise ValueError("素材パックの外にある撮影原本を指定してください。")
+    rows = device_import.record_originals(source, target["platform"], target["locales"], args.slot, args.locale, args.locale_map)
+    return {"history": capture_history(db, release, "shoot", rows)}
+
+
 def import_capture(db, args):
     """`device-capture import`: the plan for putting the pictures a capture folder holds into the release's pack, or (with
     the plan's value) the import. The pack and the listing languages are the registered ones, not paths typed here. After
     an import, the pack's own size reports are shown as information; they do not decide whether the import happened."""
     release = fetch(db, "releases", args.id)
     target = fetch(db, "profiles", release["app"])["targets"][release["platform"]]
+    record = getattr(args, "record_only", False)
     result = device_import.run(args.id, release.get("pack"), target["platform"], target["locales"], target.get("slots", {}),
                                args.source, locale=args.locale, locale_map=args.locale_map, slot=args.slot, pick=args.pick,
-                               reviewed=args.reviewed, replace_stale=args.replace_stale)
+                               reviewed=None if record else args.reviewed, replace_stale=args.replace_stale)
+    if record or result["state"] == "imported":
+        items = [{**{key: item[key] for key in ("slot", "locale", "number", "source_sha256")},
+                  "path": item["source"], "sha256": item["source_sha256"]} for item in result["items"]]
+        if record:
+            confirmation = result["review"].get("value")
+            if not confirmation or (args.reviewed is not None and confirmation != args.reviewed):
+                raise ValueError("目視対象の画像と確認値を計画で再確認してください。")
+            if not result.get("composed") and args.reviewed is None:
+                raise ValueError("撮影原本は device-capture record で記録してください。")
+        if result.get("composed"):
+            capture_history(db, release, "compose", items)
+        if args.reviewed is not None:
+            capture_history(db, release, "look", items)
+        if not record:
+            for row, item in zip(items, result["items"]):
+                row.update(path=str(Path(result["pack"]) / item["file"]), sha256=item["sha256"])
+                if old := item.get("replaces"):
+                    row.update(backup=str(Path(row["path"]).with_name(old["kept_as"])), backup_sha256=old["sha256"])
+            capture_history(db, release, "import", items)
+        else:
+            result["recorded"] = "look" if args.reviewed is not None else "compose"
     images = result.pop("images", None)
     if images is not None:
         result.update(apple_size_classes(target["platform"], images))
@@ -2432,6 +2745,8 @@ def list_releases(db, folder=None):
             if target:
                 state.update(incomplete_snapshot(db, target, release, str(exc)))
                 state["console"] = STORES[release["platform"]][1]
+        if history := capture_history(db, release):
+            state["capture_history"] = history
         registered.append(state)
     legacy = []
     for row in db.execute("SELECT id,data FROM legacy_mac ORDER BY id"):
@@ -2509,16 +2824,53 @@ def review_sections(db, target, release, state, action, metadata_digest):
     sections = packet_sections(release, target, state, state["readbacks"], action, metadata_digest,
                                linked_test_statuses(db, target, release))
     if action == "submit" and (fix := rejection_fix(db, target, release)):
-        sections.append(section("rejection_fix", "差し戻しへの対応", [
-            ("指摘番号", "、".join(fix["guidelines"]) or "なし"), ("直した内容", fix["fixed"])]))
+        rows = [] if release["platform"] == "android" else [("指摘番号", "、".join(fix["guidelines"]) or "なし")]
+        if fix.get("note"):
+            rows.append(("指摘の要点", fix["note"]))
+        sections.append(section("rejection_fix", "差し戻しへの対応", [*rows, ("直した内容", fix["fixed"])]))
     return sections
 
 
 OPEN_REQUEST = ("running", "unknown", "requested")
 
 
+PLAY_REJECTED = "RELEASE_LIFECYCLE_STATE_NOT_APPROVED"
+
+
+def play_return(db, target, release):
+    """Keep a rejection through draft edits, but never across a later review or another target."""
+    if release["track"] != "production":
+        return None
+    rows = db.execute("""SELECT id,data FROM readbacks WHERE release=? AND scope=? AND kind='production_store'
+                         AND json_extract(data,'$.outcome')='observed' ORDER BY id DESC""",
+                      (release["id"], readback_scope(target)))
+    rejected = None
+    for row in rows:
+        fact = json.loads(row["data"])
+        if (fact.get("source") not in {"play_api", "play_screen"} or fact.get("play_track") != "production"
+                or fact.get("version") != release["version"] or fact.get("build", fact.get("versionCode")) != release["build"]):
+            continue
+        status = fact.get("state")
+        if status == PLAY_REJECTED:
+            rejected = row["id"]
+        elif rejected or status in REVIEW_WAIT | REVIEW_APPROVED | PUBLISHED:
+            break
+    if rejected:
+        return {"stage": "rejected", "version_state": PLAY_REJECTED, "submission": rejected, "submitted_at": None}
+
+
+def latest_rejection_note(db, target, release):
+    notes = history(db, release, "rejection-note")
+    if notes:
+        data = json.loads(notes[0]["data"])
+        if data.get("returned") and data["returned"] == returned_submission(db, target, release):
+            return data
+
+
 def returned_submission(db, target, release):
     """What identifies the return from review that the last store reading shows, or None when it shows none."""
+    if release["platform"] == "android":
+        return play_return(db, target, release)
     found = (saved_apple_results(db, target, release) or {}).get("review") or {}
     if found.get("stage") not in ("rejected", "withdrawn"):
         return None
@@ -2569,8 +2921,12 @@ def record_rejection_fix(db, target, release, fixed):
     returned = returned_submission(db, target, release)
     if not returned:
         raise ValueError(f"この版の差し戻しを、最新のストア照会で確認できません。先に resume {release['id']} --phase production --store を実行してください。")
-    guidelines = open_guidelines(db, release)
-    if returned["stage"] == "rejected" and not guidelines:
+    note = latest_rejection_note(db, target, release) or {}
+    play = release["platform"] == "android"
+    if play and not note:
+        raise ValueError("Play Console で今回の指摘を確認し、先に --note で要点を記録してください。")
+    guidelines = [] if play else open_guidelines(db, release)
+    if not play and returned["stage"] == "rejected" and not guidelines:
         raise ValueError("先に、App Reviewのメッセージにある指摘番号を --guideline で記録してください。")
     for row in history(db, release, "submit"):
         if row["state"] in (*OPEN_REQUEST, "received"):
@@ -2580,7 +2936,7 @@ def record_rejection_fix(db, target, release, fixed):
         # The version has to be put back into the submission, even when the listing did not change.
         save_operation(db, release, "review-draft", row["digest"], "closed_by_rejection", {})
     save_operation(db, release, "rejection-fix", fingerprint([returned, guidelines, fixed, now()]), "recorded",
-                   {"returned": returned, "guidelines": guidelines, "fixed": fixed, "recorded_at": now()})
+                   {"returned": returned, "guidelines": guidelines, "fixed": fixed, "note": note.get("note"), "recorded_at": now()})
     return {"state": "fix_recorded", "guidelines": guidelines, "fixed": fixed,
             "next": "下書きの保存と再提出の準備へ進めます（resume）。再提出は、この版の確認票を本人が承認してから行います。"}
 
@@ -2858,23 +3214,30 @@ def review_watch(db, release, adapter):
     return result
 
 
-def record_rejection(db, release, guideline, note=""):
+def record_rejection(db, release, guideline, note="", *, target=None, assignee="operator"):
     """Record the guideline App Review cited and list the repository's known fixes for it."""
     guideline = (guideline or "").strip()
-    if not GUIDELINE.fullmatch(guideline):
+    play = release.get("platform") == "android"
+    returned = returned_submission(db, target, release) if target else None
+    if play and (guideline or not (note or "").strip()):
+        raise ValueError("Google Play では番号を指定せず、--note に指摘の要点を書いてください。")
+    if play and (not returned or saved_readbacks(db, target, release, include_history=False).get("production_store", {}).get("outcome") != "observed"):
+        raise ValueError("対象版の差し戻しを Play Console で確認し、ストアを再照会してください。")
+    if not play and not GUIDELINE.fullmatch(guideline):
         raise ValueError("指摘番号は 2.1 や 5.1.1 のような形式で入力してください。")
     note = (note or "").strip()
     if len(note) > 2000:
         raise ValueError("メモは2000文字以内にしてください。")
     privacy_text.refuse(note)
-    patterns = json.loads((ROOT / "data/rejection-patterns.json").read_text())["patterns"]
+    patterns = [] if play else json.loads((ROOT / "data/rejection-patterns.json").read_text())["patterns"]
     found = [{"id": item["id"], "title": item["title"], "severity": item["severity"], "fix": item["fix"]}
              for item in patterns if item.get("platform") in ("apple", "both") and (
                  item.get("guideline") == guideline or str(item.get("guideline", "")).startswith((guideline + ".", guideline + "(")))]
-    save_operation(db, release, "rejection-note", fingerprint([guideline, note]), "recorded",
-                   {"guideline": guideline, "note": note, "patterns": [item["id"] for item in found], "recorded_at": now()})
+    save_operation(db, release, "rejection-note", fingerprint([returned, guideline, note]), "recorded",
+                   {"guideline": guideline, "note": note, "patterns": [item["id"] for item in found], "recorded_at": now(),
+                    "assignee": assignee, "returned": returned})
     return {"state": "recorded", "guideline": guideline, "patterns": found,
-            "message": "" if found else "このリポジトリに該当するパターンはありません。Resolution Centerの文面に沿って対応してください。"}
+            "message": "Play の指摘を記録しました。" if play else "" if found else "このリポジトリに該当するパターンはありません。Resolution Centerの文面に沿って対応してください。"}
 
 
 def standing_approval(db, target, release, grant=None, revoke=False):
@@ -3024,6 +3387,12 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
     from stores import StoreError
 
     remote = adapter.status(release)
+    if target and release["platform"] == "android" and release["track"] == "production":
+        if remote.get("state") == PLAY_REJECTED and remote.get("versionCode") == release["build"]:
+            save_readback(db, target, release, "production_store", "", {
+                **remote, "source": "play_api", "outcome": "observed", "version": release["version"]})
+        if action == "submit" and play_return(db, target, release) and not rejection_fix(db, target, release):
+            raise StoreError("Play Consoleで確認した指摘と修正を記録し、対象版を再点検してください。")
     if action == "store-status":
         if reconciled := getattr(adapter, "reconciled", None):
             reconcile_requests(db, release, remote, reconciled)
@@ -3089,6 +3458,9 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
                          f"{item['start'] or '開始済み'} 〜 {item['end'] or '期限なし'}") for item in pricing["prices"])
             sections.append(section("live_terms", "操作直前にストアで照合した配信地域・価格", rows))
         summary["approval_packet_sha256"] = fingerprint(comparable_sections(sections))
+    if action == "submit" and release.get("platform") == "android" and target:
+        if returned := play_return(db, target, release):
+            summary["play_return"] = returned["submission"]
     view = approved_view(db, release, action, summary, sections)
     confirmation = fingerprint(view)
     authorized_by = None
@@ -3151,6 +3523,93 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
     return {"state": "requested", "remote": observed, **by}
 
 
+def apple_regions(territories):
+    by_id = {identifier: code for code, identifier in standing.ISO3.items()}
+    if not territories or any(item not in by_id for item in territories):
+        raise ValueError("Appleの全配信地域を二文字コードに対応づけられません。公式画面で地域を確認してください。")
+    return sorted({by_id[item] for item in territories})
+
+
+def publication_plan(db, target, release, conditions, previous, live=None):
+    """Keep the observed storefront list independent of the release terms. Never silently narrow a previous check."""
+    excluded = release.get("region_excludes", [])
+    worldwide = release.get("region_scope") == WORLDWIDE
+    named = release.get("regions", [])
+    frozen = previous.get("regions") or []
+    source, observed = "release", None
+    regions = named
+    issue = None
+    if worldwide:
+        source = "play_console" if target["platform"] == "android" else "app_store_connect"
+        entry = conditions.get("regions" if source == "play_console" else "apple_territories", {})
+        observed = entry.get("observed_at")
+        value = entry.get("value")
+        regions = []
+        if live is not None:
+            regions, observed = apple_regions(live), now()
+        elif source == "app_store_connect" and frozen and (
+                not entry or (previous.get("regions_observed_at") or "") >= (entry.get("unavailable_since") or observed or "")):
+            regions, observed = frozen, previous.get("regions_observed_at")
+        elif isinstance(value, list) and not entry.get("unavailable_since"):
+            if source == "play_console":
+                regions = sorted(set(value))
+            elif value:
+                try:
+                    regions = apple_regions(value)
+                except ValueError as exc:
+                    issue = str(exc)
+        if source == "app_store_connect":
+            for action in ("publish", "submit"):
+                sent = next((json.loads(row["data"]) for row in history(db, release, action)
+                             if row["state"] in ("requested", "received")), {})
+                if sent.get("store_territories") and sent.get("store_id") == target.get("store_id"):
+                    try:
+                        approved = apple_regions(sent["store_territories"])
+                        if regions and regions != approved:
+                            issue = "送信時と現在の配信地域が異なります。公式画面で地域を照合してください。"
+                        if not regions and not entry:
+                            regions, source = approved, "sent"
+                    except ValueError as exc:
+                        issue = str(exc)
+                    break
+        if (named and regions != named) or (frozen and regions and regions != frozen):
+            issue = "前回の確認対象とストアの国一覧が異なります。全対象国を再照合してください。"
+        if not regions:
+            issue = issue or "配信対象国は未確定です。ストアの配信地域を読み戻してください。"
+    if set(regions) & set(excluded):
+        issue = "除外予定の国がストアで選択されています。配信地域を確認してください。"
+    rows = dict(previous.get("countries", {}))
+    for code in excluded:
+        rows[code] = {"state": "excluded"}
+    for code in regions:
+        rows.setdefault(code, {"state": "pending"})
+    return {"regions": regions, "countries": rows, "region_source": source, "regions_observed_at": observed,
+            "worldwide": worldwide, "issue": issue}
+
+
+def publication_input(db, target, release, digest, adapter=None):
+    if release["track"] != "production":
+        raise ValueError("公開の確認は本番配信の版で行ってください。")
+    previous = observe(db, release, "publication", digest, "")
+    live = adapter.configured_territories() if adapter and release.get("region_scope") == WORLDWIDE else None
+    plan = publication_plan(db, target, release, saved_conditions(db, target, release), previous, live)
+    if plan["issue"] or not plan["regions"]:
+        raise ValueError(plan["issue"] or "公開状況を照会する前に配信地域を登録してください。")
+    return plan
+
+
+def save_publication(db, target, release, digest, plan, source, remote, *, storefronts=None, problem=None):
+    missing = [code for code in plan["regions"] if plan["countries"][code]["state"] != "confirmed"]
+    passed = bool(plan["regions"]) and not (missing or problem or plan["issue"])
+    message = problem or (f"入手を未確認の地域（残り{len(missing)}件）: {', '.join(missing)}。" if missing else
+                          f"全{len(plan['regions'])}地域で版 {release['version']} の公開を確認しました。")
+    data = {**plan, "message": message, "source": source, "remote": remote, "target": readback_scope(target)}
+    if storefronts is not None:
+        data["storefronts"] = storefronts
+    record(db, release, "publication", digest, "pass" if passed else "blocked", data)
+    return {"state": "verified" if passed else "unconfirmed", **data}
+
+
 def attest(db, profile, release, args):
     state, keys = snapshot(db, profile, release)
     if not args.note.strip():
@@ -3164,19 +3623,34 @@ def attest(db, profile, release, args):
     if args.check == "checklist":
         # 確認したときのルールを残す。あとでルールだけが変わったら、記録は消さずに見直しをすすめる（rules_update）。
         evidence["rules"] = rule_digests()
+    region_state = getattr(args, "region_state", None)
+    if region_state and (args.check != "publication" or args.outcome != "pass"):
+        raise ValueError("地域別の状態は公開確認の記録で指定してください。")
+    if region_state not in (None, "confirmed", "waiting", "unavailable"):
+        raise ValueError("地域ごとの確認状態を選んでください。")
     if args.check == "publication" and args.outcome != "pass":
         # 誤った公開記録は、ストアが非公開と答える状態でも取り消せる。
         evidence.update(source="manual")
     elif args.check == "publication":
-        if not release["regions"] or sorted(args.region or []) != release["regions"]:
-            raise ValueError("予定地域すべてで対象版の入手を確認してください。")
         from stores import Apple, Google
         target = profile["targets"][release["platform"]]
-        adapter = Google(target) if release["platform"] == "android" else Apple(target)
-        remote = adapter.status(release)
-        if not adapter.is_published(release, remote):
-            raise ValueError("対象版が配信中であることをストアAPIから確認できません。")
-        evidence.update(source="manual", regions=release["regions"], remote=remote, target=readback_scope(target))
+        adapter = Apple(target) if release["platform"] != "android" and (
+            region_state in (None, "confirmed") or release.get("region_scope") == WORLDWIDE) else None
+        plan = publication_input(db, target, release, keys["publication"], adapter)
+        if not args.region or set(args.region) - set(plan["regions"]):
+            raise ValueError("確認した配信対象国だけを指定してください。")
+        remote = None
+        if region_state in (None, "confirmed"):
+            if release["platform"] == "android":
+                adapter = Google(target)
+            remote = adapter.status(release)
+            if not adapter.is_published(release, remote):
+                raise ValueError("対象版が配信中であることをストアAPIから確認できません。")
+        for code in args.region:
+            plan["countries"][code] = {"state": region_state or "confirmed", "note": args.note.strip(),
+                                        "source": "manual", "observed_at": now()}
+        save_publication(db, target, release, keys["publication"], plan, "manual", remote)
+        return snapshot(db, profile, release)[0]
     record(db, release, args.check, keys[args.check], args.outcome, evidence)
     return snapshot(db, profile, release)[0]
 
@@ -3252,34 +3726,38 @@ def preflight(db, profile, release, with_store, folder=None):
 
 
 def verify_publication(db, profile, release):
-    from stores import Apple
+    from stores import Apple, StoreError
 
     if release["platform"] == "android":
         raise ValueError("Google Playの予定地域で配布版を確認し、公開確認の根拠を記録してください。")
-    if not release["regions"]:
-        raise ValueError("公開状況を照会する前に配信地域を登録してください。")
     _, keys = snapshot(db, profile, release)
     target = profile["targets"][release["platform"]]
     adapter = Apple(target)
+    digest = keys["publication"]
+    plan = publication_input(db, target, release, digest, adapter)
     remote = adapter.status(release)
     rows = []
-    outcome = "blocked"
+    source = "apple_public_storefront"
     if not adapter.is_published(release, remote):
-        message = "App Store Connectで対象版・ビルドの配信開始を確認できません。"
-    else:
-        for region in release["regions"]:
-            row = adapter.public_storefront(region)
-            rows.append({**row, "matches": row.get("version") == release["version"]})
-        missing = [row["region"] for row in rows if not row["matches"]]
-        if missing:
-            message = f"対象版の公開を確認できない地域があります（{', '.join(missing)}）。"
-        else:
-            outcome = "pass"
-            message = f"{', '.join(release['regions'])} のApp Storeで版 {release['version']} の公開を確認しました。"
-    evidence = {"message": message, "source": "apple_public_storefront", "storefronts": rows, "remote": remote,
-                "target": readback_scope(target)}
-    record(db, release, "publication", keys["publication"], outcome, evidence)
-    return {"state": "verified" if outcome == "pass" else "unconfirmed", **evidence}
+        return save_publication(db, target, release, digest, plan, source, remote, storefronts=rows,
+                                problem="App Store Connectで対象版・ビルドの配信開始を確認できません。")
+    regions = plan["regions"]
+    remaining = [code for code in regions if plan["countries"][code]["state"] != "confirmed"]
+    # 大きな配信先は未照合を先に進め、照会が中断しても次回は続きから照合する。
+    if remaining and (plan["worldwide"] or len(regions) > 20):
+        regions = sorted(remaining, key=lambda code: plan["countries"][code].get("observed_at", ""))
+    for code in regions:
+        try:
+            row = adapter.public_storefront(code)
+        except (StoreError, OSError):
+            row = {"region": code, "state": "unavailable"}
+        matches = row.get("region") == code and row.get("state") == "observed" and row.get("version") == release["version"]
+        rows.append({**row, "matches": matches})
+        result = "confirmed" if matches else "waiting" if row.get("state") in ("observed", "not_observed") else "unavailable"
+        plan["countries"][code] = {"state": result, "source": source, "observed_at": now()}
+        if len(rows) % 10 == 0 and len(rows) < len(regions) and remaining:
+            save_publication(db, target, release, digest, plan, source, remote, storefronts=rows, problem="公開確認を続けています。")
+    return save_publication(db, target, release, digest, plan, source, remote, storefronts=rows)
 
 
 def review_summary(db, release, sections, baseline):
@@ -3322,6 +3800,9 @@ def approval_packet(db, profile, release, action, save_baseline):
         previous = {"sections": sections, "recorded_at": recorded_at}
     packet = {"action": action, "sections": sections, "baseline_at": previous.get("recorded_at"),
               "changes": changes_since(previous.get("sections"), sections)}
+    if action == "publish" and release["platform"] == "android":
+        steps = state.get("workflow", {}).get("phases", {}).get("production", [])
+        packet["play_console_ready"] = bool(steps and steps[0]["code"] == "play_publish")
     if action == "submit" and release["track"] == "production":
         packet["review_summary"] = review_summary(db, release, sections, previous)
     return {"approval_packet": packet}
@@ -3514,6 +3995,7 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
                        "progress": progress, "workflow": workflow, "readbacks": state["readbacks"],
                        "checks": state["checks"], "runnable": runnable, "local_issue": local_issue,
                        "intake": state["intake"], "environment": environment, "store_conditions": state["store_conditions"],
+                       "publication_plan": state.get("publication_plan"),
                        "store_states": state.get("store_states", []),
                        "operations": operation_statuses(db, release),
                        **({"declaration_dependencies": dependencies.summary(dependencies.scan(profile["repo"], platform))}
@@ -3584,6 +4066,19 @@ def adopt_update(folder, db, args):
     identifier = "/".join((app, platform, version, build_number, "production"))
     paths = {key: str(path.expanduser().resolve()) for key, path in (("metadata", args.metadata), ("pack", args.pack)) if path}
     existing = db.execute("SELECT data FROM releases WHERE id=?", (identifier,)).fetchone()
+    parent = getattr(args, "from_release", None)
+    if parent:
+        prior = fetch(db, "releases", parent)
+        if existing or any(prior.get(key) != expected for key, expected in
+                           (("app", app), ("platform", platform), ("track", "production"),
+                            ("version", args.published_version))):
+            raise ValueError("元の本番版と対象ストアを確認し、未登録の版・ビルドを指定してください。")
+        if prior.get("registration_identity") != intake_identity(profile["targets"][platform]):
+            raise ValueError("ストアの登録先が変わっています。元の版の登録内容を確認してください。")
+        fields = {"regions": ("regions", "region_scope", "region_excludes"),
+                  "price": ("price", "purchases"), "publication": ("publication",)}
+        paths.update({key: prior[key] for part in args.reuse for key in fields[part] if key in prior})
+        paths.setdefault("regions", [])
     if existing:
         # Keep everything already recorded for this version; only add what this call states.
         with lock(folder / (app + ".lock")):
@@ -3591,13 +4086,14 @@ def adopt_update(folder, db, args):
             release.update(paths, update=update, first=False)
             save_config(db, "releases", release)
     else:
-        source = inputs / f"release-{platform}.json"
+        source = inputs / (f"release-{platform}-{version}-{build_number}.json" if parent else f"release-{platform}.json")
         value = {"app": app, "platform": platform, "version": version, "build": build_number,
                  "track": "production", "first": False, "update": update, **paths}
         if profile["targets"][platform]["build_method"] == "flutter" and platform in guide.COMMANDS:
             value["artifact_pattern"] = str(Path(profile["repo"]) / guide.COMMANDS[platform][1])
-        source.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
-        execute(folder, db, argparse.Namespace(command="release", file=source))
+        if not parent:
+            source.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+        execute(folder, db, argparse.Namespace(command="release", file=source, reviewed_release=value, new_only=bool(parent)))
     fill_build_settings(folder, db, app, account=not row)
     with lock(folder / (app + ".lock")):
         profile, release = fetch(db, "profiles", app), fetch(db, "releases", identifier)
@@ -3677,12 +4173,21 @@ def build_parser():
     doctor.add_argument("id", nargs="?", help="登録済みの対象版。省略時は --platform を指定")
     doctor.add_argument("--platform", action="append", choices=sorted(STORES), help="対象ストア（複数可）")
     first = commands.add_parser("start", help="初回ガイド。登録前の質問を少しずつ聞き、案件の登録まで案内する")
+    sessions = first.add_mutually_exclusive_group()
+    sessions.add_argument("--new-draft", action="store_true", help="今の回答を残して別のアプリを始める")
+    sessions.add_argument("--resume-draft", help="保存した下書きのIDを指定して再開する")
+    first.add_argument("--revision", help="画面を表示した時の draft_revision")
+    first.add_argument("--proposal-token", help="確認した推奨値の proposal_fingerprint")
+    first.add_argument("--confirm-files", help="手編集を確認した時の file_token")
+    first.add_argument("--check-source", action="store_true", help="画面にもソースの保存状況を表示する")
     first.add_argument("--answers-json", help="質問のキーと回答をJSONで保存する")
     first.add_argument("--accept-defaults", action="store_true", help="この回で既定が決まっている質問（ポリシーの置き場所＝GitHub Pages）を、既定のまま保存する。--answers-json があればそちらを優先")
     first.add_argument("--app", help="登録済みのアプリID。--missing と一緒に使う")
     pace = first.add_mutually_exclusive_group()
     pace.add_argument("--quick", action="store_true", help="まず登録だけ：配信する国・ポリシーの置き場所・連絡先・掲載文・テスター・申告・カテゴリの回を後回しにし、登録した後に --app <ID> --missing で答える")
     pace.add_argument("--full", action="store_true", help="--quick で後回しにした回も、登録の前に聞く進め方に戻す")
+    first.add_argument("--review-declarations", action="store_true", help="--app と --missing で共通申告を訂正する前に影響する版を確認")
+    first.add_argument("--confirm-declarations", help="申告の訂正前に表示した preview.confirmation")
     first.add_argument("--missing", action="store_true", help="登録済みのアプリに、まだ答えていない質問だけを表示する。--answers-json を付けると、その答えだけを足す（答え済みの値は上書きしない）")
     first.add_argument("--adopt-proposal", action="store_true", help="アプリのフォルダから出した推奨値を採用して保存する。直す項目は --answers-json で指定する")
     first.add_argument("--screen", action="store_true", help="画面の表示に使う項目だけを返す（手順・環境確認などを省いて速くする）")
@@ -3716,12 +4221,18 @@ def build_parser():
     going.add_argument("--id", dest="app_id", help="内部IDを指定する（ストアには出ない）")
     going.add_argument("--no-build", action="store_true", help="ローカルビルドをしない")
     going.add_argument("--wait", type=int, choices=range(0, 121), metavar="分", help="別のビルドやメモリ不足が収まるのを待つ上限（0〜120分、既定は10分）。過ぎたら理由を示して先へ進む")
-    going.add_argument("--to-store", action="store_true", help="ストアの照会・ビルド投入・下書き反映まで進める。審査への送信は、版ごとの承認か事前承認があるときだけ。公開はしない")
+    going.add_argument("--to-store", action="store_true", help=GO_STORE_HELP)
+    going.add_argument("--draft-only", action="store_true", help="--to-store と併用し、承認済みでも審査に提出しない")
+    going.add_argument("--only-release", help="確認した一覧のうち再点検する1版。提出には使用不可")
+    going.add_argument("--expected-release", action="append", metavar="ID",
+                       help="--to-store --draft-only の対象版を照合する。進行中の全版について1件ずつ指定")
     plan = commands.add_parser("fix-plan", help="ガード指摘の修正案を読み取りだけで表示する（ファイルは変更しない）")
     plan.add_argument("id", nargs="?", help="登録済みの対象版")
     plan.add_argument("--repo", type=Path, help="登録前に確認するアプリのフォルダ")
     updated = commands.add_parser("update", help="公開中のアプリを台帳に取り込み、次の版の更新を始める（監査も実行する）")
     updated.add_argument("--app", help="登録済みのアプリID。未登録なら --name（英字がなければ --bundle の末尾）から作る")
+    updated.add_argument("--from-release", help="本人が公開中と確認した既存版のID。新しい版だけを追加する")
+    updated.add_argument("--reuse", choices=["regions", "price", "publication"], action="append", default=[])
     updated.add_argument("--name")
     updated.add_argument("--repo", type=Path)
     updated.add_argument("--bundle")
@@ -3773,7 +4284,20 @@ def build_parser():
     device_shot.add_argument("--open-url", action="append", help="再起動して待った後、このリンク（アプリがInfo.plistに宣言した独自スキームのもの。myapp://screen の形）を開いてから撮る。--language が必要。1回の実行に1つ。Webのリンクは開かない。?と#以降は結果に出さない")
     device_shot.add_argument("--open-wait", type=int, help="リンクを開いてから撮るまで待つ秒数（0〜60、既定3）。--open-url と一緒に指定する")
     device_shot.add_argument("--require-system-language", action="store_true", help="--language を1つだけ指定するときに、シミュレータ本体の言語がその言語と同じでなければ、何も変えずに止める（本体の言語は変えない。キーボードや権限のダイアログも揃えて撮るための確認）")
+    original = device_actions.add_parser("record", help="この版の撮影原本を記録し、画像の隣に .bak として退避する")
+    original.add_argument("id")
+    original.add_argument("--from", dest="source", required=True)
+    original.add_argument("--slot", required=True)
+    original.add_argument("--locale")
+    original.add_argument("--locale-map", action="append")
+    history = device_actions.add_parser("history", help="この版の撮影・加工・目視・取り込み記録を表示する")
+    history.add_argument("id")
+    restore = device_actions.add_parser("restore", help="この版の退避画像を新しいPNGファイルに復元する")
+    restore.add_argument("id")
+    restore.add_argument("event")
+    restore.add_argument("--out", required=True)
     device_put = device_actions.add_parser("import", help="撮った画像を、登録済みの対象版の素材パックと画像マニフェストへ取り込む。既定は計画の表示だけで、何も書かない。画像を自分で見てから --reviewed <値> を付けたときだけ、コピーして書く（元の画像は変えない・既存の画像は上書きしない・ストアへは送らない）")
+    device_put.add_argument("--record-only", action="store_true", help="加工、または --reviewed で目視を記録する。取り込みはしない")
     device_put.add_argument("id", help="対象版のID（登録済みの素材パックと言語を使う。iOSとAndroid（Google Play）の対象版）")
     device_put.add_argument("--from", dest="source", required=True, help="`device-capture shot` の --out のフォルダ（NN.png、または言語フォルダ/NN.png）、または `screenshot-compose render` の --out のフォルダ（加工の記録 compose-sheet.json のとおりに取り込む）")
     device_put.add_argument("--locale", help="言語フォルダのない撮影フォルダの言語（対象版の言語コード。iOSは ja・en-US、Google Playは ja-JP・en-US など）")
@@ -3804,6 +4328,7 @@ def build_parser():
     pages_draft = commands.add_parser("pages-draft", help="保存済みの申告から、プライバシーポリシーとサポートページの下書きHTML（日本語・英語）を、指定したフォルダに書き出す。固定の文を回答で選ぶだけで、AIは書かない。メールは環境変数 LAUNCHTOWER_PAGES_CONTACT_EMAIL で渡し、HTML以外には書かない")
     pages_draft.add_argument("id", help="対象版のID（申告はアプリごとに共通）")
     pages_draft.add_argument("--out", required=True, help="書き出すフォルダ（新規か空。Launch Towerの作業領域とリポジトリの外）")
+    pages_draft.add_argument("--reviewed-dir", help="本人が閲覧した下書きフォルダ。承認版の出力前に内容の一致を確認する")
     pages_draft.add_argument("--approved", action="store_true", help="本人が内容を読んで承認した後だけ付ける。下書きの帯と印を付けずに出力する")
     checked = commands.add_parser("pages-check", help="ポリシー・サポートページの置き場所を、ネットワークで確認する（明示したときだけ。URLは保存しない）")
     checked.add_argument("--repo", help="アプリのフォルダ。GitHubリモートがあれば、リポジトリが公開かを確認する")
@@ -3918,7 +4443,8 @@ def build_parser():
     rejection.add_argument("id")
     rejection.add_argument("--guideline", help="例　2.1 や 5.1.1")
     rejection.add_argument("--fixed", help="直した内容。記録すると、下書きの保存と再提出の準備へ進める（送信はしない）")
-    rejection.add_argument("--note", default="", help="Resolution Centerの要点（任意）")
+    rejection.add_argument("--note", default="", help="指摘の要点（Play では指摘番号の代わりに必須）")
+    rejection.add_argument("--assignee", choices=("operator", "owner"), default="operator", help="修正担当")
     invite = commands.add_parser("test-link", help="対象版のテスト参加リンクを記録する")
     invite.add_argument("id")
     link_action = invite.add_mutually_exclusive_group(required=True)
@@ -3965,6 +4491,8 @@ def build_parser():
             command.add_argument("--outcome", default="pass", choices=("pass", "blocked"))
             command.add_argument("--note", required=True)
             command.add_argument("--region", action="append")
+            command.add_argument("--region-state", choices=("confirmed", "waiting", "unavailable"),
+                                 help="公開確認で指定した国の入手状況。反映待ち、確認不能も記録できます")
     return parser
 
 
@@ -3991,54 +4519,12 @@ def import_qa(db, profile, release, path):
 
 def execute(folder, db, args, *, already_locked=False):
     command = args.command
-    if command == "start" and (getattr(args, "app", None) or getattr(args, "missing", False)):
+    if command == "start" and (getattr(args, "app", None) or getattr(args, "missing", False) or
+                               getattr(args, "review_declarations", False) or getattr(args, "confirm_declarations", None) is not None):
         return start_missing(folder, db, args)
     if command == "start":
-        screen = getattr(args, "screen", False)
-        row = db.execute("SELECT data FROM settings WHERE id = ?", (guide.DRAFT_ID,)).fetchone()
-        draft = json.loads(row["data"]) if row else {"id": guide.DRAFT_ID, "answers": {}}
-        if draft.get("registered") and not (args.finish or args.register):
-            # A registered draft is used up: the next call starts the questions for another app.
-            draft = {"id": guide.DRAFT_ID, "answers": {}}
-        adopting = getattr(args, "adopt_proposal", False)
-        if getattr(args, "app_id", None) is not None:
-            draft = guide.choose_id(draft, args.app_id)
-            save_config(db, "settings", draft)
-        # 「まず登録だけ」：後で答えられる回を登録の後に回す。`--full` で、残りの回も今聞く進め方に戻す。
-        pace = True if getattr(args, "quick", False) else False if getattr(args, "full", False) else None
-        if pace is not None and bool(draft.get("quick")) != pace:
-            draft = {**draft, "quick": pace}
-            save_config(db, "settings", draft)
-        if args.answers_json is not None or getattr(args, "accept_defaults", False) or adopting:
-            try:
-                answers = json.loads(args.answers_json) if args.answers_json is not None else {}
-            except ValueError:
-                raise ValueError("回答をJSONオブジェクトで指定してください。") from None
-            if getattr(args, "accept_defaults", False):
-                answers = {**guide.default_answers(draft), **(answers if isinstance(answers, dict) else {})}
-            if adopting:
-                if not isinstance(answers, dict):
-                    raise ValueError("回答をJSONオブジェクトで指定してください。")
-                draft = guide.adopt(draft, answers)
-                save_config(db, "settings", draft)
-            elif answers or args.answers_json is not None:
-                draft = guide.update(draft, answers)
-                save_config(db, "settings", draft)
-        if args.finish:
-            draft, app, target_folder, names, created = write_start_files(folder, db, draft)
-            return {"start": {**guide.report(draft, screen), "state": "files_ready", "folder": str(target_folder),
-                              "files": ["profile.json", *names],
-                              "listing": {"folder": str(target_folder / guide.LISTING_DIR),
-                                          "pack": str(target_folder / guide.PACK_DIR), "created": created,
-                                          "not_covered": list(guide.NOT_COVERED)},
-                              "next": "内容を確認し、問題なければ `start --register` を実行してください。"}}
-        if args.register:
-            app, ids = register_start(folder, db, draft)
-            later = (f"後回しにした質問は `start --app {app} --missing` で答えます。"
-                     if draft.get("quick") and guide.deferred(draft["answers"]) else "")
-            return {"start": {**guide.report(draft, screen), "state": "registered", "releases": ids, "app": app,
-                              "next": later + REGISTERED_NEXT.format(app=app)}}
-        return {"start": guide.report(draft, screen)}
+        with lock(folder / ".start.lock"):
+            return start_session(folder, db, args)
     if command == "go":
         return go(folder, db, args)
     if command == "update":
@@ -4056,6 +4542,8 @@ def execute(folder, db, args, *, already_locked=False):
         android = getattr(args, "platform", "ios") == "android"
         if args.device_action == "list":
             return {"device_capture": android_capture.list_devices() if android else device_capture.list_devices()}
+        if args.device_action in ("record", "history", "restore"):
+            return {"device_capture": record_capture(folder, db, args)}
         if args.device_action == "import":
             return {"device_capture": import_capture(db, args)}
         if android:
@@ -4247,7 +4735,7 @@ def execute(folder, db, args, *, already_locked=False):
                                          "regions": WORLDWIDE if args.regions == WORLDWIDE else None})
         return {"defaults": {"regions": release_defaults(db)}}
     if command == "register":
-        profile = profile_from(args.file.resolve())
+        profile = getattr(args, "reviewed_profile", None) or profile_from(args.file.resolve())
         with lock(folder / (profile["id"] + ".lock")):
             row = db.execute("SELECT data FROM profiles WHERE id=?", (profile["id"],)).fetchone()
             if row and another_app(json.loads(row["data"]), profile, strict=False):
@@ -4260,13 +4748,15 @@ def execute(folder, db, args, *, already_locked=False):
         return {"app": profile["id"]}
     if command == "release":
         source = args.file.resolve()
-        value = read_json(source)
+        value = getattr(args, "reviewed_release", None) or read_json(source)
         supplied = set(value)
         profile = fetch(db, "profiles", value["app"])
         with lock(folder / (profile["id"] + ".lock")):
             profile = fetch(db, "profiles", profile["id"])
             release = release_from(source, profile, value)
             previous_row = db.execute("SELECT data FROM releases WHERE id=?", (release["id"],)).fetchone()
+            if previous_row and getattr(args, "new_only", False):
+                raise ValueError("この版は登録済みです。一覧から開いてください。")
             previous = json.loads(previous_row["data"]) if previous_row else None
             target = profile["targets"][release["platform"]]
             identity = intake_identity(target)
@@ -4348,7 +4838,9 @@ def execute(folder, db, args, *, already_locked=False):
                 raise ValueError("引継ぎ元と引き継ぐ項目を両方指定してください。")
             if args.answers_json is None and not reuse:
                 conditions = saved_conditions(db, target, release)
-                return {"intake": observed_intake(release, target, conditions), "store_conditions": conditions_report(release, conditions),
+                intake = observed_intake(release, target, conditions)
+                intake["fields"] = guide.declaration_evidence(intake["fields"], profile["repo"], [release["platform"]])
+                return {"intake": intake, "store_conditions": conditions_report(release, conditions),
                         **account_field(release, target)}
             if args.revision is not None and args.revision != report["revision"]:
                 raise ValueError("確認リストが更新されました。対象版を開き直し、差分を確認してください。")
@@ -4455,7 +4947,7 @@ def execute(folder, db, args, *, already_locked=False):
                 # A test release is not asked about purchases: the policy covers the app, so the production answer is used.
                 values["purchases"] = "yes" if known else "no"
             return {"pages_draft": policy_pages.draft(profile["name"], values, target, profile["repo"], args.out,
-                                                      folder, ROOT, approved=args.approved)}
+                                                      folder, ROOT, approved=args.approved, reviewed=getattr(args, "reviewed_dir", None))}
         if command == "review-notes":
             from stores import Apple, review_notes_from_pack
             if release["platform"] not in ("ios", "macos") or release["track"] != "production":
@@ -4467,9 +4959,12 @@ def execute(folder, db, args, *, already_locked=False):
                 raise ValueError("Appleの本番トラックの対象版を選んでください。")
             return review_watch(db, release, Apple(target))
         if command == "record-rejection":
-            if args.guideline is None and args.fixed is None:
+            if args.guideline is None and args.fixed is None and not (release["platform"] == "android" and args.note):
                 raise ValueError("--guideline（指摘番号）か --fixed（直した内容）を指定してください。")
-            noted = record_rejection(db, release, args.guideline, args.note) if args.guideline is not None else {}
+            noted = {}
+            if args.guideline is not None or release["platform"] == "android" and args.note:
+                noted = record_rejection(db, release, args.guideline, args.note, target=target,
+                                         assignee=getattr(args, "assignee", "operator"))
             return {**noted, **(record_rejection_fix(db, target, release, args.fixed) if args.fixed is not None else {})}
         if command == "apple-declarations":
             from stores import Apple

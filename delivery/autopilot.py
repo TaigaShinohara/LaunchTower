@@ -304,7 +304,7 @@ HOW = {
     "checklist": ("", "docs/PRE-SUBMISSION-CHECKLIST.md を対象版で確かめ、attest <ID> checklist で記録する"),
     "storefront": ("", "ストアに保存された内容を読み戻し、attest <ID> storefront で記録する"),
     "listing_strength": ("", "挙がった欄を、アプリの実際の機能だけを根拠に書き直す（事実でないことは足さない）。提出前に直す。送信の承認のあとに変えると、承認は取り直しになる"),
-    "public_pages": ("pages-draft {id} --out <フォルダ>", "ポリシーとサポートページの下書きを作り、本人が読んで承認してから公開する"),
+    "public_pages": ("pages-draft {id} --out <フォルダ>", "下書きを作り、本人が全ページを読んで内容を承認したら --approved --reviewed-dir <下書き> で別に書き出す。公開は個別に本人が判断し、手動で公開した後に pages-check --url で両方の公開先を確かめる"),
     "review_feedback": ("", "App Store Connectの画面でApp Reviewのメッセージを読み、record-rejection <ID> --guideline <番号> で記録して直す。直したら "
                             "--fixed '直した内容' で記録し、go をやり直す。再提出には、この版の本人の承認が要る"),
     "managed_publishing": ("", "Play ConsoleのPublishing overviewで公開の管理がオンか読み、record-store-state <ID> managed_publishing --value on（または off）"
@@ -318,7 +318,6 @@ PERSON_HOW = {
     "authentication": "ストアのAPIキーを、認証ランナー（例 op run）から環境変数で渡せるようにする。キーはチャットに貼らない",
     "device": "提出するビルドを実機で操作し、結果をエージェントに伝える",
     "contacts": "受信できる連絡先メールを用意する。アドレスは、ストア画面に入れる直前にだけ伝える",
-    "approval": "確認票を読み、この版を審査に提出してよいかを答える",
 }
 # Decisions kept on the app; the step's work belongs to the agent once they are made.
 DECIDED = {"listing_copy": "listing_copy", "public_pages": "public_pages"}
@@ -374,9 +373,21 @@ def handoff(rows, repo=None):
                 command = " ".join(step["command"])
             command = command.replace("{id}", release["id"]).replace("{app}", release["app"])
             why = short(code, step["reason"])
-            entry = seen.get((side, code, why))
+            key = (side, code, why)
+            if code == "review_feedback" and release.get("platform") == "android":
+                how = step["resume_when"]
+            if code in ("approval", "test_approval", "play_publish", "play_resubmit", "review_feedback"):
+                # Consent is specific to one release and one action, even with identical reasons.
+                key += (release["id"], command)
+                if code == "approval":
+                    action = (step.get("command") or [""])[-1]
+                    if action == "publish":
+                        how = "公開用の確認票を読み、この版を本番公開してよいかを答える"
+                    elif action == "submit":
+                        how = "提出用の確認票で審査通過後の公開方式を確認し、この版を審査に提出してよいかを答える"
+            entry = seen.get(key)
             if entry is None:
-                entry = seen[side, code, why] = {
+                entry = seen[key] = {
                     "code": code, "title": step["title"], "why": why, "do": how or step["resume_when"], "releases": [], "commands": [],
                     "optional": code == "connected_devices"
                     or step.get("check_category") in ("additional_qa", "unverified_risk", "decision")}

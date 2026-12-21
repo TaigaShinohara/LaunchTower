@@ -4,6 +4,7 @@ The draft holds only choices and local names. URLs, contact addresses and creden
 The one exception to asking is the testers: the plan (A or B), a head count and whether the list is ready are kept, but the
 tester addresses themselves are not. They are checked by `tester-check` from stdin (counts only) and typed into the store
 screen when that step runs."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -419,16 +420,20 @@ def update(draft, answers):
     if not isinstance(answers, dict) or not answers or answers.keys() - FIELDS.keys():
         raise ValueError("表示された質問の項目だけを回答してください。")
     values = dict(draft.get("answers", {}))
-    kept = {k: v for k, v in draft.items() if k not in ("written", "registered")}
+    kept = {k: v for k, v in draft.items() if k not in ("written", "written_token", "registered")}
     if "repo" in answers:
         repo = clean("repo", answers["repo"], values)
         if repo != values.get("repo"):
-            # 別のフォルダから採用した推奨値は持ち越さない。
-            for key in kept.pop("adopted", []):
-                values.pop(key, None)
+            # フォルダ選択前の回答は残す。別のアプリに移ると手入力と内部IDも引き継がない。
+            if values.get("repo") not in (None, PENDING):
+                values.clear()
+            kept.pop("adopted", None)
             kept.pop("reviewed", None)
     for key in sorted(answers, key=answer_order):
         values[key] = clean(key, answers[key], values)
+    if (draft.get("written_token") and values.get("repo") == draft.get("answers", {}).get("repo")
+            and app_id(values) == app_id(draft["answers"])):
+        kept["written_token"] = draft["written_token"]
     return {**kept, "id": DRAFT_ID, "answers": values}
 
 
@@ -436,7 +441,7 @@ def choose_id(draft, value):
     """Set the internal ID by hand, when the one taken from the name is already another app's."""
     if not isinstance(value, str) or not INTERNAL_ID.match(value):
         raise ValueError("内部IDは英小文字・数字・ハイフンで、先頭を英小文字か数字にして64文字以内で指定してください。")
-    kept = {k: v for k, v in draft.items() if k not in ("written", "registered")}
+    kept = {k: v for k, v in draft.items() if k not in ("written", "written_token", "registered")}
     return {**kept, "id": DRAFT_ID, "answers": {**draft.get("answers", {}), "app_id": value}}
 
 
@@ -480,14 +485,27 @@ def proposal(draft):
     return sorted(rows, key=lambda row: order.index(row["key"]))
 
 
-def adopt(draft, answers=None):
+class ProposalChanged(ValueError):
+    """The recommendations shown to the person are no longer current."""
+
+
+def proposal_fingerprint(draft, rows):
+    payload = {"answers": draft.get("answers", {}), "proposal": rows}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def adopt(draft, answers=None, fingerprint=None):
     """Save the recommended answers the person accepted, with their own changes on top."""
     if draft.get("answers", {}).get("repo") in (None, PENDING):
         raise ValueError("先にアプリのフォルダを選んでください。")
     given = dict(answers or {})
     if "repo" in given:
         raise ValueError("アプリのフォルダは、推奨値の採用とは別に答えてください。")
-    accepted = {row["key"]: row["value"] for row in proposal(draft)}
+    # 照合した行そのものを採用する。照合後にもう一度読み直さない。
+    rows = proposal(draft)
+    if fingerprint is not None and fingerprint != proposal_fingerprint(draft, rows):
+        raise ProposalChanged("推奨値か根拠が変わったため保存していません。最新の内容を確認してください。")
+    accepted = {row["key"]: row["value"] for row in rows}
     merged = {**accepted, **given}
     result = update(draft, merged) if merged else dict(draft)
     result["reviewed"] = result["answers"]["repo"]
@@ -558,14 +576,14 @@ def deferred(values):
             if key in LATER_ROUNDS and any(unanswered(item, values) for item in items)]
 
 
-def blockers(values):
-    missing = [FIELDS[key]["title"] for key in required(values) if values.get(key, PENDING) == PENDING
-               or key == "bundle_confirm" and values.get(key) != "yes"]
+def blocking_fields(values):
+    missing = {key: FIELDS[key]["title"] for key in required(values) if values.get(key, PENDING) == PENDING
+               or key == "bundle_confirm" and values.get(key) != "yes"}
     bundle = values.get("bundle", PENDING)
     if bundle != PENDING and bundle_problem(bundle, bundle_platforms(values)):
-        missing.append(FIELDS["bundle"]["title"] + "（選んだストアのIDルールに合いません）")
+        missing["bundle"] = FIELDS["bundle"]["title"] + "（選んだストアのIDルールに合いません）"
     if bundle != PENDING and not app_id(values):
-        missing.append("内部のID（アプリ名にもBundle IDの末尾にも英数字がありません）")
+        missing["name"] = "内部のID（アプリ名にもBundle IDの末尾にも英数字がありません）"
     # An answer checked against the stores chosen then is checked again: a store added later can refuse it
     # (an App Store name needs 2 characters; a language one store does not list).
     for key in ("name", "locales"):
@@ -575,8 +593,23 @@ def blockers(values):
         try:
             clean(key, value, values)
         except ValueError:
-            missing.append(FIELDS[key]["title"] + "（選んだストアでは使えません。答え直してください）")
+            missing[key] = FIELDS[key]["title"] + "（選んだストアでは使えません。答え直してください）"
     return missing
+
+
+def blockers(values):
+    return list(blocking_fields(values).values())
+
+
+def repair_questions(values, rules, needed):
+    """Reopen only applicable answers. The folder has its own draft selector."""
+    rows = []
+    for key in dict.fromkeys([*needed, *FIELDS]):
+        if key == "repo" or key not in values or not applies(FIELDS[key], values):
+            continue
+        value = values[key]
+        rows.append({**with_rules(FIELDS[key], rules), "default": "" if value == PENDING else value})
+    return rows
 
 
 EARLY_ROUNDS = ("repo", "platforms", "ids", "basics", "money", "regions")
@@ -838,38 +871,54 @@ def your_tasks(values):
 
 def git_output(repo, *argv):
     result = subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, text=True, timeout=20, check=False,
-                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+    if result.returncode and "not a git repository" in result.stderr:
+        return result.returncode, "no_git"
     return result.returncode, result.stdout.strip()
 
 
 def source_state(repo):
     """Whether the app's source has a copy outside this machine. Read-only: no fetch, no network, no remote address is kept."""
+    state, count = _source_status(repo)
+    message = SOURCE_MESSAGES.get(state, "手元の追跡情報では未送信の変更はありません。リモートの現在の状態は未確認です。")
+    return {"state": state, "count": count, "message": message.format(count=count)}
+
+
+def _source_status(repo):
     try:
+        if not Path(repo).is_dir():
+            return "unknown", 0
         code, inside = git_output(repo, "rev-parse", "--is-inside-work-tree")
         if code or inside != "true":
-            return {"state": "no_git", "count": 0}
-        _, remotes = git_output(repo, "remote")
+            return ("no_git" if inside == "no_git" else "unknown"), 0
+        code, _ = git_output(repo, "rev-parse", "--verify", "--quiet", "HEAD")
+        if code:
+            return ("no_commit" if code == 1 else "unknown"), 0
+        code, remotes = git_output(repo, "remote")
+        if code:
+            return "unknown", 0
         if not remotes:
-            return {"state": "no_remote", "count": 0}
-        _, changed = git_output(repo, "status", "--porcelain")
+            return "no_remote", 0
+        code, changed = git_output(repo, "status", "--porcelain")
+        if code:
+            return "unknown", 0
         if changed:
-            return {"state": "uncommitted", "count": len(changed.splitlines())}
+            return "uncommitted", len(changed.splitlines())
         code, upstream = git_output(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
         if code or not upstream:
-            return {"state": "no_upstream", "count": 0}
+            return "no_upstream", 0
         code, ahead = git_output(repo, "rev-list", "--count", "@{u}..HEAD")
         if code or not ahead.isdigit():
-            return {"state": "unknown", "count": 0}
-        return {"state": "unpushed", "count": int(ahead)} if int(ahead) else {"state": "ok", "count": 0}
-    except (OSError, subprocess.SubprocessError):
-        return {"state": "unknown", "count": 0}
+            return "unknown", 0
+        return ("unpushed", int(ahead)) if int(ahead) else ("ok", 0)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return "unknown", 0
 
 
 SOURCE_MESSAGES = {
-    "no_git": "このフォルダはGit管理されていません。バックアップがなく、クラウド環境や端末が消えるとソースを失います。"
-              "`git init` で履歴を作り、非公開（Private）のリモートへ push する構成を勧めます。",
-    "no_remote": "Gitのリモートが設定されていません。ソースがこの端末・環境の中にしかなく、失われる可能性があります。"
-                 "非公開（Private）のリモートを作って push してください（作成と push は本人が承認して実行します）。",
+    "no_git": "このフォルダはGit管理されていません。点検の前にソースの保管場所と変更履歴を確認してください。",
+    "no_commit": "最初のコミットがまだありません。ソースの点検に使う履歴を確認してください。",
+    "no_remote": "Gitのリモートが設定されていません。別の場所にもソースを保管しているか確認してください。",
     "uncommitted": "コミットされていない変更が{count}件あります。コミットして push するまで、リモートには残りません。",
     "no_upstream": "現在のブランチにpush先（追跡先）がありません。`git push -u origin <ブランチ名>` で非公開リモートへ送ってください。",
     "unpushed": "pushされていないコミットが{count}件あります。pushするまで、リモートには残りません。",
@@ -877,13 +926,13 @@ SOURCE_MESSAGES = {
 }
 
 
-def notes(values, number):
+def notes(values, number, source="auto"):
     result = []
     repo = values.get("repo")
-    if repo not in (None, PENDING):
-        source = source_state(repo)
-        if source["state"] in SOURCE_MESSAGES:
-            result.append(SOURCE_MESSAGES[source["state"]].format(count=source["count"]))
+    if source == "auto":
+        source = source_state(repo) if repo not in (None, PENDING) else None
+    if source and source["state"] in SOURCE_MESSAGES:
+        result.append(source["message"])
     if number not in (None, 99) and ROUNDS[number][0] == "ids" or values.get("bundle") not in (None, PENDING):
         result.append(IRREVERSIBLE)
     if "android" in platforms_of(values) and values.get("price_type") in (None, PENDING, "free"):
@@ -973,9 +1022,36 @@ def unanswered(item, values):
     return item["key"] not in values and applies(item, values)
 
 
+def declaration_evidence(items, repo, platforms, findings=None):
+    """Annotate questions only. A dependency is never an answer, including when nothing matches."""
+    if not any(item["key"] in APP_DECLARATIONS for item in items):
+        return items
+    if findings is None:
+        findings = dependencies.scan(repo, "android" if "android" in platforms else "ios")
+    annotated = []
+    for item in items:
+        key = item["key"]
+        if key not in APP_DECLARATIONS:
+            annotated.append(item)
+            continue
+        notes = []
+        for hit in findings:
+            if key not in hit["answers"]:
+                continue
+            labels = {choice["value"]: choice["label"] for choice in FIELDS[key].get("choices", [])}
+            candidate = "、".join(labels.get(code, label_of(key, code)) for code in hit["answers"][key].split(","))
+            notes.append(f"{hit['label']} · 候補「{candidate}」 · " + "、".join(hit["evidence"][:3]))
+        notes.append("実際の利用・送信内容はコードと設定で確認してください。検出だけでは確定できません。" if notes else
+                     "関連する依存の検出なし。未使用や収集なしの根拠にはなりません。")
+        text = "\n".join(notes)
+        annotated.append({**item, "evidence_hint": text, "hint": item["hint"] + "\n" + text,
+                          **({"choice_hint": item["choice_hint"] + "\n" + text} if item.get("choice_hint") else {})})
+    return annotated
+
+
 def report(draft, screen=False):
-    """What `start` returns. `screen` leaves out what only the CLI reader uses and takes seconds to work out: the console
-    procedures, the page and source state, the suggestions, the dependency scan and the tool checks."""
+    """The screen asks at most three questions. It gets evidence beside declarations, while the full dependency
+    report, source status, tool checks and console procedures are reserved for explicit checks or CLI output."""
     values = draft.get("answers", {})
     quick = bool(draft.get("quick"))
     number = current_round(values, quick)
@@ -1006,24 +1082,39 @@ def report(draft, screen=False):
         shown = {row["key"] for row in rows}
         result.pop("confirmation", None)
         result.pop("confirmation_table", None)
-        result.update(state="review", round=None, blockers=[], notes=notes(values, 1), proposal=rows,
+        result.update(state="review", round=None, blockers=[], notes=notes(values, 1, result["source"]), proposal=rows,
+                      proposal_fingerprint=proposal_fingerprint(draft, rows),
                       later=[item["title"] for _, _, items in ROUNDS for item in items
                              if item["key"] not in shown and unanswered(item, values)],
                       next="推奨値と根拠を確認し、`start --adopt-proposal` で採用します。直す項目は `--answers-json` を一緒に指定します。")
     elif number is None:
-        missing = blockers(values)
-        result.update(state="ready" if not missing else "incomplete", round=None, blockers=missing,
-                      notes=notes(values, 99),
+        missing = blocking_fields(values)
+        result.update(state="ready" if not missing else "incomplete", round=None, blockers=list(missing.values()), repair_required=list(missing),
+                      notes=notes(values, 99, result["source"]),
                       next="`start --finish` で登録用ファイルを作り、内容を確認してから `start --register` で登録します。"
                       if not missing else "未定の項目に答えると登録用ファイルを作れます。")
     else:
         key, title, items = ROUNDS[number]
         shown = asked_rounds(quick)
-        result.update(state="in_progress", blockers=[], notes=notes(values, number),
+        result.update(state="in_progress", blockers=[], notes=notes(values, number, result["source"]),
                       round={"number": shown.index(number) + 1, "of": len(shown), "key": key, "title": title,
                              "questions": [with_rules(prefilled(recommended_pages(item, values), found), result["id_rules"])
                                            for item in items if unanswered(item, values)]},
                       next="`start --answers-json '{...}'` で、この回の質問に答えてください。「未定」でも進めます。")
+        if screen:
+            result["round"]["questions"] = result["round"]["questions"][:3]
+    if result["state"] != "review" and repo not in (None, PENDING):
+        result["repair"] = repair_questions(values, result["id_rules"], result.get("repair_required", []))
+    if repo not in (None, PENDING):
+        platforms = platforms_of(values)
+        findings = result.get("dependencies") if "android" in platforms else None
+        visible = result.get("repair", []) + (result.get("round") or {}).get("questions", [])
+        if findings is None and any(item["key"] in APP_DECLARATIONS for item in visible):
+            findings = dependencies.scan(repo, "android" if "android" in platforms else "ios")
+        if "repair" in result:
+            result["repair"] = declaration_evidence(result["repair"], repo, platforms, findings)
+        if result["round"]:
+            result["round"]["questions"] = declaration_evidence(result["round"]["questions"], repo, platforms, findings)
     if not screen and ("mac" in values or {"ios", "macos"} & set(platforms_of(values))):
         result["environment"] = tool_checks(platforms_of(values))
     return result
@@ -1348,6 +1439,61 @@ def missing_report(profile, release):
     return {"app": profile["id"], "missing": questions,
             "next": ("`start --app %s --missing --answers-json '{...}'` で答えると、まだ答えていない項目だけがプロファイルへ足されます。"
                      "すでに保存した値は変わりません。" % profile["id"]) if questions else "足りない質問はありません。"}
+
+
+def declaration_editor(profile, release):
+    """Saved declarations are edited separately from unanswered questions."""
+    report = missing_report(profile, release)
+    targets = profile["targets"]
+    found = dependencies.scan(profile["repo"], "android" if "android" in targets else "ios")
+    report["missing"] = declaration_evidence(report["missing"], profile["repo"], targets, found)
+    editable = []
+    for key in APP_DECLARATIONS:
+        saved = {platform: target["declarations"][key] for platform, target in targets.items()
+                 if key in target.get("declarations", {})}
+        if not saved:
+            continue
+        values = set(saved.values())
+        item = FIELDS[key]
+        current = "保存済み　" + "／".join(f"{platform} = {label_of(key, value)}" for platform, value in saved.items())
+        editable.append({**item, "default": next(iter(values)) if len(values) == 1 else "",
+                         "hint": current + "\n" + item["hint"],
+                         "choice_hint": current + "\n" + item.get("choice_hint", item["hint"])})
+    report["editable"] = declaration_evidence(editable, profile["repo"], targets, found)
+    return report
+
+
+def revise_declarations(profile, answers):
+    if not isinstance(answers, dict) or not answers or answers.keys() - set(APP_DECLARATIONS):
+        raise ValueError("訂正する保存済みの申告だけを指定してください。")
+    updated = json.loads(json.dumps(profile))
+    changes = []
+    for key, raw in answers.items():
+        value = clean(key, raw)
+        if value == PENDING:
+            raise ValueError("申告の訂正は確定した回答を指定してください。")
+        saved = False
+        for platform, target in updated["targets"].items():
+            declared = target.get("declarations", {})
+            if key not in declared:
+                continue
+            saved = True
+            if declared[key] != value:
+                changes.append(f"{platform} · {FIELDS[key]['title']}　{label_of(key, declared[key])} → {label_of(key, value)}")
+                declared[key] = value
+        if not saved:
+            raise ValueError("未回答の項目は「あとで答える質問」から追加してください。")
+    for platform, target in updated["targets"].items():
+        declared = target.get("declarations", {})
+        if "data" in answers and declared.get("data") in ("local", "user_directed"):
+            for key in ("data_types", "tracking"):
+                if key in answers:
+                    raise ValueError("送信しない場合に送信データの種類や追跡は指定できません。")
+                if key in declared:
+                    changes.append(f"{platform} · {FIELDS[key]['title']}　{label_of(key, declared.pop(key))} → 対象外")
+    if not changes:
+        raise ValueError("変更された回答はありません。")
+    return updated, changes
 
 
 def apply_missing(profile, release, answers):

@@ -10,6 +10,10 @@ struct SimpleStatusChecks {
     static let ios = "fixture/ios/1.0.12/108/production"
 
     static func main() throws {
+        expect(DeliveryPractice.check.next == .decide, "practice: the owner decides after the check")
+        let restored = DeliveryPractice(rawValue: DeliveryPractice.held.rawValue)
+        expect(restored?.next == .corrected && restored?.next.next.display.kind == .done, "practice: resume and recheck")
+        expect(DeliveryPractice.finished.next == .check, "practice: restart")
         checkWorkingTitles()
         checkConcerns()
         checkFirstLine()
@@ -18,6 +22,7 @@ struct SimpleStatusChecks {
         checkDone()
         checkLastResult()
         try checkAsk()
+        checkHandoffs()
         checkStages()
         try checkQuestion()
         checkStore()
@@ -262,11 +267,26 @@ struct SimpleStatusChecks {
     }
 
     /// 続けて行う作業の途中では、いまの部分の言葉を出す。配信エンジンが知らせた名前（`launchtower.STAGES`）を使う。
+    static func checkHandoffs() {
+        let a = String(repeating: "a", count: 64)
+        let b = String(repeating: "b", count: 64)
+        var data = SimpleStatus.Handoffs(Data()).saving(.copied, for: a)
+        data = SimpleStatus.Handoffs(data).saving(.console, for: b)
+        for status in [SimpleStatus.Handed.arranged, .received, .checked] {
+            data = SimpleStatus.Handoffs(data).saving(status, for: a)
+            let reopened = SimpleStatus.Handoffs(data)
+            expect(reopened.state(a) == status && reopened.state(b) == .console, "handoff: independent after reopening")
+            expect(reopened.state(String(repeating: "c", count: 64)) == nil, "handoff: changed inputs never match")
+        }
+        let rejected = SimpleStatus.Handoffs(data).saving(.opened, for: "private text")
+        expect(!String(decoding: rejected, as: UTF8.self).contains("private text"), "handoff: only opaque keys persist")
+    }
+
     static func checkStages() {
         func stage(_ name: String, _ release: String? = android) -> SimpleStatus.Stage { SimpleStatus.Stage(name: name, release: release) }
         let go = ["go", "fixture"]
         expect(SimpleStatus.workingTitle(go, stage: stage("build"), release: android) == "ビルド中", "stage: the build")
-        expect(SimpleStatus.workingTitle(go, stage: stage("build_wait"), release: android) == "ビルドの開始待ち", "stage: waiting to build")
+        expect(SimpleStatus.workingTitle(go, stage: stage("build_wait"), release: android) == "別のビルドの終了待ち", "stage: waiting to build")
         expect(SimpleStatus.workingTitle(go, stage: stage("source"), release: android) == "点検中", "stage: the source audit")
         expect(SimpleStatus.workingTitle(go, stage: stage("metadata"), release: android) == "紹介文を点検中", "stage: the listing audit")
         expect(SimpleStatus.workingTitle(go + ["--to-store"], stage: stage("apple_draft", ios), release: ios) == "下書きを保存中",
@@ -288,6 +308,8 @@ struct SimpleStatusChecks {
             expect(!title.isEmpty && title.count <= 12 && !title.contains(name) && !title.contains("%"), "stage: \(name) has a short word")
         }
 
+        let waiting = display(busy: true, running: go, stage: stage("memory_wait"))
+        expect(waiting.title == "メモリの空き待ち" && waiting.detail?.contains("15秒") == true, "wait: reason and next check")
         let working = display(busy: true, running: go, stage: stage("build"))
         expect(working == SimpleStatus.Display(kind: .working, title: "ビルド中", detail: nil, attention: nil, note: nil, locked: false),
                "stage: the working screen shows the part and nothing else")
@@ -420,7 +442,7 @@ struct SimpleStatusChecks {
         expect(screen.contains("SimpleStatus.askButtons("), "screen: the request buttons come from the model")
         if let start = screen.range(of: "private func runAsk("), let end = screen.range(of: "\n    }\n", range: start.upperBound..<screen.endIndex) {
             let body = String(screen[start.lowerBound..<end.upperBound])
-            expect(body.contains("startRun(handsFree(release, toStore: false))"), "screen: done runs the local checks again")
+            expect(body.contains("recheck(release, code: code, key: key)") && screen.contains("perform([\"prepare\", release.id], inlineReview: false, handoff:"), "screen: done runs the local checks again")
             for forbidden in ["toStore: true", "perform(", "\"submit\"", "\"publish\"", "--to-store"] {
                 expect(!body.contains(forbidden), "screen: a request button sends nothing to a store (\(forbidden))")
             }
@@ -451,7 +473,7 @@ struct SimpleStatusChecks {
         expect(screen.contains("missingApp = StoreIdsTarget(id: SimpleStatus.app(of: release.id))"),
                "screen: a question that is not asked here opens the existing questions sheet")
         if let open = body(of: "private func openStore(") {
-            expect(open.contains("NSWorkspace.shared.open(console)") && open.contains("storeOpened = key"), "screen: the store's console is opened in the browser")
+            expect(open.contains("NSWorkspace.shared.open(console)") && open.contains("handoffs.saving(.console, for: key)"), "screen: the store's console is opened in the browser")
             expect(!open.contains("perform("), "screen: opening the store runs nothing")
         } else {
             expect(false, "screen: the store is opened from one place")

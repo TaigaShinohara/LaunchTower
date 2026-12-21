@@ -222,6 +222,65 @@ class CommandTests(Fixture):
         self.assertEqual("received", self.call("submit", identifier, "--use-approval")[1]["state"])
         self.assertEqual(1, len(self.play.commits()))
 
+    def test_rejection_stays_with_the_build_and_requires_new_consent(self):
+        target = launchtower.fetch(self.db, "profiles", "app")["targets"]["android"]
+        identifier = self.release["id"]
+        self.call("play-api", "app", "--set", "on")
+        asked = self.call("submit", identifier)[1]
+        self.assertEqual("approval_saved", self.call("submit", identifier, "--save-approval", asked["confirmation"])[1]["state"])
+        self.assertEqual(1, self.call("record-rejection", identifier, "--note", "指摘の要点")[0])
+        self.play.shown["7"] = launchtower.PLAY_REJECTED
+        self.assertIn("指摘", self.call("submit", identifier, "--use-approval")[1]["error"])
+        self.assertEqual(1, self.call("record-rejection", identifier, "--fixed", "対応済み")[0])
+        self.assertEqual(1, self.call("record-rejection", identifier, "--note", "person@example.com")[0])
+        self.assertEqual(0, self.call("record-rejection", identifier, "--note", "説明不足", "--assignee", "owner")[0])
+        self.assertEqual("owner", launchtower.latest_rejection_note(self.db, target, self.release)["assignee"])
+        self.assertEqual(0, self.call("record-rejection", identifier, "--fixed", "説明を追加")[0])
+        self.assertEqual(1, self.call("submit", identifier, "--use-approval")[0])
+        self.play.shown.pop("7")
+        changed = self.call("submit", identifier, "--use-approval")[1]
+        self.assertEqual("approval_changed", changed["state"], changed)
+        self.assertNotEqual(asked["confirmation"], changed["confirmation"])
+        self.assertEqual(["説明不足", "説明を追加"], [row["value"] for row in changed["sections"][-1]["rows"]])
+        self.assertEqual([], self.play.commits())
+        for state in (REVIEW, launchtower.PLAY_REJECTED):
+            launchtower.save_readback(self.db, target, self.release, "production_store", "", {
+                "source": "play_api", "outcome": "observed", "play_track": "production", "version": "1.2",
+                "versionCode": "7", "state": state})
+        self.assertIsNone(launchtower.rejection_fix(self.db, target, self.release))
+        self.assertIsNone(launchtower.latest_rejection_note(self.db, target, self.release))
+
+    def test_review_and_publish_are_console_steps(self):
+        state = {"checks": [], "regions": ["JP"]}
+        receipt = {"outcome": "observed", "versionCode": "7", "state": launchtower.PLAY_REJECTED}
+        feedback = workflow.production_steps(self.release, state, receipt)[0]
+        self.assertIn("Play Console", feedback["resume_when"])
+        self.assertNotIn("--guideline", feedback["resume_when"])
+        state["rejection_fixed"] = True
+        self.assertEqual("play_resubmit", workflow.production_steps(self.release, state, receipt)[0]["code"])
+        receipt["state"] = "RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED"
+        publish = workflow.production_steps(self.release, state, receipt)[0]
+        self.assertEqual("play_publish", publish["code"])
+        self.assertIn("同時", publish["resume_when"])
+        self.assertNotIn("command", publish)
+        for status in ("pending", "stale", "blocked", "not_checked"):
+            state["checks"] = [{"name": "source", "state": status, "message": "再確認"}]
+            steps = workflow.production_steps(self.release, state, receipt)
+            self.assertEqual(["source"], [item["code"] for item in steps])
+            self.assertIn("公開前", steps[0]["reason"])
+        state["checks"][0]["category"] = "decision"
+        self.assertEqual("play_publish", workflow.production_steps(self.release, state, receipt)[0]["code"])
+
+    def test_play_publication_packet_is_read_only_and_rechecks_the_current_step(self):
+        for current in ("source", "play_publish"):
+            self.state["workflow"] = {"phases": {"production": [{"code": current}]}}
+            code, report = self.call("approval-packet", self.release["id"], "--action", "publish")
+            self.assertEqual(0, code, report)
+            packet = report["approval_packet"]
+            self.assertEqual(current == "play_publish", packet["play_console_ready"])
+            self.assertIn("Publishing overview", str(packet["sections"]))
+            self.assertEqual([], self.play.calls)
+
     def test_an_old_reading_of_managed_publishing_is_not_relied_on(self):
         target = {"platform": "android", "bundle": "com.example.app", "store_id": "com.example.app"}
         _, scope = launchtower.store_state_scopes(target, self.release)

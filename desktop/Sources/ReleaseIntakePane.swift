@@ -17,6 +17,13 @@ struct ReleaseIntake: Decodable, Identifiable, Sendable {
         let previous: String?
         let reused_from: String?
         let primary: Bool?
+        let common: String?
+        let version_specific: Bool?
+        let evidence_hint: String?
+
+        func label(_ code: String) -> String {
+            options.first { $0.value == code }?.label ?? (code.isEmpty ? "未記入" : code)
+        }
 
         var status: String? {
             if reused_from != nil { return "確認済み方針を引継ぎ" }
@@ -33,8 +40,23 @@ struct ReleaseIntake: Decodable, Identifiable, Sendable {
     var needsReview: Bool { fields.contains { $0.state == "changed" } }
 }
 
+enum IntakeRegionSelection {
+    static func customValue(_ value: String) -> String {
+        value.hasPrefix("全世界") || value == "pending" ? "" : value
+    }
+
+    static func codes(_ value: String) -> [String] {
+        customValue(value).uppercased().split { $0.isWhitespace || $0 == "," || $0 == "、" }.map(String.init)
+    }
+}
+
 struct ReleaseIntakePane: View {
     let intake: ReleaseIntake
+    let workspace: URL
+    private struct EvidenceResponse: Decodable { let intake: ReleaseIntake }
+    @State private var evidence: [String: String] = [:]
+    @State private var evidenceIssue: String?
+    @State private var confirming = false
     let scope: String
     let busy: Bool
     let error: String?
@@ -48,9 +70,10 @@ struct ReleaseIntakePane: View {
     private static let regions = [("JP", "日本"), ("US", "米国"), ("GB", "英国"), ("DE", "ドイツ"), ("FR", "フランス"),
                                   ("CA", "カナダ"), ("AU", "オーストラリア"), ("KR", "韓国"), ("TW", "台湾"), ("CN", "中国本土")]
 
-    init(intake: ReleaseIntake, scope: String, busy: Bool, error: String?, close: @escaping () -> Void,
+    init(intake: ReleaseIntake, workspace: URL, scope: String, busy: Bool, error: String?, close: @escaping () -> Void,
          save: @escaping ([String: String]) -> Void) {
         self.intake = intake
+        self.workspace = workspace
         self.scope = scope
         self.busy = busy
         self.error = error
@@ -84,12 +107,15 @@ struct ReleaseIntakePane: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let evidenceIssue { Text(evidenceIssue).font(.caption).foregroundStyle(Color.warning) }
             if let error { Text(error).foregroundStyle(Color.danger).accessibilityLabel(error) }
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("保存・確認中") }
                 Spacer()
                 Button("閉じる", role: .cancel, action: close).disabled(busy).launchTowerCheckID("release-sheet-close")
-                Button("保存して準備を進める") { save(answers) }
+                Button(changedDeclarations.isEmpty ? "保存して準備を進める" : "この版の申告変更を確認") {
+                    if changedDeclarations.isEmpty { save(answers) } else { confirming = true }
+                }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                     .disabled(busy)
                     .launchTowerCheckID("intake-save")
@@ -98,6 +124,40 @@ struct ReleaseIntakePane: View {
         .padding(22)
         // 下部のボタンが、ウィンドウの最小の高さでも切れない大きさにする。
         .frame(width: 660, height: 540)
+        .task(id: intake.id) { await loadEvidence() }
+        .alert("この版だけの申告を変更しますか？", isPresented: $confirming) {
+            Button("入力に戻る", role: .cancel) {}
+            Button("この版に保存") { save(answers) }
+        } message: {
+            Text(([scope] + changedDeclarations + ["共通設定は変わりません。申告の準備・申告・提出前チェックリストを再確認してください。"]).joined(separator: "\n"))
+        }
+    }
+
+    private var changedDeclarations: [String] {
+        intake.fields.compactMap { field in
+            guard field.group == "declarations", let value = answers[field.key], value != field.value else { return nil }
+            return "\(field.title)　\(field.label(field.value)) → \(field.label(value))"
+        }
+    }
+
+    // 一覧の読み込みで全アプリを走査せず、質問を開いた版だけ調べる。
+    private func loadEvidence() async {
+        guard intake.fields.contains(where: { $0.group == "declarations" }) else { return }
+        let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
+        let path = workspace.path, identifier = intake.id
+        do {
+            let data = try await Task.detached {
+                try LaunchTowerBridge.shared.call(script: script, workspace: path, arguments: ["intake", identifier])
+            }.value
+            let result = try JSONDecoder().decode(EvidenceResponse.self, from: data).intake
+            guard result.id == identifier, result.revision == intake.revision else {
+                evidenceIssue = "回答が更新されました。質問を開き直して確認してください。"
+                return
+            }
+            for field in result.fields { evidence[field.key] = field.evidence_hint }
+        } catch {
+            evidenceIssue = "依存ライブラリを確認できません。アプリの設定と実際の送信内容を確認してください。"
+        }
     }
 
     private func groups(_ shown: [ReleaseIntake.Field]) -> some View {
@@ -119,6 +179,13 @@ struct ReleaseIntakePane: View {
             HStack {
                 Text(field.title)
                 if let status = field.status { Text(status).font(.caption).foregroundStyle(Color.subtle) }
+            }
+            if let common = field.common {
+                Text("アプリ共通　\(field.label(common))" + (field.version_specific == true ? " ・ この版の回答を優先" : " ・ 共通から入力"))
+                    .font(.callout).foregroundStyle(Color.subtle)
+            }
+            if let hint = evidence[field.key] {
+                Text(hint).font(.callout).textSelection(.enabled)
             }
             if field.key == "price" {
                 priceInput(answer)
@@ -192,14 +259,14 @@ struct ReleaseIntakePane: View {
     // 保存する値は従来どおり「全世界」「JP, US」「pending」の文字列。
     private func regionInput(_ answer: Binding<String>) -> some View {
         let value = answer.wrappedValue
-        let codes = value.uppercased().split { !$0.isLetter }.map(String.init)
+        let codes = IntakeRegionSelection.codes(value)
         let saved = intake.fields.first { $0.key == "regions" }?.value ?? ""
         let kind = choosingRegions ? "custom" : value
         return VStack(alignment: .leading, spacing: 8) {
             Picker("配信地域", selection: Binding(get: { kind }, set: {
                 choosingRegions = $0 == "custom"
                 if $0 != "custom" { answer.wrappedValue = $0 }
-                else if ["全世界", "pending"].contains(value) { answer.wrappedValue = "" }
+                else { answer.wrappedValue = IntakeRegionSelection.customValue(value) }
             })) {
                 Text("未記入").tag("")
                 Text("全世界").tag("全世界")
