@@ -84,6 +84,7 @@ final class ReleaseStore: ObservableObject {
 
 @main
 struct LaunchTowerApp: App {
+    @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(DeliveryApplicationDelegate.self) private var applicationDelegate
     @StateObject private var sample = ReleaseStore(stateURL: Self.sampleFile())
     @StateObject private var delivery = DeliveryStore(url: Self.workspaceFile())
@@ -109,12 +110,7 @@ struct LaunchTowerApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("Launch Tower について") {
-                    NSApp.orderFrontStandardAboutPanel(options: [
-                        .credits: NSAttributedString(
-                            string: TrademarkNotice.text,
-                            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
-                        )
-                    ])
+                    openWindow(id: "about")
                 }
                 Button("プライバシーポリシー") {
                     if let url = URL(string: "https://github.com/TaigaShinohara/LaunchTower/blob/main/docs/desktop-privacy.md") {
@@ -123,6 +119,10 @@ struct LaunchTowerApp: App {
                 }
             }
         }
+        Window("Launch Tower について", id: "about") {
+            AboutView()
+        }
+        .defaultSize(width: 720, height: 660)
     }
 
     /// 保存先の決め方は WorkspaceLocation にある（エンジンの delivery/workspace_location.py と同じ規則）。
@@ -196,6 +196,7 @@ private struct LaunchTowerEntry: View {
                                    newMacProject: { delivery.select(nil); startNewProject = true; showingShared = false },
                                    openOnboarding: { openGuide(at: .welcome) },
                                    openSample: { showingSample = true })
+                    .environment(\.folderHint, onboarding.state.focus?.folderHint)
             } else {
                 WorkspaceShell(store: delivery, openSample: { showingSample = true },
                                openOnboarding: { openGuide(at: .welcome) },

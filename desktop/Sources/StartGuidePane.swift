@@ -187,6 +187,7 @@ struct StartGuideResponse: Decodable, Sendable {
 /// plan, the contact email policy and the listing text writer are kinds and states only; the addresses are given at the store step).
 @MainActor
 struct StartGuidePane: View {
+    @Environment(\.folderHint) private var folderHint
     let workspace: URL
     /// 登録した版のIDを渡す。
     let finished: ([String]) -> Void
@@ -246,7 +247,7 @@ struct StartGuidePane: View {
         if let rows = report.confirmation, !rows.isEmpty { confirmation(rows) }
         if let round = report.round, round.questions.contains(where: { $0.key == "repo" }) {
             Text("\(round.number) / \(round.total)　\(round.title)").font(.headline)
-            Text("最初に、この端末にあるアプリのソースのフォルダを選びます。中のファイルを読み取るだけで、何も書き換えません。")
+            Text(folderHint ?? "最初に、この端末にあるアプリのソースのフォルダを選びます。中のファイルを読み取るだけで、何も書き換えません。")
                 .font(.callout)
         } else if report.state == "review", let rows = report.proposal {
             review(rows, later: report.later ?? [])
@@ -535,5 +536,16 @@ struct StartGuidePane: View {
 
     private nonisolated static func call(_ script: String, _ folder: String, _ arguments: [String]) throws -> Data {
         try LaunchTowerBridge.shared.call(script: script, workspace: folder, arguments: arguments)
+    }
+}
+
+private struct FolderHintKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var folderHint: String? {
+        get { self[FolderHintKey.self] }
+        set { self[FolderHintKey.self] = newValue }
     }
 }

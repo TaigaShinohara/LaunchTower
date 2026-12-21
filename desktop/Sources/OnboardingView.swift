@@ -10,6 +10,11 @@ struct OnboardingView: View {
     @AccessibilityFocusState private var headingFocused: Bool
     @State private var closed = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pending: OnboardingFocus?
+    private var subtitle: String {
+        page == .answer ? (store.state.focus ?? .exploring).response : page.subtitle
+    }
     private var page: OnboardingPage { store.state.page }
     private var isLast: Bool { page == .start || page == .practiceResult }
 
@@ -18,16 +23,21 @@ struct OnboardingView: View {
             header
             ScrollView {
                 VStack(spacing: 22) {
-                    artwork.frame(height: 200)
+                    if page != .concern { artwork.frame(height: 200) }
+                    if let step = page.step {
+                        Text("ステップ \(step)").font(.headline).foregroundStyle(Color.launchTower)
+                            .accessibilityHidden(true)
+                    }
                     Text(page.title)
                         .font(.largeTitle.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
+                        .accessibilityLabel(page.step.map { "ステップ \($0)、\(page.title)" } ?? page.title)
                         .accessibilityFocused($headingFocused)
                         .accessibilitySortPriority(3)
-                    if !page.subtitle.isEmpty {
-                        Text(page.subtitle)
+                    if page == .concern { choices } else if !subtitle.isEmpty {
+                        Text(subtitle)
                             .font(.title3)
                             .foregroundStyle(Color.subtle)
                             .multilineTextAlignment(.center)
@@ -35,10 +45,12 @@ struct OnboardingView: View {
                             .accessibilitySortPriority(2)
                     }
                 }
+                .id(page)
                 .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
             }
+            .id(page)
             .frame(maxHeight: .infinity)
             if let problem = store.problem {
                 VStack(alignment: .leading, spacing: 8) {
@@ -55,12 +67,47 @@ struct OnboardingView: View {
             store.visit()
             headingFocused = true
         }
-        .onDisappear { store.leave() }
+        .task(id: pending) {
+            guard let choice = pending else { return }
+            do { try await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 450)) }
+            catch { return }
+            guard pending == choice, page == .concern, !closed else { return }
+            pending = nil
+            _ = store.choose(choice)
+        }
+        .onDisappear { pending = nil; store.leave() }
+    }
+
+    private var choices: some View {
+        VStack(spacing: 12) {
+            ForEach(OnboardingFocus.allCases, id: \.self) { choice in
+                Button {
+                    guard pending == nil else { return }
+                    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { pending = choice }
+                } label: {
+                    HStack {
+                        Image(systemName: (pending ?? store.state.focus) == choice ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(Color.launchTower)
+                        Text(choice.choice)
+                        Spacer()
+                        if pending == choice { Text("ありがとう！").font(.headline) }
+                    }
+                    .font(.title3)
+                    .padding(12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .disabled(store.problem != nil)
+                .accessibilityAddTraits((pending ?? store.state.focus) == choice ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: 500)
     }
 
     private var header: some View {
         HStack {
-            Button("戻る", systemImage: "chevron.left") { _ = store.back() }
+            Button("戻る", systemImage: "chevron.left") { pending = nil; _ = store.back() }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.primary)
                 .keyboardShortcut(.leftArrow, modifiers: [])
@@ -69,12 +116,15 @@ struct OnboardingView: View {
                 .accessibilityHidden(store.state.index == 0)
             Spacer()
             HStack(spacing: 8) {
-                ForEach(Array(store.state.pages.enumerated()), id: \.element) { index, _ in
+                ForEach(Array(store.state.dots), id: \.self) { index in
+                    let size: CGFloat = abs(index - store.state.index) > 1 ? 5 : 7
                     Capsule()
                         .fill(index == store.state.index ? Color.primary : Color.secondary.opacity(0.35))
-                        .frame(width: index == store.state.index ? 18 : 7, height: 7)
+                        .frame(width: index == store.state.index ? 18 : size, height: size)
+                        .transition(.opacity)
                 }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.state.index)
             .accessibilityHidden(true)
             Spacer()
             Button(store.problem == nil ? "スキップ" : "保存せず閉じる") {
@@ -89,13 +139,13 @@ struct OnboardingView: View {
 
     @ViewBuilder private var artwork: some View {
         if page == .practice {
-            Button { practice() } label: { OnboardingArtwork(page: page) }
+            Button { practice() } label: { OnboardingArtwork(page: page, focus: store.state.focus) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("次の作業「配信の設定」を開く")
                 .accessibilityHint("押すと、作業画面の見本が開きます。")
                 .disabled(store.problem != nil)
         } else {
-            OnboardingArtwork(page: page).accessibilitySortPriority(1)
+            OnboardingArtwork(page: page, focus: store.state.focus).accessibilitySortPriority(1)
         }
     }
 
@@ -107,10 +157,16 @@ struct OnboardingView: View {
             .buttonStyle(.borderless)
             .foregroundStyle(.primary)
             .disabled(store.problem != nil)
-        } else {
+        } else if page != .concern {
             Button {
-                if !isLast { _ = store.advance(from: page) }
-                else if store.finish(.completed) { close(.createProject) }
+                if !isLast {
+                    if store.advance(from: page) {
+                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                    }
+                } else if store.finish(.completed) {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                    close(.createProject)
+                }
             } label: {
                 Label(isLast ? "アプリを追加" : "次へ", systemImage: isLast ? "plus" : "arrow.right")
                     .padding(.horizontal, 16)
@@ -130,6 +186,7 @@ struct OnboardingView: View {
 
     private func close(_ destination: OnboardingDestination) {
         guard !closed else { return }
+        pending = nil
         closed = true
         finish(destination)
     }
@@ -137,33 +194,71 @@ struct OnboardingView: View {
 
 private struct OnboardingArtwork: View {
     let page: OnboardingPage
+    let focus: OnboardingFocus?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var lifted = false
+
+    // 説明用の見本。実案件の確認結果には一切触れない。
+    private var illustration: Flight {
+        let parts = ["airframe", "payload", "control", "trial"]
+        let ready = page == .review ? 1 : page == .start ? 0 : 4
+        return Flight(state: page == .launch ? "launched" : "preparing", label: "", headline: "", reason: "",
+                      systems: parts.enumerated().map { index, name in
+            Flight.System(id: name, title: name, status: index < ready ? "complete" : "pending",
+                          passed: index < ready ? 1 : 0, total: 1)
+        })
+    }
 
     var body: some View {
         Group {
             switch page {
-            case .welcome:
-                HStack(spacing: 20) {
-                    symbol("plus.app", label: "発射台に立てる")
-                    Image(systemName: "arrow.right").foregroundStyle(Color.subtle)
-                    symbol("checklist", label: "点検する")
-                    Image(systemName: "arrow.right").foregroundStyle(Color.subtle)
-                    VStack(spacing: 12) {
-                        RocketOutline()
-                            .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                            .frame(width: 40, height: 56)
-                            .frame(height: 56)
-                        Text("打ち上げを見届ける").font(.callout)
+            case .welcome, .start, .launch:
+                LaunchScene(flight: illustration, onPad: page == .launch && !lifted && !reduceMotion, reduceMotion: reduceMotion)
+                    .onAppear {
+                        if page == .launch && !reduceMotion {
+                            withAnimation(.easeOut(duration: 0.7)) { lifted = true }
+                        }
                     }
+            case .concern:
+                EmptyView()
+            case .answer:
+                switch focus {
+                case .starting: symbol("arrow.right.circle", label: "次にすること")
+                case .checks: symbol("checklist", label: "残っている確認")
+                default: symbol("map", label: "公開までの道のり")
+                }
+            case .control:
+                HStack(spacing: 36) {
+                    symbol("gearshape.2", label: "自動で点検")
+                    Image(systemName: "arrow.right")
+                    symbol("person.crop.circle.badge.checkmark", label: "あなたが承認")
+                }
+            case .continuation:
+                mockCard {
+                    Label("次にすること", systemImage: "bookmark.fill").font(.headline)
+                    Label("掲載文を確認する", systemImage: "doc.text").font(.title2)
+                }
+            case .review:
+                HStack(spacing: 24) {
+                    LaunchScene(flight: illustration, onPad: false, reduceMotion: reduceMotion)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Label("ビルドは確認済み", systemImage: "checkmark.circle.fill")
+                        Label("掲載画像は未確認", systemImage: "circle.dashed")
+                    }.font(.headline)
+                }
+            case .folder:
+                symbol("folder.badge.plus", label: "アプリのフォルダ")
+            case .settings:
+                mockCard {
+                    Text("推奨設定の例").font(.headline)
+                    Label("アプリ名　星空ノート", systemImage: "app")
+                    Label("出典　Info.plist", systemImage: "doc.text")
                 }
             case .stores:
                 mockCard {
                     Label("App Store（iPhone・iPad）", systemImage: "iphone")
                     Label("Google Play（Android）", systemImage: "candybarphone")
                     Label("Mac App Store", systemImage: "laptopcomputer")
-                }
-            case .start:
-                mockCard {
-                    Label("あなたのアプリ", systemImage: "app.dashed").font(.title2.weight(.medium))
                 }
             case .practice:
                 mockCard {
@@ -204,35 +299,19 @@ private struct OnboardingArtwork: View {
     }
     private var description: String {
         switch page {
-        case .welcome: "アプリを発射台に立て、点検し、打ち上げを見届ける流れ。"
+        case .welcome: "発射台に立つロケットの見本。"
+        case .concern: ""
+        case .answer: "管制室の案内。"
+        case .control: "自動で点検し、あなたが承認します。"
+        case .continuation: "次にすることの例、掲載文を確認する。"
+        case .review: "点検の例。ビルドは確認済み、掲載画像は未確認。"
+        case .folder: "アプリのフォルダ。"
+        case .settings: "設定例。Info.plistから読み取ったアプリ名、星空ノート。"
+        case .launch: "公開を確認したときの打ち上げの見本。"
         case .stores: "対応する発射場。App Store、Google Play、Mac App Store。"
         case .start: "発射台に立てるアプリの見本。"
         case .practice: "次の作業として配信の設定を開くカード。"
         case .practiceResult: "配信設定の入力欄が開いた見本。実際のアプリはこのあと追加します。"
         }
-    }
-}
-
-/// 線画のロケット。SF Symbols に該当する記号がないため自作する。
-private struct RocketOutline: Shape {
-    func path(in r: CGRect) -> Path {
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + r.width * x, y: r.minY + r.height * y) }
-        var p = Path()
-        // 胴体
-        p.move(to: pt(0.5, 0))
-        p.addCurve(to: pt(0.82, 0.55), control1: pt(0.72, 0.15), control2: pt(0.82, 0.35))
-        p.addLine(to: pt(0.82, 0.78))
-        p.addLine(to: pt(0.18, 0.78))
-        p.addLine(to: pt(0.18, 0.55))
-        p.addCurve(to: pt(0.5, 0), control1: pt(0.18, 0.35), control2: pt(0.28, 0.15))
-        p.closeSubpath()
-        // 左右の翼
-        p.move(to: pt(0.18, 0.55)); p.addLine(to: pt(0, 0.8)); p.addLine(to: pt(0.18, 0.78))
-        p.move(to: pt(0.82, 0.55)); p.addLine(to: pt(1, 0.8)); p.addLine(to: pt(0.82, 0.78))
-        // 窓
-        p.addEllipse(in: CGRect(x: r.minX + r.width * 0.4, y: r.minY + r.height * 0.3, width: r.width * 0.2, height: r.width * 0.2))
-        // 炎
-        p.move(to: pt(0.36, 0.86)); p.addLine(to: pt(0.5, 1)); p.addLine(to: pt(0.64, 0.86))
-        return p
     }
 }
