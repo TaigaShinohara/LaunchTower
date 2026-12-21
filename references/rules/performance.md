@@ -209,7 +209,7 @@ grep -rniE 'e-evidence|european production order|european preservation order|eme
 How to detect.
 
 ```bash
-grep -rn 'UserDefaults.standard.set\|getSharedPreferences' . | grep -i 'token\|password\|credential\|secret\|jwt' && ! grep -rn 'Keychain\|SecItemAdd\|SecItemUpdate\|EncryptedSharedPreferences\|KeyStore\|SQLCipher' .   # matches guard.sh: fires only when a sensitive keyword is present AND a secure-storage API is absent
+grep -rnE 'getSharedPreferences *\(|put(String|StringSet) *\(|\.set(Value)? *\(.*forKey *:|@AppStorage *\(' . | grep -i 'token\|password\|credential\|secret\|jwt' && ! grep -rn 'Keychain\|SecItemAdd\|SecItemUpdate\|EncryptedSharedPreferences\|KeyStore\|SQLCipher' .   # approximates the guard: a sensitive word on the line that writes to the plain store or names it, and no secure-storage API. the guard also needs getSharedPreferences or UserDefaults.standard in the project and reads the source with its comments removed
 ```
 
 ## BOTH-UNSAFE-DEEPLINK
