@@ -229,3 +229,54 @@ struct NextButtonLook: ViewModifier {
         }
     }
 }
+
+/// 練習の段階だけを専用の設定に保存する。実案件のストア・配信エンジンには接続しない。
+struct DeliveryPracticePane: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("practice.common.v1") private var phase: DeliveryPractice = .check
+    @State private var details = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Label("練習用の架空案件", systemImage: "testtube.2").font(.headline)
+                Spacer()
+                Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("練習の進み具合だけをこのMacに保存します。実案件の変更やストアへの送信はありません。")
+                .font(.callout)
+            Divider()
+            SimpleStatusView(display: phase.display, name: "色メモ（練習）", scope: "Google Play・内部テスト・1.0（ビルド 3）",
+                             icon: nil, seed: "practice", cancelling: false, cancel: nil, back: nil,
+                             openDetails: { details.toggle() }) {
+                VStack(spacing: 10) {
+                    Button(label) { phase = phase.next }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .launchTowerCheckID("practice-next")
+                    if phase == .decide {
+                        Button("保留して閉じる") { phase = .held; dismiss() }
+                        Text("同じ練習をもう一度開くと続きから再開できます。").font(.caption)
+                    } else if phase == .finished {
+                        Button("練習を終える") { phase = .check; dismiss() }
+                    }
+                }
+            }
+            if details {
+                Text("掲載文　色でメモを整理\n1枚目　" + ((phase == .corrected || phase == .finished) ? "赤と青のメモ一覧" : "白紙"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("詳細を閉じる") { details = false }
+            }
+        }
+        .padding(20)
+        .frame(width: 580, height: 560)
+    }
+
+    private var label: String {
+        switch phase {
+        case .check: "点検する"
+        case .decide, .held: "メモ一覧の画像に差し替える"
+        case .corrected: "再点検する"
+        case .finished: "もう一度練習する"
+        }
+    }
+}

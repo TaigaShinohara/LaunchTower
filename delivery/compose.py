@@ -1399,7 +1399,7 @@ def contact_sheet(sheet, captions):
             f"<title>{escape(sheet['release'])} のスクリーンショット</title><style>"
             "body{font-family:-apple-system,'Hiragino Sans',sans-serif;margin:24px;color:#1c1c1e;background:#fff}"
             ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px}"
-            "figure{margin:0}img{width:100%;height:auto;border:1px solid #d1d1d6;border-radius:8px}"
+            "#small:checked ~ section img{width:112px;max-width:100%}figure{margin:0}img{width:100%;height:auto;border:1px solid #d1d1d6;border-radius:8px}"
             "figcaption{font-size:13px;line-height:1.5;margin-top:6px}code{font-size:12px}"
             ".headline{font-weight:600;margin:4px 0 0}.subtitle{margin:2px 0 0;color:#3a3a3c}"
             "</style></head><body>"
@@ -1408,6 +1408,7 @@ def contact_sheet(sheet, captions):
             "確かめてください。取り込むときは <code>device-capture import &lt;ID&gt; --from &lt;このフォルダ&gt;</code> で計画を出し、"
             "表示された確認値を <code>--reviewed</code> に付けます。1つの値で、この一覧の全部を取り込みます。</p>"
             f"<h2>警告</h2><ul>{warnings}</ul>" + (f"<h2>注記</h2><ul>{notes}</ul>" if notes else "") +
+            '<input type="checkbox" id="small"><label for="small">幅112pxで確認する（電話とタブレットを別々に、1枚目から本物の主要な内容が見え、文字が読めるか）</label>' +
             "".join(rows) + "</body></html>\n")
 
 

@@ -6,6 +6,13 @@ struct ReleaseListChecks {
         func check(_ condition: Bool, _ message: String) {
             if !condition { print("失敗: \(message)"); exit(1) }
         }
+        let queue = (0..<10).map { index in
+            ReleaseTurn(code: index == 1 ? "approval" : "source", owner: "ai", state: "ready",
+                        category: nil, arranged: index != 0)
+        }
+        check(queue.filter { $0 == .mine }.count == 2, "未手配の1件と本人承認の1件を取り出す")
+        check(ReleaseTurn(code: "test_complete", owner: "none", state: "complete", category: nil, arranged: false) == .done,
+              "完了した版を要対応に数えない")
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("release-list-\(UUID().uuidString)")
         defer { try? manager.removeItem(at: root) }

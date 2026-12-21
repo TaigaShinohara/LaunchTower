@@ -204,6 +204,16 @@ class HostTests(unittest.TestCase):
             builds.wait_for_host(0)
         problem.assert_not_called()
 
+    def test_wait_reports_only_the_current_reason_as_it_changes(self):
+        busy = builds.BuildStopped("build_running", "x", "y", wait="wait")
+        memory = builds.BuildStopped("memory_pressure", "x", "y", wait="wait")
+        seen = []
+        pressure, running = iter([memory, memory, None, None]), iter([busy, None])
+        with patch("builds.memory_problem", lambda: next(pressure)), \
+                patch("builds.running_build_problem", lambda: next(running)), patch("builds.time.sleep"):
+            builds.wait_for_host(60, waiting=seen.append)
+        self.assertEqual(["memory_pressure", "build_running"], seen)
+
     def test_unreadable_pressure_is_unknown(self):
         stopped = self.problem(builds.memory_problem, level=b"9\n")
         self.assertEqual("unknown", stopped.info["wait"])

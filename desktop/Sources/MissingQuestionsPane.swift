@@ -5,6 +5,13 @@ struct MissingQuestionsReport: Decodable, Sendable {
     let missing: [StartGuideReport.Question]
     let next: String
     let added: [String]?
+    let editable: [StartGuideReport.Question]?
+    let preview: Preview?
+    struct Preview: Decodable, Sendable {
+        let changes: [String]
+        let impacts: [String]
+        let confirmation: String
+    }
 }
 
 struct MissingQuestionsResponse: Decodable, Sendable {
@@ -12,8 +19,7 @@ struct MissingQuestionsResponse: Decodable, Sendable {
     let error: String?
 }
 
-/// 登録した後に答える質問（「まず登録だけ」で後回しにした回と、後から加わった質問）。答えた項目だけを登録内容へ足し、
-/// すでに保存した値は変えない（`start --app <ID> --missing`）。URL・メールアドレス・鍵はここに入力しない。
+/// 未回答の追加と、影響する版を確認したうえでの共通申告の訂正を分ける。
 @MainActor
 struct MissingQuestionsPane: View {
     let workspace: URL
@@ -24,23 +30,37 @@ struct MissingQuestionsPane: View {
     @State private var busy = false
     @State private var error: String?
     @State private var saved = false
+    @State private var correcting = false
+    @State private var preview: MissingQuestionsReport.Preview?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("あとで答える質問").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text("分かるものだけ答えて「保存」を押します。空欄の質問は、次に開いたときにまた出ます。答えによっては、続きの質問が増えます。すでに保存した答えは変わりません。URL・メールアドレス・鍵はここに入力しません。")
+            Text("アプリ共通の回答 · \(app)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Picker("編集する項目", selection: $correcting) {
+                Text("あとで答える質問").tag(false)
+                Text("保存した申告の訂正").tag(true)
+            }.pickerStyle(.segmented).disabled(busy || !given().isEmpty)
+            Text(correcting ? "訂正は表示されたストアに共通です。版別に保存した回答は維持します。今回だけの変更は「最初の質問の回答を編集」から行います。" :
+                  "回答した項目だけを追加します。保存済みの値は変わりません。URL・メールアドレス・鍵は入力しません。")
                 .font(.callout).foregroundStyle(Color.subtle)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let report {
-                        if report.missing.isEmpty {
-                            Text("答えていない質問はありません。").font(.callout)
+                    if let preview {
+                        Text("訂正する申告").font(.headline)
+                        ForEach(preview.changes, id: \.self) { Text($0) }
+                        Text("変更が及ぶ版と再確認").font(.headline)
+                        ForEach(preview.impacts, id: \.self) { Text($0) }
+                        Text("ストアへの送信はありません。")
+                    } else if let report {
+                        let questions = correcting ? report.editable ?? [] : report.missing
+                        if questions.isEmpty {
+                            Text(correcting ? "保存済みの申告はありません。" : "答えていない質問はありません。").font(.callout)
                         }
-                        ForEach(report.missing) { question in
+                        ForEach(questions) { question in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(question.title).font(.callout.bold())
-                                QuestionInput(question: question, answer: binding(question.key))
+                                QuestionInput(question: question, answer: binding(question))
                                 Text(question.choiceHint ?? question.hint).font(.caption).foregroundStyle(Color.subtle)
                             }
                             Divider()
@@ -52,6 +72,7 @@ struct MissingQuestionsPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
             }
+            .disabled(busy)
             if saved { Text("保存しました。").font(.callout) }
             if let error {
                 Text(error).foregroundStyle(Color.danger).accessibilityLabel(error)
@@ -60,8 +81,13 @@ struct MissingQuestionsPane: View {
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("処理中") }
                 Spacer()
-                Button("閉じる", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存") { save() }
+                Button("閉じる", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                if preview != nil {
+                    Button("入力に戻る") { preview = nil }.disabled(busy)
+                } else if !given().isEmpty {
+                    Button("入力を取り消す") { answers = [:] }.disabled(busy)
+                }
+                Button(correcting ? (preview == nil ? "影響する版を確認" : "共通申告を訂正") : "保存") { save() }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                     .disabled(busy || given().isEmpty)
             }
@@ -71,8 +97,9 @@ struct MissingQuestionsPane: View {
         .task { run([]) }
     }
 
-    private func binding(_ key: String) -> Binding<String> {
-        Binding(get: { answers[key] ?? "" }, set: { answers[key] = $0 })
+    private func binding(_ question: StartGuideReport.Question) -> Binding<String> {
+        Binding(get: { answers[question.key] ?? (correcting ? question.defaultValue ?? "" : "") },
+                set: { answers[question.key] = $0; saved = false })
     }
 
     private func given() -> [String: String] {
@@ -81,7 +108,10 @@ struct MissingQuestionsPane: View {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(given()) else { return }
-        run(["--answers-json", String(decoding: data, as: UTF8.self)])
+        var args = ["--answers-json", String(decoding: data, as: UTF8.self)]
+        if correcting { args.append("--review-declarations") }
+        if let preview { args += ["--confirm-declarations", preview.confirmation] }
+        run(args)
     }
 
     private func run(_ arguments: [String]) {
@@ -114,7 +144,8 @@ struct MissingQuestionsPane: View {
                     return
                 }
                 report = value
-                if !arguments.isEmpty {
+                preview = value.preview
+                if !arguments.isEmpty && preview == nil {
                     answers = [:]
                     saved = true
                     finished()

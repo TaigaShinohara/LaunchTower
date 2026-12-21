@@ -266,6 +266,18 @@ class DraftTests(Tree):
             self.assertNotIn("storegate-draft", text, name)
             self.assertNotIn("法的助言", text, name)
 
+    def test_reviewed_draft_must_match_current_content_before_export(self):
+        self.draft()
+        path = self.out / "privacy/index.html"
+        approved = self.root / "approved"
+        path.write_text("edited")
+        with self.assertRaisesRegex(ValueError, "一致"):
+            self.draft(out=approved, approved=True, reviewed=self.out)
+        self.assertFalse(approved.exists())
+        fresh = self.root / "fresh"
+        self.draft(out=fresh)
+        self.assertEqual("approved", self.draft(out=approved, approved=True, reviewed=fresh)["state"])
+
     def test_the_same_answers_make_the_same_files(self):
         first = self.draft()
         second = self.draft(out=self.root / "again")

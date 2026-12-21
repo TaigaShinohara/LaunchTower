@@ -95,16 +95,21 @@ struct LaunchTowerApp: App {
     init() {
         // 改名前のバンドル ID の設定から、並べ替えと進行表示を1回だけ引き継ぐ（画面が設定を読む前に済ませる）。
         LegacyPreferences.carryOver()
+        ReleaseMonitor.shared.start(Self.workspaceFile().deletingLastPathComponent())
+        ReleaseNotice.install()
     }
 
     var body: some Scene {
-        WindowGroup("Launch Tower") {
+        WindowGroup("Launch Tower", id: "main") {
             LaunchTowerEntry(delivery: delivery, sample: sample, onboarding: onboarding,
                            workspace: Self.workspaceFile().deletingLastPathComponent())
                 .frame(minWidth: 820, minHeight: 580)
                 .tint(.launchTower)
                 .toggleStyle(LaunchTowerCheckbox())
-                .onAppear { applicationDelegate.store = delivery }
+                .onAppear {
+                    applicationDelegate.store = delivery
+                    ReleaseMonitor.shared.reopen = { [openWindow] in openWindow(id: "main") }
+                }
         }
         .defaultSize(width: 980, height: 690)
         .commands {
@@ -153,6 +158,7 @@ private struct LaunchTowerEntry: View {
     @ObservedObject var delivery: DeliveryStore
     @ObservedObject var sample: ReleaseStore
     @ObservedObject var onboarding: OnboardingStore
+    @ObservedObject private var monitor = ReleaseMonitor.shared
     @State private var showingSample = false
     @State private var showingOnboarding: Bool
     @State private var startNewProject = false
@@ -196,6 +202,7 @@ private struct LaunchTowerEntry: View {
                                    newMacProject: { delivery.select(nil); startNewProject = true; showingShared = false },
                                    openOnboarding: { openGuide(at: .welcome) },
                                    openSample: { showingSample = true })
+                    .environment(\.focusChoice, onboarding.state.focus?.rawValue)
                     .environment(\.folderHint, onboarding.state.focus?.folderHint)
             } else {
                 WorkspaceShell(store: delivery, openSample: { showingSample = true },
@@ -214,6 +221,18 @@ private struct LaunchTowerEntry: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { AppBackdrop() }
+        .onChange(of: monitor.destination, initial: true) { _, id in
+            guard id != nil else { return }
+            showingSample = false
+            showingOnboarding = false
+            showingShared = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await monitor.wake() }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            Task { await monitor.wake() }
+        }
     }
 
     private func openGuide(at page: OnboardingPage) {

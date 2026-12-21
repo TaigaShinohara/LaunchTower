@@ -197,6 +197,106 @@ class GoTests(unittest.TestCase):
         self.assertTrue(result["left"]["agent"])
 
 
+class StoreScopeTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        opened = launchtower.database(self.folder)
+        self.db = opened.__enter__()
+        self.addCleanup(opened.__exit__, None, None, None)
+        self.target = {"platform": "ios", "bundle": "org.example.app", "store_id": "12", "locales": ["ja"], "build_method": "ci"}
+        self.release = {"id": "a/ios/1/1/production", "app": "a", "platform": "ios", "version": "1", "build": "1",
+                        "track": "production", "publication": "manual", "price": "free", "regions": ["JP"], "purchases": False}
+        launchtower.save_config(self.db, "profiles", {"id": "a", "name": "App", "repo": str(self.folder), "targets": {"ios": self.target}})
+        launchtower.save_config(self.db, "releases", self.release)
+
+    def go(self, *flags):
+        args = launchtower.parse(["go", "a", "--no-build", *flags])
+        return launchtower.go(self.folder, self.db, args)["go"]
+
+    def test_mismatched_binary_shows_its_version_and_stays_blocked(self):
+        with patch("launchtower.verified_identity") as inspect:
+            artifact = inspect.return_value
+            artifact.bundle, artifact.version, artifact.build = self.target["bundle"], "2.0", "27"
+            check = launchtower.artifact_status(self.target, dict(self.release, artifact="demo.ipa"))
+            self.assertEqual("blocked", check["state"])
+            self.assertIn("実物 2.0（ビルド 27）", check["message"])
+
+    def test_retry_limits_local_work_to_reviewed_target(self):
+        other = dict(self.release, id="a/ios/2/2/production", version="2", build="2")
+        launchtower.save_config(self.db, "releases", other)
+        with self.assertRaises(ValueError):
+            self.go("--only-release", other["id"])
+        with patch("launchtower.execute", return_value={"resume": {"state": "waiting", "steps": [
+                {"code": "mac_setup", "owner": "owner", "title": "署名", "state": "waiting", "reason": "署名", "resume_when": "Xcodeを開く"}]}}) as run:
+            result = self.go("--expected-release", other["id"], "--expected-release", self.release["id"],
+                             "--only-release", other["id"])
+            self.assertEqual([other["id"]], [r["id"] for r in result["releases"]])
+            self.assertEqual(["署名 Xcodeを開く"], result["releases"][0]["stops"])
+            self.assertEqual(1, run.call_count)
+
+    def test_incomplete_or_changed_scope_stops_before_preparation(self):
+        with patch("launchtower.fill_build_settings") as prepare:
+            for flags in (["--draft-only"], ["--to-store", "--expected-release", self.release["id"]],
+                          ["--to-store", "--draft-only", "--expected-release", "other"],
+                          ["--to-store", "--draft-only", "--expected-release", self.release["id"], "--expected-release", "other"]):
+                with self.subTest(flags=flags), self.assertRaises(ValueError):
+                    self.go(*flags)
+            prepare.assert_not_called()
+
+    def test_draft_only_never_enters_submission_even_with_approval(self):
+        from test_standing import Store
+        store = Store()
+        state = {**self.target, **self.release, "images": [], "checks": [], "intake": {}, "readbacks": {}, "store_conditions": {},
+                 "workflow": {"default_phase": "production", "pending_audits": [], "phases": {"production": [
+                     {"state": "complete", "category": "complete", "code": "complete", "owner": "none"}]}}}
+        with patch.multiple(launchtower, fill_build_settings=lambda *a: {}, version_warnings=lambda *a: {},
+                            snapshot=lambda *a: (state, {}), testing_section=lambda *a: {}, attach_workflow=lambda *a: None,
+                            auth_checks=lambda *a: [], capacity_checks=lambda *a: [], build_readiness=lambda *a: [],
+                            device_choices=lambda *a: [], device_inventory=lambda *a: None, save_store_reading=lambda *a: None), \
+                patch("start.missing_report", return_value={"missing": []}), \
+                patch("launchtower.store_readback", return_value={"outcome": "observed"}) as read, \
+                patch("launchtower.resume_release", wraps=launchtower.resume_release) as resume, \
+                patch("launchtower.submit_with_saved_approval", return_value={"check": "submit"}) as submit:
+            for mode in ("none", "saved", "changed", "standing"):
+                if mode == "saved":
+                    args = (self.db, self.release, "submit", store, state, {})
+                    shown = launchtower.dispatch_store(*args)
+                    saved = launchtower.dispatch_store(*args, approval=shown["confirmation"], save_approval=True)
+                    self.assertEqual("approval_saved", saved["state"])
+                if mode == "changed":
+                    self.release["price"] = "JPY 500"
+                    launchtower.save_config(self.db, "releases", self.release)
+                if mode == "standing":
+                    shown = launchtower.standing_approval(self.db, self.target, self.release)
+                    launchtower.standing_approval(self.db, self.target, self.release, grant=shown["confirmation"])
+                result = self.go("--to-store", "--draft-only", "--expected-release", self.release["id"])
+                self.assertEqual("in_progress", result["state"], result)
+                self.assertIn("下書き限定", result["store"])
+                options = resume.call_args.args[3]
+                self.assertTrue(options.store and options.upload_build and options.apply_drafts)
+                self.assertFalse(options.submit)
+                submit.assert_not_called()
+            self.assertEqual(4, read.call_count)
+            self.go("--to-store")
+            submit.assert_called_once()
+
+    def test_submit_and_publish_confirmations_are_not_interchangeable(self):
+        from test_standing import Store
+        from stores import StoreError
+        store = Store()
+        state = {**self.target, **self.release, "checks": [], "images": []}
+
+        def dispatch(action, **options):
+            return launchtower.dispatch_store(self.db, self.release, action, store, state, {}, **options)
+        for action, other in (("submit", "publish"), ("publish", "submit")):
+            digest = dispatch(action)["confirmation"]
+            with self.assertRaises(StoreError):
+                dispatch(other, approval=digest)
+        self.assertEqual([], store.sent)
+
+
 class HandoffTests(unittest.TestCase):
     def step(self, code, owner, **more):
         return {"code": code, "title": code, "owner": owner, "state": "waiting", "reason": "理由", "resume_when": "確認する", **more}
@@ -206,10 +306,24 @@ class HandoffTests(unittest.TestCase):
                  self.step("qa", "ai", command=["qa", "x"]), self.step("approval", "owner"), self.step("old", "ai", state="complete")]
         rows = [({"id": name, "app": "a"}, {}, steps) for name in ("a/1", "a/2")]
         left = autopilot.handoff(rows)
-        self.assertEqual({"agent": ["qa", "checklist"], "person": ["authentication", "approval"], "store": ["review"]},
+        self.assertEqual({"agent": ["qa", "checklist"], "person": ["authentication", "approval", "approval"], "store": ["review"]},
                          {side: [item["code"] for item in items] for side, items in left.items()})
         self.assertEqual(["a/1", "a/2"], left["store"][0]["releases"])
         self.assertIn("エージェントの作業が2件", autopilot.outcome(left))
+
+    def test_approval_is_separate_for_each_action_and_release_in_both_orders(self):
+        from workflow import publish_approval
+        rows = [({"id": name, "app": "a"}, {}, [publish_approval(name, action)])
+                for name, action in (("a/1", "submit"), ("a/2", "publish"), ("a/3", "submit"))]
+        for order in (rows, rows[::-1]):
+            items = autopilot.handoff(order)["person"]
+            self.assertEqual(3, len(items))
+            for item in items:
+                identifier, = item["releases"]
+                command, = item["commands"]
+                action = "publish" if identifier == "a/2" else "submit"
+                self.assertEqual(f"approval-packet {identifier} --action {action}", command)
+                self.assertIn("本番公開" if action == "publish" else "審査に提出", item["do"])
 
     def test_undecided_listing_and_pages_stay_with_the_person(self):
         steps = [self.step("listing_copy", "owner"), self.step("public_pages", "owner")]
@@ -316,6 +430,14 @@ class RequestTests(unittest.TestCase):
             self.assertIn(f"--workspace {Path(folder).resolve()} fix-plan", trips["production"]["next"]["ask"]["text"])
             self.assertIn("Simple Timer の ", trips["production"]["next"]["ask"]["text"])
             self.assertNotIn("ask", trips["test"]["next"])
+            key = trips["production"]["next"]["handoff_key"]
+            self.assertRegex(key, r"^[a-f0-9]{64}$")
+            launchtower.attach_requests(db, {}, self.RELEASE, state)
+            self.assertEqual(key, trips["production"]["next"]["handoff_key"])
+            launchtower.attach_requests(db, {}, self.RELEASE, state, {"source": "changed"})
+            self.assertNotEqual(key, trips["production"]["next"]["handoff_key"])
+            launchtower.attach_requests(db, {}, {**self.RELEASE, "id": "other"}, state)
+            self.assertNotEqual(key, trips["production"]["next"]["handoff_key"])
             memory = sqlite3.connect(":memory:")
             self.addCleanup(memory.close)
             bare = {"workflow": {"journey": {"production": {"next": self.step("source")}}}}

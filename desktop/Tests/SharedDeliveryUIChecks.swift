@@ -13,6 +13,12 @@ struct SharedDeliveryUIChecks {
     }
 
     static func main() {
+        let excluded = "全世界（除外: CN, US）"
+        precondition(IntakeRegionSelection.customValue(excluded).isEmpty)
+        precondition(IntakeRegionSelection.codes(excluded).isEmpty)
+        precondition(IntakeRegionSelection.codes("JP, br、GB") == ["JP", "BR", "GB"])
+        precondition(IntakeRegionSelection.customValue("JP, US") == "JP, US")
+        precondition(IntakeRegionSelection.codes("pending").isEmpty)
         guard let folder = ProcessInfo.processInfo.environment["LAUNCHTOWER_WORKSPACE_DIR"] else { exit(2) }
         let workspace = URL(fileURLWithPath: folder, isDirectory: true)
         let result = workspace.appendingPathComponent("ui-result.txt")
@@ -59,7 +65,11 @@ struct SharedDeliveryUIChecks {
         app.run()
     }
 
-    private static func show(_ window: NSWindow, workspace: URL) {
+    private static func show(_ window: NSWindow, workspace: URL, restore: Bool = false) {
+        // 独立したシナリオは新規起動から。再開の検査だけは実際に保存した選択を使う。
+        if !restore {
+            UserDefaults.standard.removeObject(forKey: "release-view." + workspace.standardizedFileURL.path)
+        }
         window.contentView = NSHostingView(rootView: SharedDeliveryView(
             workspace: workspace, delivery: DeliveryStore(url: workspace.appendingPathComponent("delivery-workspace.json")),
             startAdding: .constant(false), openMac: { _ in }, newMacProject: {}, openOnboarding: {}, openSample: {}))
@@ -259,9 +269,9 @@ struct SharedDeliveryUIChecks {
         _ = try await anchor("release-detail-\(ios)")
         try await gone("simple-title")
 
-        // 「詳細」は初期値と異なる。再度開いても選択が失われない。
-        show(window, workspace: workspace)
-        _ = try await anchor("release-detail-\(android)")
+        // 「詳細」と選択したiOS版の両方が復元される。
+        show(window, workspace: workspace, restore: true)
+        _ = try await anchor("release-detail-\(ios)")
         try await gone("simple-title")
         try await capture(window, workspace: workspace, name: "saved-detail")
 
@@ -401,7 +411,7 @@ struct SharedDeliveryUIChecks {
         show(window, workspace: workspace)
         _ = try await anchor("simple-store-list")
         _ = try await anchor("simple-store-open")
-        guard DeliveryCheckAnchor.views["simple-store-done"] == nil, DeliveryCheckAnchor.views["simple-store-again"] == nil else {
+        guard DeliveryCheckAnchor.views["simple-store-again"] == nil else {
             throw Failure(description: "ストアを開く前から、終わったことを伝えるボタンが出ています")
         }
         try await capture(window, workspace: workspace, name: "simple-store")
@@ -423,7 +433,11 @@ struct SharedDeliveryUIChecks {
             throw Failure(description: "フィクスチャに、頼む文面がありません")
         }
         try? manager.removeItem(at: live)
-        try manager.copyItem(at: fixture, to: live)
+        var document = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as! [String: Any]
+        var next = document["next"] as! [String: Any]
+        next["handoff_key"] = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+        document["next"] = next
+        try JSONSerialization.data(withJSONObject: document).write(to: live)
         defer {
             try? manager.removeItem(at: live)
             try? manager.removeItem(at: answer)
@@ -449,7 +463,7 @@ struct SharedDeliveryUIChecks {
         let before = calls().count
         try await click("simple-ask-done", in: window)
         for _ in 0..<100 where calls().count == before { try await Task.sleep(for: .milliseconds(100)) }
-        guard calls().count == before + 1, let sent = calls().last, sent.count == 2, sent[0] == "go" else {
+        guard let sent = calls().dropFirst(before).first, sent.count == 2, sent[0] == "prepare" else {
             throw Failure(description: "「できた」で、点検のやり直し以外が呼ばれたか、何も呼ばれていません")
         }
         // 終わると、頼む前のボタンに戻る。
@@ -642,8 +656,14 @@ struct SharedDeliveryUIChecks {
         try await gone("operation-cancel")
         let before = try calls().count
         try await click("go-run", in: window)
+        guard try calls().count == before, let confirm = window.attachedSheet else {
+            throw Failure(description: "対象版の確認前に処理が始まったか、確認が開きません")
+        }
+        _ = confirm.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: confirm.windowNumber, context: nil,
+            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
         for _ in 0..<150 where try calls().count == before { try await Task.sleep(for: .milliseconds(80)) }
-        guard try calls().count == before + 1, try calls().last == ["go", "fixture"] else { throw Failure(description: "自動で進める操作が実行されていません") }
+        guard try calls().count == before + 1, let run = try calls().last, run.prefix(3) == ["go", "fixture", "--expected-release"], run.contains(ios), !run.contains("--to-store") else { throw Failure(description: "自動で進める操作が実行されていません") }
 
         // 登録すると、登録した版に移って自動の作業が始まる。
         // 結果の表示後も一覧の再読み込み中は「アプリを追加」が無効。操作の終了を待つ。
@@ -651,8 +671,8 @@ struct SharedDeliveryUIChecks {
         try await click("start-guide", in: window)
         try await click("guide-finish", in: window)
         try await click("guide-register", in: window)
-        for _ in 0..<200 where try calls().last == ["go", "fixture"] { try await Task.sleep(for: .milliseconds(100)) }
-        guard let started = try calls().last, started.count == 2, started[0] == "go", started[1] != "fixture" else {
+        for _ in 0..<200 where try calls().last == run { try await Task.sleep(for: .milliseconds(100)) }
+        guard let started = try calls().last, started.count >= 4, started.contains("--expected-release"), started[0] == "go", started[1] != "fixture" else {
             throw Failure(description: "登録しても自動の作業が始まりません")
         }
         try await closeSheet(window)

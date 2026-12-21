@@ -69,7 +69,7 @@ def flight(phase, steps, checks, non_gating, flown=False, published=False, focus
         state, label, headline = "countdown", "カウントダウン", "カウントダウン：ストアの審査中です"
     elif code == "review":
         state, label, headline = "reviewing", "審査待ち" + attention, f"ストアの審査中　{counts}"
-    elif code == "approval":
+    elif code in ("approval", "play_publish", "play_resubmit"):
         state, label, headline = "go", "発射許可待ち" + attention, "発射許可待ち：あなたの承認を待っています" + ("・要対応あり" if attention else "")
     elif code == "publication":
         state, label = "confirming", "追跡中" + attention

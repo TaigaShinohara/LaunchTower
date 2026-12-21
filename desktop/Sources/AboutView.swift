@@ -10,6 +10,7 @@ struct AboutView: View {
     }()
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 16) {
@@ -24,11 +25,23 @@ struct AboutView: View {
                 }
                 Text(TrademarkNotice.text).font(.callout).foregroundStyle(.secondary)
                 Divider()
+                Text("今できること").font(.title2.bold())
+                Text("iOS・iPadOS、Android、macOS の配信準備を、このMacで管理します。照会や下書きの対応範囲はストアによって異なります。")
+                DisclosureGroup("使い方と再開方法") {
+                    Text("一覧の「アプリを追加」からフォルダを選びます。登録前は同じ入口で下書きを再開し、登録後は一覧で版を選びます。「その他」から案内を見直せます。")
+                }
+                Menu("対話の章へ移動") {
+                    ForEach(Array(Self.lines.enumerated()), id: \.offset) { index, line in
+                        if line.hasPrefix("## ") {
+                            Button(String(line.dropFirst(3))) { proxy.scrollTo(index, anchor: .top) }
+                        }
+                    }
+                }
                 Text("つくることに夢中でいられるように。").font(.title.bold())
-                Text("Launch Tower が目指す体験について、2026年12月21日の対話から全文を掲載しています。")
+                Text("Launch Tower が目指す体験について、2026年12月21日の対話から全文を掲載しています。理想や検証状況は当時のものです。")
                     .font(.callout).foregroundStyle(.secondary)
-                ForEach(Array(Self.lines.enumerated()), id: \.offset) { _, line in
-                    paragraph(line)
+                ForEach(Array(Self.lines.enumerated()), id: \.offset) { index, line in
+                    paragraph(line).id(index)
                 }
             }
             .frame(maxWidth: 590, alignment: .leading)
@@ -37,6 +50,7 @@ struct AboutView: View {
             .textSelection(.enabled)
             .padding(32)
             .frame(maxWidth: .infinity)
+        }
         }
         .frame(minWidth: 460, minHeight: 380)
     }

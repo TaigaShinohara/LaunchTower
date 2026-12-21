@@ -18,13 +18,13 @@ CODES = {
     "test": ("distribution", "test_approval", "test_audience", "participation", "availability", "installation",
              "device_mismatch", "device_identity", "running_app_mismatch", "test_plan", "test_complete"),
     "review": ("production_access", "storefront", "review_draft", "review", "review_feedback", "store_readback",
-               "store_state", "managed_publishing", "approval"),
-    "publish": ("publication", "complete"),
+               "store_state", "managed_publishing", "approval", "play_resubmit"),
+    "publish": ("play_publish", "publication", "complete"),
 }
 STAGE_OF = {code: stage for stage, codes in CODES.items() for code in codes}
 # ストアが対象版を持っている間（審査中・審査結果への対応・公開の本人確認・公開の確認）は、ストアの工程が先頭に立つ。
 # 手元で残った確認や未回答の質問があっても、現在地をそれより前へ戻さない。発射台（flight.py）も同じ先頭の工程で判定する。
-IN_STORE = {"review", "review_feedback", "approval", "publication"}
+IN_STORE = {"play_publish", "play_resubmit", "review", "review_feedback", "approval", "publication"}
 OTHERS = {"store", "tester"}
 # 開始時の確認リストが未回答の間は、何より先にそれを答える。画面の「次にすること」と同じ一手。
 INTAKE = {"code": "intake", "title": "最初の質問に答える", "owner": "owner", "state": "ready",

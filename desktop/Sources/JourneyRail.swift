@@ -43,6 +43,7 @@ struct Journey: Decodable, Sendable {
         let command: [String]?
         /// AIアシスタントに頼める作業なら、貼る文面と開くフォルダ。古い出力にはない。
         let ask: SimpleStatus.Ask?
+        let handoff_key: String?
         /// 選ぶだけで片づく工程なら、その質問と選択肢。古い出力にはない。
         let question: SimpleStatus.Question?
         /// ストアの画面でする工程なら、いまの段階でまとめてできる作業（この工程が先頭）。古い出力にはない。
@@ -263,21 +264,15 @@ struct ScreenshotRouteList: View {
     var platform = "ios"
 
     var body: some View {
-        let positions = ScreenshotRoute.positions(checkState: checkState)
         VStack(alignment: .leading, spacing: compact ? 4 : 10) {
             Text(compact ? "掲載画像の手順" : ScreenshotRoute.summary(checkState: checkState))
                 .font(compact ? .caption.bold() : .callout)
                 .foregroundStyle(compact ? Color.subtle : Color.primary)
             ForEach(Array(ScreenshotRoute.steps.enumerated()), id: \.element.key) { index, step in
-                let position = positions[step.key]
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: position == "done" ? "checkmark.circle" : position == "next" ? "arrow.right.circle.fill" : "circle.dotted")
-                        .foregroundStyle(position == "next" ? Color.primary : Color.subtle)
-                        .frame(width: 16)
-                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(label(index, step, position)).font(compact ? .caption : .callout)
-                            .fontWeight(position == "next" ? .semibold : .regular)
+                        Text("\(index + 1). \(step.title)" + (step.owner == "owner" ? "（あなたが見る）" : ""))
+                            .font(compact ? .caption : .callout)
                         if !compact {
                             Text(step.detail).font(.caption).foregroundStyle(Color.subtle)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -287,7 +282,6 @@ struct ScreenshotRouteList: View {
                         }
                     }
                 }
-                .opacity(position == "done" ? 0.55 : 1)
                 .accessibilityElement(children: .combine)
                 .launchTowerCheckID(compact ? "journey-screenshot-\(step.key)" : "screenshot-route-\(step.key)")
             }
@@ -299,12 +293,5 @@ struct ScreenshotRouteList: View {
         }
     }
 
-    private func label(_ index: Int, _ step: ScreenshotRoute.Step, _ position: String?) -> String {
-        let place = ScreenshotRoute.positionLabel(position)
-        let who = step.owner == "owner" ? Journey.ownerLabel(step.owner) : ""
-        // 「〜の番」は、その手順が次の一手のときだけ言う。あとの手順は、誰がするかだけを添える。
-        let turn = who.isEmpty ? "" : position == "next" ? "\(who)の番" : "\(who)が見る"
-        let tail = [place, turn].filter { !$0.isEmpty }.joined(separator: "・")
-        return "\(index + 1). \(step.title)" + (tail.isEmpty ? "" : "（\(tail)）")
-    }
+
 }

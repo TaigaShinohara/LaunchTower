@@ -43,14 +43,8 @@ struct DeliveryCommandTextChecks {
     static func checkScreenshotRoute() {
         expect(ScreenshotRoute.steps.map(\.title) == ["撮影", "加工", "目視", "取り込み"], "route: order")
         expect(ScreenshotRoute.steps.first { $0.key == "look" }?.owner == "owner", "route: looking is the person's")
-        let pending = ScreenshotRoute.positions(checkState: "pending")
-        expect(pending == ["shoot": "next", "compose": "later", "look": "later", "import": "later"], "route: pending starts at shooting")
-        let stale = ScreenshotRoute.positions(checkState: "stale")
-        expect(stale == ["shoot": "done", "compose": "next", "look": "later", "import": "later"], "route: stale starts at composing")
-        expect(Set(ScreenshotRoute.positions(checkState: "pass").values) == ["done"], "route: pass is done")
-        for state in [nil, "blocked", "not_checked", "unknown"] {
-            expect(ScreenshotRoute.positions(checkState: state).isEmpty, "route: \(state ?? "nil") says no position")
-        }
+        expect(!ScreenshotRoute.summary(checkState: "pending").contains("撮影から"), "pack cannot prove whether photos exist")
+        expect(ScreenshotRoute.command("look", releaseID: "demo", platform: "ios", stale: true).contains("--record-only --reviewed"), "review is separate from import")
         let id = "demo/ios/1.0.0/1/production"
         expect(ScreenshotRoute.command("import", releaseID: id, platform: "ios", stale: true).hasSuffix("--replace-stale"),
                "route: a stale pack is replaced")
@@ -168,8 +162,11 @@ struct DeliveryCommandTextChecks {
 
         expect(HandsFreeRun.app(of: "myapp/ios/1.0/1/production") == "myapp", "go: the app comes from the release ID")
         expect(HandsFreeRun(app: "myapp", name: "App", toStore: false).arguments == ["go", "myapp"], "go: nothing goes to the store")
-        expect(HandsFreeRun(app: "myapp", name: "App", toStore: true).arguments == ["go", "myapp", "--to-store"], "go: drafts on request")
-        expect(HandsFreeRun.message.contains("審査にも提出します"), "go: the confirmation says an approved version is submitted")
+        expect(HandsFreeRun(app: "myapp", name: "App", toStore: true).arguments == ["go", "myapp", "--to-store", "--draft-only"], "go: drafts on request")
+        let target = "myapp/ios/1.0/1/production"
+        let draft = HandsFreeRun(app: "myapp", name: "App", toStore: true, targets: [target])
+        expect(draft.arguments.suffix(2) == ["--expected-release", target] && draft.scope.contains("ビルド 1"), "scope matches submitted list")
+        expect(HandsFreeRun.message.contains("審査への提出・公開はしません"), "draft scope is explicit")
 
         let report = try JSONDecoder().decode(GoReport.self, from: Data(#"""
         {"state":"in_progress","app":"a","releases":[{"id":"a/ios/1/1/production","progress":[
@@ -190,6 +187,13 @@ struct DeliveryCommandTextChecks {
                "go: what signing needs is explained with its steps")
         expect(!report.summary.contains("任意") && !report.summary.contains("ストアの処理待ち"), "go: optional and empty groups are left out")
 
+        var reading = StoreWatch.Reading()
+        let now = Date()
+        expect(!reading.record("a", previous: "a", at: now), "watch: unchanged")
+        expect(!reading.record(nil, previous: "a", at: now) && reading.success == now && reading.failure == now, "watch: failure keeps success")
+        expect(reading.record("b", previous: "b", at: now) && reading.failure == nil, "watch: new reason after failure")
+        expect(StoreWatch.body("app/android/1/12/closed").contains("12") &&
+               StoreWatch.body("app/android/1/12/closed") != StoreWatch.body("app/android/1/12/production"), "watch: build and track")
         expect(StoreWatch.notice(app: "A", version: "1", before: "審査中", after: "公開済み") == "A 1: 公開済み", "watch: a change is told")
         expect(StoreWatch.notice(app: "A", version: "1", before: "審査中", after: "審査中") == nil, "watch: no change, no notice")
     }
@@ -201,11 +205,20 @@ struct DeliveryCommandTextChecks {
             try String(contentsOf: desktop.appendingPathComponent(path), encoding: .utf8)
         }
         let view = try read("Sources/SharedDeliveryView.swift")
+        expect(view.contains("ReviewFeedbackForm(") && view.contains("\"record-rejection\", release.id") &&
+               view.contains("\"--prepare\", \"--store\""), "review: record and recheck the same release without sending")
+        expect(view.contains("play_publish") && view.contains("play-review-readback") &&
+               view.contains("if !packetIsPlay {") && view.contains("packetReport.play_console_ready == true") && view.contains("play-publication-checks"), "Play publishing opens the console and reads back")
+        expect(view.contains("PublicPagesForm(") && view.contains("\"--approved\", \"--reviewed-dir\", draft.out") &&
+               view.contains("viewed != Set(draft.files.map(\\.path))"), "pages: approval requires the opened draft")
+        expect(view.contains("\"pages-check\", \"--url\", urls[0], \"--url\", urls[1]") &&
+               view.contains("if checked == urls") && view.contains("answer(\"pages_status\", with: \"live\""),
+               "pages: recheck both addresses and keep a separate owner decision")
         expect(!view.contains("attributesOfItem"), "screen: thumbnails do not read file attributes while drawing")
         expect(!view.contains("\"--use-approval\""), "screen: stored approvals run only through the confirmation")
         expect(view.contains("StoredApprovalConfirmation(") && view.contains(".alert(storedApproval"),
                "screen: the stored approval confirmation is shown")
-        expect(view.contains("perform([\"go\", HandsFreeRun.app(of: first)])") && !view.contains("\"--to-store\""),
+        expect(view.contains("startRun(handsFree(release, toStore: false))") && !view.contains("\"--to-store\""),
                "screen: registering starts the local work, and store drafts run only through the confirmation")
         expect(!view.contains("配信エンジンを読み込めませんでした"), "screen: launch and unreadable answers are told apart")
         expect(view.contains("case .unavailable(let reason):") && view.contains("読み込みを再試行"),

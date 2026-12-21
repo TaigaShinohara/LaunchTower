@@ -183,6 +183,22 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.record("store.unknown")
 
+    def test_next_version_is_new_and_copies_only_selected_fields(self):
+        self.adopt()
+        origin = "sample-bar/ios/1.1.0/7/production"
+        values = dict(app="sample-bar", from_release=origin, reuse=["regions"], version="1.2.0", build="8",
+                      published_version="1.1.0", metadata=None)
+        self.adopt(**values)
+        with self.assertRaises(ValueError):
+            self.adopt(**values)
+        with database(self.folder) as db:
+            rows = [json.loads(row["data"]) for row in db.execute("SELECT data FROM releases ORDER BY id")]
+            self.assertEqual(2, len(rows))
+            self.assertEqual(str(self.metadata), rows[0]["metadata"])
+            self.assertFalse(rows[1]["metadata"])
+            self.assertFalse(rows[1]["first"])
+            self.assertNotIn("intake", rows[1])
+
     def test_adopting_again_keeps_the_profile_and_saved_release_values(self):
         first = self.adopt()
         with database(self.folder) as db:

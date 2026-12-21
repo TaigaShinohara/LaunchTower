@@ -85,7 +85,7 @@ enum OnboardingPage: String, Codable, CaseIterable, Identifiable {
         case .stores: "一つのアプリを、複数のストアに向けて準備できます。"
         case .settings: "提案の根拠を見て、必要なところだけ直します。登録先はこのMacです。"
         case .launch: "予定した地域で公開を確認できたら、ロケットが飛び立ちます。"
-        case .start: "「アプリを追加」で、フォルダを選ぶ画面が開きます。"
+        case .start: "まずフォルダを選び、何回かに分けて答え、設定ファイルを作ってこのMacに登録します。点検後に残りの質問をご案内します。"
         case .practiceResult: "この画面から、配信するバージョンを設定していきます。"
         }
     }

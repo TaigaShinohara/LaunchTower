@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct SharedTesting: Decodable, Sendable {
+    struct Coverage: Decodable, Sendable { let title: String; let remaining: [String] }
+    var coverage: Coverage?
     let channel: String
     let invite: String?
     let stages: [String: [TestObservation]]
