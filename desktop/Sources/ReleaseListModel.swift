@@ -217,3 +217,15 @@ enum AppIconFinder {
         return [parent == "AppIcon.appiconset" ? 0 : 1, parts.contains(wanted) ? 0 : 1]
     }
 }
+
+/// 依頼文を作っただけでは他の人の番にならない。承認と公開は常に版ごとの本人判断。
+enum ReleaseTurn: Equatable {
+    case mine, elsewhere, done
+
+    init(code: String, owner: String, state: String, category: String?, arranged: Bool) {
+        if state == "complete" { self = .done }
+        else if ["approval", "play_publish", "play_resubmit"].contains(code) { self = .mine }
+        else if arranged || owner == "store" || owner == "tester" || category == "store_wait" { self = .elsewhere }
+        else { self = .mine }
+    }
+}

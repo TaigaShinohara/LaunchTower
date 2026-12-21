@@ -322,10 +322,10 @@ struct SharedDeliveryView: View {
         default:
             if case .release(let release) = item, let workflow = release.workflow,
                let phase = workflow.default_phase, let step = Self.orderedSteps(release, phase: phase).next {
-                if step.state == "complete" { return false }
                 let delegated = workflow.journey?[phase]?.next?.handoff_key.map { handoffs.state($0) == .arranged } == true
-                let external = ["store", "tester"].contains(step.owner) || step.category == "store_wait" || delegated
-                return scopeFilter == "任せている" ? external : !external
+                let turn = ReleaseTurn(code: step.code, owner: step.owner, state: step.state,
+                                       category: step.category, arranged: delegated)
+                return turn == (scopeFilter == "任せている" ? .elsewhere : .mine)
             }
             return scopeFilter == "自分の番" && [.attention, .hold, .approval].contains(key.tone)
         }
@@ -1615,8 +1615,12 @@ struct SharedDeliveryView: View {
         let finished = !askIntake && (step.map { $0.state == "complete" } ?? false)
         WorkCard(title: finished ? "状況" : "次にすること") {
             if finished {
-                Text(phase == "production" ? "本番配信は完了しています" : "テスト配信は完了しています").font(.title3.bold())
+                Text(phase == "production" ? "本番配信は完了しています" : step?.title ?? "テスト配信の状況").font(.title3.bold())
                     .launchTowerCheckID("next-finished")
+                if phase == "test", let coverage = release.testing?.coverage {
+                    Text(coverage.title)
+                    if !coverage.remaining.isEmpty { Button("未確認の操作を見る") { move(to: "section-test") } }
+                }
             } else if askIntake, let intake = release.intake {
                 Text("最初の質問に答える").font(.title3.bold())
                 Button("質問に答える…") { openIntake(intake, release: release) }
@@ -1661,6 +1665,8 @@ struct SharedDeliveryView: View {
     private func startRegistered() {
         guard !busy, let first = registered.first(where: { id in releases.contains { $0.id == id } }) else { return }
         registered = []
+        query = ""
+        scopeFilter = "すべて"
         selectedID = first
         showList = false
         ReleaseNotice.allow()
@@ -1705,6 +1711,7 @@ struct SharedDeliveryView: View {
             return
         }
         query = ""
+        scopeFilter = "すべて"
         selectedID = id
         showList = false
     }

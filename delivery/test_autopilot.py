@@ -215,6 +215,14 @@ class StoreScopeTests(unittest.TestCase):
         args = launchtower.parse(["go", "a", "--no-build", *flags])
         return launchtower.go(self.folder, self.db, args)["go"]
 
+    def test_mismatched_binary_shows_its_version_and_stays_blocked(self):
+        with patch("launchtower.verified_identity") as inspect:
+            artifact = inspect.return_value
+            artifact.bundle, artifact.version, artifact.build = self.target["bundle"], "2.0", "27"
+            check = launchtower.artifact_status(self.target, dict(self.release, artifact="demo.ipa"))
+            self.assertEqual("blocked", check["state"])
+            self.assertIn("実物 2.0（ビルド 27）", check["message"])
+
     def test_retry_limits_local_work_to_reviewed_target(self):
         other = dict(self.release, id="a/ios/2/2/production", version="2", build="2")
         launchtower.save_config(self.db, "releases", other)

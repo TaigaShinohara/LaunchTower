@@ -65,7 +65,11 @@ struct SharedDeliveryUIChecks {
         app.run()
     }
 
-    private static func show(_ window: NSWindow, workspace: URL) {
+    private static func show(_ window: NSWindow, workspace: URL, restore: Bool = false) {
+        // 独立したシナリオは新規起動から。再開の検査だけは実際に保存した選択を使う。
+        if !restore {
+            UserDefaults.standard.removeObject(forKey: "release-view." + workspace.standardizedFileURL.path)
+        }
         window.contentView = NSHostingView(rootView: SharedDeliveryView(
             workspace: workspace, delivery: DeliveryStore(url: workspace.appendingPathComponent("delivery-workspace.json")),
             startAdding: .constant(false), openMac: { _ in }, newMacProject: {}, openOnboarding: {}, openSample: {}))
@@ -265,9 +269,9 @@ struct SharedDeliveryUIChecks {
         _ = try await anchor("release-detail-\(ios)")
         try await gone("simple-title")
 
-        // 「詳細」は初期値と異なる。再度開いても選択が失われない。
-        show(window, workspace: workspace)
-        _ = try await anchor("release-detail-\(android)")
+        // 「詳細」と選択したiOS版の両方が復元される。
+        show(window, workspace: workspace, restore: true)
+        _ = try await anchor("release-detail-\(ios)")
         try await gone("simple-title")
         try await capture(window, workspace: workspace, name: "saved-detail")
 

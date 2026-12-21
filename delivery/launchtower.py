@@ -824,7 +824,11 @@ def artifact_status(target, release, db=None, memo=None):
         path = Path(release["artifact"])
         artifact = verified_identity(path, target, db, memo)
         if (artifact.bundle, artifact.version, artifact.build) != (target["bundle"], release["version"], release["build"]):
-            raise ValueError("成果物のアプリID・版・ビルド番号が案件と一致しません。")
+            def shown(value):
+                return str(value) if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,49}", str(value)) else "表示できません"
+            identity = "アプリIDも異なります。" if artifact.bundle != target["bundle"] else ""
+            raise ValueError("成果物のアプリID・版・ビルド番号が案件と一致しません。"
+                             f"実物 {shown(artifact.version)}（ビルド {shown(artifact.build)}）。{identity}")
         manifests = {"privacy_manifests": artifact.manifests} if artifact.manifests else {}
         jdk = getattr(artifact, "jdk", None)
         jdk_detail = f"\nJDK: {jdk['home']}（Java {jdk['version']}、{jdk['architecture']}）" if jdk else ""
