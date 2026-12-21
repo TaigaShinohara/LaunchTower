@@ -815,6 +815,11 @@ struct SharedDeliveryView: View {
         .sheet(item: $missingApp) { target in
             MissingQuestionsPane(workspace: workspace, app: target.id) { perform(["list"]) }
         }
+        #if LAUNCHTOWER_UI_CHECK
+        .background {
+            DeliveryCheckAnchor(id: busy ? "delivery-busy" : "delivery-idle").allowsHitTesting(false)
+        }
+        #endif
         .onChange(of: busy) { _, working in if !working { startRegistered() } }
         .task(id: watchKey) { await watch() }
         .alert(storeRun?.title ?? "", isPresented: Binding(get: { storeRun != nil }, set: { if !$0 { storeRun = nil } }),

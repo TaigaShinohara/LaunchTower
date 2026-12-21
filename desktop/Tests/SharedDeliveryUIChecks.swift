@@ -672,16 +672,19 @@ struct SharedDeliveryUIChecks {
     }
 
     private static func click(_ id: String, in window: NSWindow, disclosure: Bool = false) async throws {
+        // 再読み込み中にも次の画面のボタンは先に現れる。処理の終了と配置の両方を待つ。
         var previous: NSPoint?
         var ready: NSPoint?
         for _ in 0..<150 {
             try await Task.sleep(for: .milliseconds(80))
-            guard let view = DeliveryCheckAnchor.views[id], view.window === (window.attachedSheet ?? window),
+            let views = DeliveryCheckAnchor.views
+            guard views["delivery-idle"]?.window === window, views["delivery-busy"] == nil,
+                  let view = views[id], view.window === (window.attachedSheet ?? window),
                   !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty else { previous = nil; continue }
             let point = NSPoint(x: disclosure ? view.bounds.minX + 5 : view.bounds.midX, y: view.bounds.midY)
-            if previous == nil { view.scrollToVisible(view.bounds) }
+            if previous == nil { view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -24)) }
             guard view.visibleRect.contains(point) else {
-                view.scrollToVisible(NSRect(x: point.x - 6, y: point.y - 12, width: 12, height: 24))
+                view.scrollToVisible(NSRect(x: point.x - 6, y: point.y - 24, width: 12, height: 48))
                 previous = nil
                 continue
             }
@@ -690,7 +693,7 @@ struct SharedDeliveryUIChecks {
             previous = location
         }
         guard let location = ready else {
-            throw Failure(description: "操作位置が確定しません \(id) visible=\(String(describing: DeliveryCheckAnchor.views[id]?.visibleRect))")
+            throw Failure(description: "操作位置が確定しません \(id) busy=\(DeliveryCheckAnchor.views["delivery-busy"] != nil) visible=\(String(describing: DeliveryCheckAnchor.views[id]?.visibleRect))")
         }
         let number = (window.attachedSheet ?? window).windowNumber
         print("UI click \(id) at \(location)")
