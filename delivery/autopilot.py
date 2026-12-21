@@ -152,6 +152,8 @@ def source_signs(repo):
     for row in dependencies.scan(repo):
         for key in row["answers"]:
             signs.setdefault(key, []).extend(f"{row['label']}: {place}" for place in row["evidence"][:2])
+            if key == "data":
+                signs[key].extend(text for text in row.get("caveats", []) if text not in signs[key])
     return signs
 
 
