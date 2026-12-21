@@ -3059,7 +3059,7 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
             return {"state": "reconciliation_required", "remote": remote,
                     "message": "受付を確認した操作と現在のストア状態が一致しません。再送せず公式画面で対象版と差分を確認してください。"}
 
-    if release["platform"] == "android":
+    if release.get("platform") == "android":
         kind = "production_store" if release["track"] == "production" else "test_store"
         proof = state.get("readbacks", {}).get(kind, {})
         if proof.get("outcome") == "unconfirmed":
