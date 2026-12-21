@@ -198,6 +198,9 @@ struct StartGuidePane: View {
     let workspace: URL
     /// 登録した版のIDを渡す。
     let processing: Bool
+    /// 開いたときの最初の読み込みに付ける引数。空なら使っている下書きの続き、`--resume-draft <ID>` で控えた下書き、
+    /// `--new-draft` でいまの下書きを控えて別のアプリを始める。
+    var opening: [String] = []
     let finished: ([String]) -> Void
     @State private var report: StartGuideReport?
     @State private var answers: [String: String] = [:]
@@ -256,7 +259,7 @@ struct StartGuidePane: View {
             Button("破棄して閉じる", role: .destructive) { dismiss() }
             Button("入力に戻る", role: .cancel) {}
         }
-        .task { run([]) }
+        .task { run(opening) }
     }
 
     @ViewBuilder private func sessions(_ value: StartGuideReport) -> some View {

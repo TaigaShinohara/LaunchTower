@@ -23,6 +23,42 @@ class DraftSessionTests(unittest.TestCase):
             mocked.start()
             self.addCleanup(mocked.stop)
 
+    def listed(self):
+        import argparse
+        from launchtower import execute
+        with database(self.folder) as db:
+            return execute(self.folder, db, argparse.Namespace(command="list")).get("start_drafts", [])
+
+    def test_list_names_the_registrations_that_were_begun_and_not_finished(self):
+        self.assertEqual([], self.listed())
+        self.start(screen=True)
+        self.assertEqual([], self.listed(), "opening the guide without an answer is not a draft")
+        first = self.start({"repo": str(self.repo)}, screen=True)
+        self.assertEqual([{"id": "", "title": "app", "repo": str(self.repo.resolve()), "active": True}], self.listed())
+        self.start({"name": "Simple Timer"}, screen=True)
+        self.assertEqual("Simple Timer", self.listed()[0]["title"])
+        second = self.start(new_draft=True, screen=True)
+        rows = self.listed()
+        self.assertEqual([False], [row["active"] for row in rows], "the new, empty one is not listed")
+        self.assertEqual(second["drafts"][0]["id"], rows[0]["id"])
+        self.assertEqual("Simple Timer", rows[0]["title"])
+        self.assertNotEqual(first["draft_revision"], second["draft_revision"])
+
+    def test_list_reads_the_drafts_without_changing_them(self):
+        self.start({"repo": str(self.repo)}, screen=True)
+        with database(self.folder) as db:
+            before = db.execute("SELECT id, data FROM settings ORDER BY id").fetchall()
+        self.listed()
+        with database(self.folder) as db:
+            after = db.execute("SELECT id, data FROM settings ORDER BY id").fetchall()
+        self.assertEqual([tuple(row) for row in before], [tuple(row) for row in after])
+
+    def test_a_registered_app_leaves_no_draft_in_the_list(self):
+        self.answer_all()
+        self.start(finish=True)
+        self.start(register=True)
+        self.assertEqual([], self.listed())
+
     def test_screen_pace_survives_switch_and_old_window_cannot_write(self):
         self.assertTrue(self.start(screen=True)["quick"])
         a = self.start({"repo": str(self.repo)}, full=True, screen=True)
