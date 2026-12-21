@@ -815,6 +815,11 @@ struct SharedDeliveryView: View {
         .sheet(item: $missingApp) { target in
             MissingQuestionsPane(workspace: workspace, app: target.id) { perform(["list"]) }
         }
+        #if LAUNCHTOWER_UI_CHECK
+        .background {
+            DeliveryCheckAnchor(id: busy ? "delivery-busy" : "delivery-idle").allowsHitTesting(false)
+        }
+        #endif
         .onChange(of: busy) { _, working in if !working { startRegistered() } }
         .task(id: watchKey) { await watch() }
         .alert(storeRun?.title ?? "", isPresented: Binding(get: { storeRun != nil }, set: { if !$0 { storeRun = nil } }),
@@ -1399,6 +1404,14 @@ struct SharedDeliveryView: View {
             .padding(.top, 12)
         }
         .launchTowerCheckID("release-details")
+        #if LAUNCHTOWER_UI_CHECK
+        .background {
+            if release.intake?.saved_at != nil {
+                DeliveryCheckAnchor(id: "saved-\(release.id)-\(showDetails ? "expanded" : "collapsed")")
+                    .allowsHitTesting(false)
+            }
+        }
+        #endif
     }
 
     /// The one thing to do now. Everything else lives under 詳細と操作.
@@ -1683,7 +1696,7 @@ struct SharedDeliveryView: View {
             HStack {
                 if let intake = release.intake, intake.saved_at != nil {
                     Button("最初の質問の回答を編集…") { openIntake(intake, release: release) }
-                        .launchTowerCheckID("intake-edit")
+                        .launchTowerCheckID("intake-edit-saved")
                 }
                 Button("ストア側のIDを登録…") {
                     if let app = release.id.split(separator: "/").first { storeIdsApp = StoreIdsTarget(id: String(app)) }

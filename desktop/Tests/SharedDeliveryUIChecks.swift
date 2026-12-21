@@ -517,6 +517,7 @@ struct SharedDeliveryUIChecks {
             throw Failure(description: "端末向け案内に対象版と参加リンクがありません")
         }
         try await click("test-other-stages", in: window, disclosure: true)
+        _ = try await anchor("test-stage-participation")
         try await click("test-stage-availability", in: window)
         try await type("Android QA", at: "test-device", in: window)
         try await type("配布ページが開いた", at: "test-note", in: window)
@@ -562,10 +563,27 @@ struct SharedDeliveryUIChecks {
               }) == true else {
             throw Failure(description: "GUIで保存した価格をCLIで読み戻せません")
         }
-        try await click("release-details", in: window, disclosure: true)
-        try await click("intake-edit", in: window)
-        let price = try await anchor("intake-price")
-        guard price.window === window.attachedSheet else { throw Failure(description: "保存した確認リストを開けません") }
+        let expanded = "saved-\(ios)-expanded"
+        let collapsed = "saved-\(ios)-collapsed"
+        for _ in 0..<150 {
+            let views = DeliveryCheckAnchor.views
+            if views[expanded]?.window === window || views[collapsed]?.window === window { break }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        if DeliveryCheckAnchor.views[collapsed]?.window === window {
+            try await click("release-details", in: window, disclosure: true)
+        }
+        for _ in 0..<100 where DeliveryCheckAnchor.views[expanded]?.window !== window {
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        guard DeliveryCheckAnchor.views[expanded]?.window === window else {
+            throw Failure(description: "保存後の詳細が開きません \(ios) collapsed=\(DeliveryCheckAnchor.views[collapsed] != nil)")
+        }
+        try await click("intake-edit-saved", in: window)
+        try await click("intake-price", in: window)
+        guard let field = window.attachedSheet?.firstResponder as? NSTextView, field.string == "400" else {
+            throw Failure(description: "再表示した金額が400と一致しません")
+        }
         try await closeSheet(window)
         try await click("preflight-open", in: window)
         _ = try await anchor("preflight-content")
@@ -621,9 +639,11 @@ struct SharedDeliveryUIChecks {
         {"go":{"state":"in_progress","app":"fixture","releases":[{"id":"fixture/ios/1.0.12/108/production","progress":[]}],
          "left":{"person":[{"title":"契約の確認","optional":false}],"agent":[],"store":[]},"next":""}}
         """#.utf8).write(to: workspace.appendingPathComponent("go-fixture.json"))
+        try await gone("operation-cancel")
+        let before = try calls().count
         try await click("go-run", in: window)
-        _ = try await anchor("operation-message")
-        guard try calls().last == ["go", "fixture"] else { throw Failure(description: "自動で進める操作が実行されていません") }
+        for _ in 0..<150 where try calls().count == before { try await Task.sleep(for: .milliseconds(80)) }
+        guard try calls().count == before + 1, try calls().last == ["go", "fixture"] else { throw Failure(description: "自動で進める操作が実行されていません") }
 
         // 登録すると、登録した版に移って自動の作業が始まる。
         // 結果の表示後も一覧の再読み込み中は「アプリを追加」が無効。操作の終了を待つ。
@@ -652,20 +672,29 @@ struct SharedDeliveryUIChecks {
     }
 
     private static func click(_ id: String, in window: NSWindow, disclosure: Bool = false) async throws {
-        let view = try await anchor(id)
-        guard view.window === (window.attachedSheet ?? window) else {
-            throw Failure(description: "UI項目が操作対象のウィンドウにありません \(id)")
+        // 再読み込み中にも次の画面のボタンは先に現れる。処理の終了と配置の両方を待つ。
+        var previous: NSPoint?
+        var ready: NSPoint?
+        for _ in 0..<150 {
+            try await Task.sleep(for: .milliseconds(80))
+            let views = DeliveryCheckAnchor.views
+            guard views["delivery-idle"]?.window === window, views["delivery-busy"] == nil,
+                  let view = views[id], view.window === (window.attachedSheet ?? window),
+                  !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty else { previous = nil; continue }
+            let point = NSPoint(x: disclosure ? view.bounds.minX + 5 : view.bounds.midX, y: view.bounds.midY)
+            if previous == nil { view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -24)) }
+            guard view.visibleRect.contains(point) else {
+                view.scrollToVisible(NSRect(x: point.x - 6, y: point.y - 24, width: 12, height: 48))
+                previous = nil
+                continue
+            }
+            let location = view.convert(point, to: nil)
+            if previous == location { ready = location; break }
+            previous = location
         }
-        // 発射台の下にある項目は、操作の前に表示範囲へ移す。
-        // 開いたばかりの項目は配置が動いている間に届かないことがあるので、見えるまで繰り返す。
-        for _ in 0..<15 {
-            view.scrollToVisible(view.bounds)
-            try await Task.sleep(for: .milliseconds(200))
-            let middle = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-            if view.window?.contentView?.bounds.contains(middle) == true { break }
+        guard let location = ready else {
+            throw Failure(description: "操作位置が確定しません \(id) busy=\(DeliveryCheckAnchor.views["delivery-busy"] != nil) visible=\(String(describing: DeliveryCheckAnchor.views[id]?.visibleRect))")
         }
-        let x = disclosure ? view.bounds.minX + 5 : view.bounds.midX
-        let location = view.convert(NSPoint(x: x, y: view.bounds.midY), to: nil)
         let number = (window.attachedSheet ?? window).windowNumber
         print("UI click \(id) at \(location)")
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
