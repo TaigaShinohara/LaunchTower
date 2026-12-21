@@ -120,7 +120,16 @@ def step(code, title, owner, state, reason, resume_when, *, args=None, device=No
     return info
 
 
+def play_hold(release, receipt):
+    if release["platform"] == "android" and receipt.get("outcome") == "unconfirmed":
+        return step("distribution" if release["track"] != "production" else "store",
+                    "Playのトラックとビルドを再照合", "operator", "blocked", receipt["message"],
+                    "Chromeで対象リリースを1件表示し、record-readback で再照合してください。")
+
+
 def distribution_step(release, testing, receipt):
+    if hold := play_hold(release, receipt):
+        return hold
     rows = testing["stages"]["distribution"]
     if rows and rows[0]["outcome"] == "blocked":
         return step("distribution", "テスト配信の確認", "operator", "blocked", rows[0]["note"],
@@ -146,7 +155,7 @@ def distribution_step(release, testing, receipt):
             return step("distribution", "TestFlightの輸出申告", "operator", "waiting",
                         "対象ビルドで輸出コンプライアンスの確認が必要です。",
                         "本人が回答を確認し、App Store Connectで対象ビルドを再照会する。")
-        if rows and rows[0]["outcome"] == "pass" and rows[0]["time"] > receipt["observed_at"]:
+        if release["platform"] != "android" and rows and rows[0]["outcome"] == "pass" and rows[0]["time"] > receipt["observed_at"]:
             return None
         if state == "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW" and build == release["build"]:
             return step("test_approval", "テスト配信開始の本人確認", "owner", "waiting",
@@ -155,7 +164,7 @@ def distribution_step(release, testing, receipt):
         return step("distribution", "テスト配信を公式画面で確認", "operator", "waiting",
                     f"最新のストア照会で対象ビルドの配信を確認できません（{state}）。",
                     "公式画面で対象トラックまたはテストグループの配信を確認して記録する。")
-    if rows and rows[0]["outcome"] == "pass":
+    if release["platform"] != "android" and rows and rows[0]["outcome"] == "pass":
         return None
     return step("distribution", "テスト配信を公式画面で確認", "operator", "waiting",
                 "対象ビルドのテスト配信が未確認です。",
@@ -304,6 +313,8 @@ def test_steps(release, testing, readbacks, intake=None, results=None):
 
 
 def production_steps(release, state, receipt):
+    if hold := play_hold(release, receipt):
+        return [hold]
     identifier = release["id"]
     remote_state = receipt.get("state") if receipt.get("outcome") == "observed" else None
     matches = receipt.get("build", receipt.get("versionCode")) == release["build"]
@@ -605,7 +616,7 @@ def workflows(release, state, readbacks):
     setup = next((item for item in (state.get("intake") or {}).get("fields", [])
                   if item["key"] == "account_setup" and item["state"] in {"saved", "observed"}), None)
     for phase, steps in phases.items():
-        if steps[0]["state"] != "complete":
+        if steps[0]["state"] != "complete" and not play_hold(release, readbacks.get(phase + "_store", {})):
             steps.extend(draft_steps(release, state, readbacks.get(phase + "_store", {}), phase))
             actions = {"sign_in": "ストアにサインイン", "identity": "ストアで本人確認", "agreement": "規約・宣誓の内容を確認"}
             if setup and not any(item["code"] == "account_setup" for item in steps) and (label := actions.get(setup["value"])):

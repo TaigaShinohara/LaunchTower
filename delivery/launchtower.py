@@ -1015,6 +1015,27 @@ def saved_readbacks(db, target, release, *, include_history=True):
     for row in attempts:
         current["latest_attempts"].setdefault(row["kind"], {})[row["subject"]] = {
             "observed_at": row["time"], **json.loads(row["data"])}
+    if release["platform"] == "android":
+        from stores import play_track_name
+        kind = "production_store" if release["track"] == "production" else "test_store"
+        latest = current["latest_attempts"].get(kind, {}).get("")
+        if latest:
+            # A successful API lookup cannot confirm which page is open in Chrome.
+            screen = db.execute(scoped + """SELECT data FROM scoped WHERE kind=?
+                AND json_extract(data,'$.source') IN ('console','play_screen') ORDER BY id DESC LIMIT 1""",
+                                (*parameters, kind)).fetchone()
+            evidence = [latest] + ([json.loads(screen["data"])] if screen else [])
+            current[kind] = latest
+            for fact in reversed(evidence):
+                if (fact.get("source") in {"play_screen", "play_api"} and fact.get("outcome") == "observed"
+                        and fact.get("play_track") == play_track_name(release)
+                        and fact.get("version") == release["version"]
+                        and fact.get("build", fact.get("versionCode")) == release["build"]):
+                    continue
+                current[kind] = {"source": fact.get("source"), "outcome": "unconfirmed",
+                                 "observed_at": latest["observed_at"],
+                                 "message": fact.get("message") or "トラックとビルドの自動照合が必要です。"}
+                break
     current["identity_conflicts"] = {
         row["subject"]: {"id": row["id"], "observed_at": row["time"]}
         for row in db.execute(scoped + """SELECT id,subject,time FROM scoped WHERE id IN (
@@ -1580,6 +1601,17 @@ def record_identity(db, target, release, args):
         if ((args.surface == "test_store" and testing_scope(target, release) is None)
                 or (args.surface == "production_store" and release["track"] != "production")):
             raise ValueError("案件のストア工程と照会種別が一致しません。")
+        if release["platform"] == "android":
+            import play_screen
+            try:
+                source = console_source(args.source, target, app_required=True)
+                result = play_screen.verify(target, release, source, args.state, args.build, args.version)
+            except ValueError as exc:
+                save_readback(db, target, release, args.surface, "",
+                              {"source": "play_screen", "outcome": "unconfirmed", "message": str(exc)})
+                raise
+            save_readback(db, target, release, args.surface, "", result)
+            return saved_readbacks(db, target, release)
         source = console_source(args.source, target, app_required=True)
         result = {"source": "console", "reference": source, "outcome": "observed", "state": token(args.state),
                   "build": token(args.build), "version": token(args.version)}
@@ -3027,6 +3059,11 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
             return {"state": "reconciliation_required", "remote": remote,
                     "message": "受付を確認した操作と現在のストア状態が一致しません。再送せず公式画面で対象版と差分を確認してください。"}
 
+    if release["platform"] == "android":
+        kind = "production_store" if release["track"] == "production" else "test_store"
+        proof = state.get("readbacks", {}).get(kind, {})
+        if proof.get("outcome") == "unconfirmed":
+            raise StoreError(proof["message"])
     require_ready(state, ("publication",))
     operation = adapter.describe(action, release, remote)
     summary = {key: state[key] for key in ("app", "platform", "bundle", "store_id", "version", "build", "track")}
@@ -3193,6 +3230,10 @@ def preflight(db, profile, release, with_store, folder=None):
             phase = "production" if release["track"] == "production" else "test"
             save_readback(db, target, release, phase + "_store", "",
                           {**remote, "source": result["source"], "outcome": "observed", "version": release["version"]})
+        elif target["platform"] == "android":
+            kind = "production_store" if release["track"] == "production" else "test_store"
+            save_readback(db, target, release, kind, "", {"source": "play_api", "outcome": "unconfirmed",
+                                                         "message": result["message"]})
         if receipt["state"] == "pass":
             record(db, release, "store_probe_verified", account_scope, "pass",
                    {"message": receipt["message"], "observed_at": receipt.get("observed_at")})

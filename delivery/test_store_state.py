@@ -37,6 +37,12 @@ class StoreStateTests(unittest.TestCase):
     def state(self, release, item=None, value=None, **kwargs):
         data = {"item": item, "value": value, "source": CONSOLE if item else None, "note": None, "version": None,
                 "build": None, **kwargs}
+        if item == "release":
+            from stores import play_track_name
+            with patch("play_screen.active_release", return_value={
+                    "url": CONSOLE, "build": release["build"], "track": play_track_name(release),
+                    "status": {"in_review": "In review", "published": "Published", "draft": "Draft"}[value]}):
+                return self.call("record-store-state", release, **data)
         return self.call("record-store-state", release, **data)
 
     def resume(self, release):
@@ -249,9 +255,45 @@ class StoreStateTests(unittest.TestCase):
         self.state(release, "release", "in_review", version="1.0.0", build="5")
         resume = self.resume(release)
         self.assertEqual(resume["readbacks"]["production_store"]["state"], "RELEASE_LIFECYCLE_STATE_IN_REVIEW")
-        self.assertEqual(resume["readbacks"]["production_store"]["source"], "console")
+        self.assertEqual(resume["readbacks"]["production_store"]["source"], "play_screen")
         with self.assertRaises(ValueError):
             self.state(release, "release", "in_review", version="9.9.9", build="5")
+
+    def test_play_screen_requires_current_unique_identity(self):
+        from launchtower import save_readback, saved_readbacks
+        target = self.profile["targets"]["android"]
+        for track, label, custom in [("internal", "内部テスト", {}), ("closed", "Closed testing", {}),
+                                     ("closed", "team-b", {"play_track": "team-b"}), ("production", "Production", {})]:
+            release = self.release(track, **custom)
+            kind = "production_store" if track == "production" else "test_store"
+            def read():
+                return saved_readbacks(self.db, target, release)[kind]
+            def record(row):
+                with patch("play_screen.active_release", return_value=row):
+                    self.call("record-readback", release, surface=kind, device=None, version="1.0.0", build="5",
+                              source=CONSOLE, state="published")
+            row = {"url": CONSOLE, "track": label, "build": "5", "status": "Published"}
+            save_readback(self.db, target, release, kind, "", {"source": "console", "outcome": "observed", "build": "5"})
+            self.assertEqual(read()["outcome"], "unconfirmed")
+            for change in ({"track": "other"}, {"build": "6"}, {"status": "Draft"},
+                           {"url": CONSOLE.replace("222", "333")}, {"url": CONSOLE.replace("111", "444")}):
+                record(row)
+                self.assertEqual(read()["outcome"], "observed")
+                with self.assertRaises(ValueError):
+                    record({**row, **change})
+                self.assertEqual(read()["outcome"], "unconfirmed")
+            with patch("play_screen.subprocess.run", side_effect=PermissionError()), self.assertRaises(ValueError):
+                self.call("record-store-state", release, item="release", value="published", source=CONSOLE,
+                          note=None, version="1.0.0", build="5")
+            from stores import play_track_name
+            save_readback(self.db, target, release, kind, "", {"source": "play_api", "outcome": "observed",
+                          "versionCode": "5", "version": "1.0.0", "play_track": play_track_name(release)})
+            self.assertEqual(read()["outcome"], "unconfirmed")
+            record(row)
+            save_readback(self.db, target, release, kind, "", {"source": "play_api", "outcome": "unconfirmed"})
+            self.assertEqual(read()["outcome"], "unconfirmed")
+            record(row)
+            self.assertEqual(read()["outcome"], "observed")
 
     def test_refuses_unknown_items_bad_sources_and_private_notes(self):
         release = self.release("closed")

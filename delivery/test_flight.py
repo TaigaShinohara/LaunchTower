@@ -180,8 +180,13 @@ class StoreResultAgreementTest(unittest.TestCase):
 
             def call(command, **extra):
                 return execute(Path(name), db, argparse.Namespace(command=command, id=release["id"], **extra))
+            from unittest.mock import patch
             for value in values:
-                call("record-store-state", item="release", value=value, source=console, note=None, version="1.0.0", build="5")
+                label = {"in_review": "In review", "approved": "Ready to publish", "rejected": "Rejected",
+                         "published": "Published", "draft": "Draft"}[value]
+                with patch("play_screen.active_release", return_value={
+                        "url": console, "track": "Production", "build": "5", "status": label}):
+                    call("record-store-state", item="release", value=value, source=console, note=None, version="1.0.0", build="5")
             workflow = call("status")["workflow"]
             return workflow["flight"]["production"], workflow["journey"]["production"]
 
