@@ -9,12 +9,23 @@ struct OnboardingChecks {
         defer { try? FileManager.default.removeItem(at: root) }
 
         var flow = OnboardingState()
-        precondition(flow.pages == [.welcome, .stores, .start])
-        precondition(!flow.practice() && !flow.finish(.completed))
-        precondition(flow.advance(from: .welcome) && flow.page == .stores)
-        precondition(!flow.advance(from: .welcome), "A repeated action must not advance a second page")
-        precondition(flow.advance(from: .stores) && flow.page == .start && !flow.advance(from: .start))
-        precondition(flow.back() && flow.page == .stores)
+        for choice in OnboardingFocus.allCases {
+            var guide = OnboardingState()
+            precondition(guide.pages.compactMap(\.step) == [1, 2, 3])
+            precondition(!guide.practice() && !guide.finish(.completed) && !guide.choose(choice))
+            precondition(guide.advance(from: .welcome) && guide.page == .concern)
+            precondition(!guide.advance(from: .welcome) && !guide.advance(from: .concern))
+            precondition(guide.choose(.starting) && guide.back() && guide.choose(choice))
+            precondition(guide.page == .answer && guide.focus == choice && !guide.choose(choice))
+            precondition(guide.pages[4] == (choice == .checks ? .review : .continuation))
+            precondition(guide.pages.suffix(5) == [.folder, .stores, .settings, .launch, .start])
+            for page in guide.pages.dropFirst(2).dropLast() {
+                precondition(guide.dots.count == 5 && guide.dots.contains(guide.index))
+                precondition(guide.advance(from: page))
+            }
+            precondition(guide.page == .start && guide.dots.last == guide.index && !guide.advance(from: .start))
+            precondition(guide.back() && guide.page == .launch)
+        }
         precondition(flow.restart(at: .practice) && flow.pages == [.practice, .practiceResult])
         precondition(!flow.advance(from: .practice) && !flow.finish(.completed))
         precondition(flow.practice() && flow.hasPracticed && flow.practicedThisRun)
@@ -61,7 +72,12 @@ struct OnboardingChecks {
         let completeURL = root.appendingPathComponent("complete.json")
         let complete = OnboardingStore(url: completeURL)
         complete.visit()
-        precondition(complete.advance(from: .welcome) && complete.advance(from: .stores))
+        precondition(complete.advance(from: .welcome) && complete.choose(.checks))
+        let midway = OnboardingStore(url: completeURL)
+        precondition(midway.state.focus == .checks && midway.state.page == .answer)
+        for page in complete.state.pages.dropFirst(2).dropLast() {
+            precondition(complete.advance(from: page))
+        }
         precondition(complete.finish(.completed))
         let completedAgain = OnboardingStore(url: completeURL)
         precondition(completedAgain.state.isComplete && completedAgain.state.counters["view.welcome"] == 1)
@@ -75,7 +91,7 @@ struct OnboardingChecks {
         let resume = OnboardingStore(url: resumeURL)
         precondition(resume.advance(from: .welcome))
         let resumed = OnboardingStore(url: resumeURL)
-        precondition(resumed.state.page == .stores && !resumed.state.isComplete)
+        precondition(resumed.state.page == .concern && !resumed.state.isComplete)
         precondition(resumed.back() && resumed.state.page == .welcome)
 
         // A stale window cannot overwrite completion saved by another window.
@@ -86,7 +102,7 @@ struct OnboardingChecks {
         precondition(!b.finish(.skipped) && b.problem != nil && !b.state.isComplete)
         b.reload()
         precondition(b.finish(.skipped))
-        precondition(!a.advance(from: .stores) && a.problem != nil)
+        precondition(!a.choose(.starting) && a.problem != nil)
         precondition(OnboardingStore(url: sharedURL).state.isComplete)
 
         let brokenURL = root.appendingPathComponent("broken.json")
@@ -125,6 +141,6 @@ struct OnboardingChecks {
         var counters = OnboardingState(); counters.counters["test"] = Int.max
         counters.count("test")
         precondition(counters.counters["test"] == 1_000_000)
-        print("Onboarding: three pages, practice/defer/skip, legacy states, resume, version gates, conflicts and failed storage passed.")
+        print("Onboarding: three choices, three steps, moving dots, practice/defer/skip, legacy states, resume, version gates, conflicts and failed storage passed.")
     }
 }

@@ -150,7 +150,7 @@ struct LaunchTowerView: View {
     }
 }
 
-private struct LaunchScene: View {
+struct LaunchScene: View {
     let flight: Flight
     let onPad: Bool
     let reduceMotion: Bool

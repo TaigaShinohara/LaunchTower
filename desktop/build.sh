@@ -58,6 +58,7 @@ build_app() {
   fi
   swift_build ${swift_flags[@]+"${swift_flags[@]}"} "$here/Sources/"*.swift -o "$build/LaunchTower"
   mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+  sync_file "$here/Resources/Story.md" "$bundle/Contents/Resources/Story.md"
   # 旧名（StoreGate）で作った実行ファイル・アイコン・同梱フォルダが既存の .app に残っていれば取り除く。
   rm -rf "$bundle/Contents/MacOS/StoreGate" "$bundle/Contents/Resources/StoreGate.icns" "$bundle/Contents/Resources/StoreGateTools" \
     "$bundle/Contents/Resources/skills/storegate-review"
