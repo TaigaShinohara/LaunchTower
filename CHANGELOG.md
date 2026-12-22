@@ -4,6 +4,8 @@ All notable changes to this playbook are recorded here. The format follows Keep 
 
 ## Unreleased
 
+- 監査の指摘の日本語の名前を、すべての指摘に付けました。`data/rejection-patterns.json` の128件と、ガードやプライバシーマニフェストの検査が一覧の外で出す指摘（マニフェストの中身、確かめられなかったという知らせ）が対象です（`delivery/audit_text.py`）。名前は題と同じ内容で、題にないことは足していません。規則と直し方は、これまでどおり監査の出力で読みます。名前のない指摘が加わると試験が落ちます。
+
 - 選んだストアが1つのときは、もう一方のストアの説明を出しません。Androidだけを選んだ登録・確認票・再開の文面から「App Privacy」「App Store Connect」「Bundle ID」などを外し、App Storeだけのときは「Data safety」などを外します（`delivery/wording.py`。両方を選んだときの文はそのまま）。ストアを選んだ後は、アカウントの質問に「対象外」の選択肢を出しません。
 
 - ソース監査・配布設定の点検・掲載原稿の監査の指摘があるとき、次の一手の理由には、件数と指摘の日本語の名前を先に出します。監査の出力（英語の原文と規制の期限）は `output` に残し、Macアプリでは「監査の出力（英語の原文）」を開いたときだけ表示します（`delivery/audit_text.py`。名前のない指摘は、監査の言葉とIDのまま出します）。

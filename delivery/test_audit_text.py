@@ -1,6 +1,12 @@
+import json
+import pathlib
+import re
 import unittest
 
 import audit_text
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ID = r"(?:APPLE|GOOGLE|ANDROID|BOTH|CHINA|FLUTTER|RN|IONIC|WEB)-[A-Z0-9.]+(?:-[A-Z0-9.]+)*"
 
 GUARD = """== App Store Compliance Guard ==
 Platforms. iOS=0 Android=1 Web=0
@@ -56,6 +62,30 @@ class AuditTextTests(unittest.TestCase):
     def test_output_without_a_finding_has_no_summary(self):
         for text in ("ソース監査を実行してください。", "", None, "Summary. critical=0 high=0 medium=0"):
             self.assertIsNone(audit_text.summary(text))
+
+    def test_every_listed_pattern_has_a_japanese_name(self):
+        patterns = json.loads((ROOT / "data" / "rejection-patterns.json").read_text(encoding="utf-8"))["patterns"]
+        self.assertEqual([], [row["id"] for row in patterns if row["id"] not in audit_text.NAMES])
+
+    def test_every_finding_the_audits_name_in_their_code_has_a_japanese_name(self):
+        # 指摘の一覧にないIDも、監査は出す（マニフェストの中身の検査、確かめられなかったという知らせ）。
+        guard = (ROOT / "agent-os" / "hooks" / "launchtower-guard.sh").read_text(encoding="utf-8")
+        named = set(re.findall(r'\bfinding\s+(?:critical|high|medium|low)\s+"(' + ID + ')"', guard))
+        self.assertGreater(len(named), 50)
+        for script in ("validate-privacy-manifest.py", "metadata-audit.py"):
+            found = set(re.findall('"(' + ID + ')"', (ROOT / "scripts" / script).read_text(encoding="utf-8")))
+            self.assertTrue(found, script)
+            named |= found
+        self.assertEqual([], sorted(named - set(audit_text.NAMES)))
+
+    def test_a_name_is_one_japanese_line(self):
+        for key, name in audit_text.NAMES.items():
+            self.assertRegex(name, "[ぁ-んァ-ヶ一-龠]", key)
+            self.assertNotIn("\n", name, key)
+            self.assertFalse(name.endswith("。"), key)
+            self.assertEqual(name, name.strip(), key)
+            self.assertLessEqual(len(name), 70, key)
+        self.assertEqual(len(audit_text.NAMES), len(set(audit_text.NAMES.values())))
 
 
 if __name__ == "__main__":
