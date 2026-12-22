@@ -232,6 +232,9 @@ def version_and_build(tree, chosen):
     return one(version), one(build)
 
 
+KANA = re.compile("[\u3041-\u3096\u30a1-\u30fa]")
+
+
 def languages(tree):
     """Language codes the app's resources are prepared in, as written there, with one place each."""
     found = {}
@@ -261,6 +264,11 @@ def languages(tree):
                         add(code, path)
             except (ValueError, AttributeError):
                 continue
+    # Androidの既定のフォルダ（res/values）は言語を名乗らない。文字列にかながあれば、既定の文字列は日本語と読める。
+    for path in tree.named("strings.xml"):
+        if path.parent.name == "values" and path.parent.parent.name == "res" and KANA.search(
+                "".join(re.findall(r"<string\b[^>]*>(.*?)</string>", read(path), flags=re.S))):
+            found.setdefault("ja", f"{tree.at(path)}（既定の文字列にかなが含まれます）")
     for path in tree.named("Info.plist"):
         block = re.search(r"<key>CFBundleLocalizations</key>\s*<array>(.*?)</array>", read(path), flags=re.S)
         for code in re.findall(r"<string>([^<]+)</string>", block.group(1)) if block else []:

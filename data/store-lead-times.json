@@ -11,6 +11,8 @@
       "status": "verified",
       "title": "Closed test before production (personal accounts created after 2023-11-13)",
       "requirement": "A closed test with at least 12 testers opted in continuously for at least 14 days before the app can apply for production access. Review of the application usually takes seven days or less.",
+      "title_ja": "本番公開の前のクローズドテスト（2023年11月13日より後に作った個人アカウント）",
+      "requirement_ja": "本番公開を申請する前に、12人以上のテスターが14日以上続けて参加しているクローズドテストが必要です。申請の審査は、通常7日以内に終わります。",
       "min_testers": 12,
       "min_days": 14,
       "source_url": "https://support.google.com/googleplay/android-developer/answer/14151465",
@@ -25,6 +27,8 @@
       "status": "unverified",
       "title": "Organization account verification and testing conditions",
       "requirement": "Not confirmed. The page below describes personal accounts only; whether and how long an organization account waits has not been read from an official page.",
+      "title_ja": "組織アカウントの確認とテストの条件",
+      "requirement_ja": "未確認です。下のページは個人アカウントの説明だけで、組織アカウントに待ち時間があるか、どれだけかは公式ページで読めていません。",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/14151465",
       "source_note": "Entry point only. Find the organization-account page from Play Console Help before stating any period."
     },
@@ -36,6 +40,8 @@
       "status": "unverified",
       "title": "Apple Developer Program enrollment time",
       "requirement": "Not confirmed. No processing time has been read from an official Apple page.",
+      "title_ja": "Apple Developer Programの登録にかかる時間",
+      "requirement_ja": "未確認です。処理にかかる時間は、Appleの公式ページで読めていません。",
       "source_url": "https://developer.apple.com/programs/enroll/",
       "source_note": "Entry point only. Enrollment for an organization may need extra identity documents; confirm on the page before planning around a date."
     }

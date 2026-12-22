@@ -58,12 +58,13 @@ struct Journey: Decodable, Sendable {
         /// 工程一覧にない一手（テストの前提確認など）も、同じ形で中央に出せるようにする。
         var step: HandoffStep {
             HandoffStep(code: code, title: title, owner: owner ?? "none", state: state ?? "waiting", reason: reason ?? "",
-                        resume_when: resume_when ?? "", device: device, impact: nil, category: category, command: command)
+                        resume_when: resume_when ?? "", device: device, impact: nil, category: category, command: command,
+                        output: nil)
         }
     }
 
     static func ownerLabel(_ owner: String?) -> String {
-        ["ai": "AI", "operator": "配信担当", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner ?? ""] ?? ""
+        ["ai": "AI", "operator": "あなたかAIエージェント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner ?? ""] ?? ""
     }
 
     func place(_ stage: Stage) -> String {

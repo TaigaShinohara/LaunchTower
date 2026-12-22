@@ -305,9 +305,16 @@ def validate_lead_times():
         if did in seen_ids:
             errors.append(f"lead time '{did}' is listed twice")
         seen_ids.add(did)
-        for key in ("id", "platform", "applies_to", "gate", "status", "title", "requirement", "source_url"):
+        for key in ("id", "platform", "applies_to", "gate", "status", "title", "requirement", "title_ja", "requirement_ja", "source_url"):
             if not str(d.get(key) or "").strip():
                 errors.append(f"lead time '{did}' is missing {key}")
+        # The Japanese text is what people read: it has to carry the entry's numbers, and none while the entry is unverified.
+        stated = sorted(re.findall(r"[0-9]+", str(d.get("requirement_ja") or "")))
+        expected = sorted(str(d[k]) for k in ("min_testers", "min_days") if k in d)
+        if d.get("status") == "unverified" and stated:
+            errors.append(f"lead time '{did}' is unverified but its requirement_ja states a number")
+        elif d.get("status") == "verified" and any(n not in stated for n in expected):
+            errors.append(f"lead time '{did}' has a requirement_ja without its min_testers or min_days")
         if d.get("platform") not in ("ios", "android", "macos"):
             errors.append(f"lead time '{did}' has platform '{d.get('platform')}'")
         if not str(d.get("source_url") or "").startswith("https://"):

@@ -2814,7 +2814,7 @@ private struct ReviewFeedbackForm: View {
             if !play { TextField("指摘番号（例 2.1、取り下げ時は不要）", text: $guideline) }
             TextField("指摘の要点", text: $note, axis: .vertical).lineLimit(2...5)
             Picker("修正担当", selection: $assignee) {
-                Text("配信担当").tag("operator")
+                Text("AIエージェント").tag("operator")
                 Text("自分").tag("owner")
             }.pickerStyle(.segmented)
             Button("指摘と担当を保存") { run(noteArguments) }

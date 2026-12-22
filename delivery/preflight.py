@@ -230,7 +230,8 @@ def auth_checks(target, release):
     reference = target.get("auth_env")
     supplied = os.environ.get(reference, "").strip() if reference else ""
     authentication = row("authentication", "ストアAPIの認証参照", "pending",
-                         "既存の管理画面で確認できます。APIを使う場合は auth_env を設定してください。")
+                         "ストアのAPIキーは、なくても進められます。ストアの管理画面で確かめて記録できます。"
+                         "APIで自動的に照会したい場合だけ、キーの渡し方（プロファイルの auth_env）を設定してください。")
     authentication["outcome"] = "reference_missing"
     if reference:
         authentication.update(outcome="credential_unavailable", message=
@@ -248,7 +249,8 @@ def auth_checks(target, release):
                         "サービスアカウントJSONの形を確かめました（中身は表示しません）。Launch Towerが実行のたびにアクセストークンを作り、"
                         "メモリだけで使います（鍵はディスクに書かず、記録もしません）。対象アプリを照会して権限を確認してください。")
     elif release["platform"] == "android":
-        authentication["message"] += PLAY_KEY_ADVICE
+        # 鍵の用意のしかたは別の行にする。1行目だけを出す画面には、キーがなくても進められることだけが出る。
+        authentication["message"] += "\n" + PLAY_KEY_ADVICE.strip()
     if release["platform"] != "android" and authentication["outcome"] != "credential_present":
         if appleauth.env_credentials():
             authentication.update(outcome="credential_present", message=

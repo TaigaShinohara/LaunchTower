@@ -33,6 +33,7 @@ from preflight import (TOOL_NEXT, auth_checks, build_inputs, build_outputs, buil
 import privacy_text
 import standing
 import storestate
+import wording
 import workspace_location
 from journey import ASKED, DECIDED
 from readback import device_readback, store_readback
@@ -512,8 +513,17 @@ def migrate(db, path):
 def fetch(db, table, key):
     row = db.execute(f"SELECT data FROM {table} WHERE id = ?", (key,)).fetchone()
     if not row:
-        raise ValueError(f"登録を確認してください。{key}")
+        raise ValueError(f"登録を確認してください。{key}" + (version_hint(db, key) if table == "releases" else ""))
     return json.loads(row["data"])
+
+
+def version_hint(db, key):
+    """版のIDが要るところにアプリIDなどを渡した人へ、次に渡す値を示す。"""
+    versions = [row["id"] for row in db.execute(
+        "SELECT id FROM releases WHERE json_extract(data,'$.app')=? ORDER BY id", (key,))]
+    if versions:
+        return f"　これはアプリのIDです。版のIDを指定してください: {'、'.join(versions)}"
+    return "　登録済みの版のIDは `list` で確かめられます。"
 
 
 def save_config(db, table, value):
@@ -1674,7 +1684,8 @@ def go_run(folder, db, args, profile):
                      "details": overview + trace[release["id"]]})
         warnings += version_warnings(profile, release).get("version_warnings", [])
     left = autopilot.handoff(rows, profile["repo"])
-    store = "ストアへの書込みはありません。署名確認でAppleの開発者アカウントに照会する場合があります。" + GO_STORE_HELP
+    store = wording.for_stores("ストアへの書込みはありません。署名確認でAppleの開発者アカウントに照会する場合があります。",
+                               [release["platform"] for release in releases]) + GO_STORE_HELP
     if to_store:
         store = ("選択した版で" if only else "進行中の全版を対象に、") + "ストア照会・ビルド投入・下書き反映を進めました。各版の結果は releases の progress にあります。"
         store += ("版ごとの保存済み承認か事前承認が有効なら審査提出も対象です。公開操作は行いません。" if submit else
@@ -2178,7 +2189,8 @@ def attach_requests(db, target, release, state, keys=None):
             step["handoff_key"] = fingerprint([ledger, release["id"], phase, code, step.get("device"),
                                                 (keys or {}).get(key), target.get("bundle"), target.get("store_id"),
                                                 target.get("listing_copy"), target.get("locales"), step.get("at_store"),
-                                                step.get("reason"), release.get("pack"), release.get("metadata")])
+                                                step.get("output") or step.get("reason"), release.get("pack"),
+                                                release.get("metadata")])
         if step and step["code"] in ASKED:
             found = autopilot.request(step, release, target, state.get("app") or release["app"], state.get("repo"),
                                       Path(ledger).parent if ledger else None)
@@ -4720,16 +4732,23 @@ def execute(folder, db, args, *, already_locked=False):
                           **({"update": update_report(db, profile, release)} if release.get("update") else {})})
         return {"platforms": sorted({release["platform"] for release in selected}), "releases": batch}
     if command == "resume":
+        # アプリIDだけを渡されたら、そのアプリの版をまとめて照合する。1つの版にしか使えない指定は、版のIDを添えて断る。
+        versions = [] if not args.id or db.execute("SELECT 1 FROM releases WHERE id = ?", (args.id,)).fetchone() else [
+            row["id"] for row in db.execute(
+                "SELECT id FROM releases WHERE json_extract(data,'$.app')=? AND COALESCE(json_extract(data,'$.archived'),0)=0 ORDER BY id",
+                (args.id,))]
+        whole = not args.id or bool(versions)
+        named = f"版のIDを指定してください: {'、'.join(versions)}。" if versions else ""
         if (getattr(args, "apply_drafts", False) or getattr(args, "upload_build", False)
-                or getattr(args, "submit", False)) and (not args.id or not args.run or not args.store):
-            raise ValueError("下書き更新・ビルド投入・審査送信には対象版と --run --store を指定してください。")
-        if getattr(args, "build_missing", False) and (not args.id or not args.run):
-            raise ValueError("ビルドには対象版と --run を指定してください。")
-        if bool(args.device) != bool(args.device_id) or (args.device and not args.id):
-            raise ValueError("端末を照合する場合は、対象版、端末名と端末IDを指定してください。")
-        if not args.id:
+                or getattr(args, "submit", False)) and (whole or not args.run or not args.store):
+            raise ValueError("下書き更新・ビルド投入・審査送信には対象版と --run --store を指定してください。" + named)
+        if getattr(args, "build_missing", False) and (whole or not args.run):
+            raise ValueError("ビルドには対象版と --run を指定してください。" + named)
+        if bool(args.device) != bool(args.device_id) or (args.device and whole):
+            raise ValueError("端末を照合する場合は、対象版、端末名と端末IDを指定してください。" + named)
+        if whole:
             batch = []
-            for row in list(db.execute("SELECT id FROM releases WHERE COALESCE(json_extract(data,'$.archived'),0)=0 ORDER BY id")):
+            for row in [{"id": key} for key in versions] or list(db.execute("SELECT id FROM releases WHERE COALESCE(json_extract(data,'$.archived'),0)=0 ORDER BY id")):
                 try:
                     batch.append(execute(folder, db, argparse.Namespace(**{**vars(args), "id": row["id"]}))["resume"])
                 except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired) as exc:
@@ -4738,7 +4757,7 @@ def execute(folder, db, args, *, already_locked=False):
             pending = db.execute("SELECT data FROM settings WHERE id = ?", (guide.DRAFT_ID,)).fetchone()
             draft = json.loads(pending["data"]) if pending else {}
             return {"releases": batch, **({"start": "初回ガイドが途中です。`start` で続きから答えられます。"}
-                                          if draft and not draft.get("registered") else {})}
+                                          if draft and not draft.get("registered") and not versions else {})}
     if command == "archive":
         return archive_releases(folder, db, args)
     if command == "migrate":
@@ -4839,7 +4858,7 @@ def execute(folder, db, args, *, already_locked=False):
         if command == "update-record":
             return record_update(db, profile, release, args)
         if command == "resume":
-            return resume_release(db, profile, release, args, folder)
+            return wording.for_stores(resume_release(db, profile, release, args, folder), [release["platform"]])
         if command == "approval-packet":
             return approval_packet(db, profile, release, args.action, args.baseline)
         if command == "record-readback":

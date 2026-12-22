@@ -49,6 +49,26 @@ class FindTests(unittest.TestCase):
     def values(self):
         return {key: item["value"] for key, item in repo_hints.find(self.repo).items()}
 
+    def test_default_android_strings_written_in_japanese_recommend_japanese(self):
+        write(self.repo, "app/build.gradle.kts", 'android {\n  defaultConfig {\n    applicationId = "com.example.reader"\n  }\n}\n')
+        write(self.repo, "app/src/main/AndroidManifest.xml", "<manifest><application/></manifest>")
+        write(self.repo, "app/src/main/res/values/strings.xml",
+              '<resources><string name="scan">読み取りを始める</string></resources>')
+        found = repo_hints.find(self.repo)
+        self.assertEqual(("ja", "ja"), (found["default_language"]["value"], found["locales"]["value"]))
+        self.assertIn("app/src/main/res/values/strings.xml", found["default_language"]["evidence"][0])
+        self.assertIn("かな", found["default_language"]["evidence"][0])
+
+    def test_default_android_strings_without_kana_name_no_language(self):
+        write(self.repo, "app/build.gradle.kts", 'android {\n  defaultConfig {\n    applicationId = "com.example.reader"\n  }\n}\n')
+        write(self.repo, "app/src/main/AndroidManifest.xml", "<manifest><application/></manifest>")
+        # かなは属性やコメントにあっても数えない。漢字だけでは日本語と決められない。
+        write(self.repo, "app/src/main/res/values/strings.xml",
+              '<resources><!-- ボタン --><string name="scan" tools:ignore="かな">Start 開始</string></resources>')
+        found = repo_hints.find(self.repo)
+        self.assertNotIn("default_language", found)
+        self.assertEqual("", found.get("locales", {}).get("value", ""))
+
     def test_a_flutter_app_gives_its_ids_name_version_and_languages(self):
         flutter_app(self.repo)
         found = self.values()

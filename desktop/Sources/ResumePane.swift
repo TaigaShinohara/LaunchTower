@@ -22,9 +22,11 @@ struct HandoffStep: Decodable, Identifiable, Sendable {
     let impact: String?
     let category: String?
     let command: [String]?
+    /// 監査の出力そのもの（英語）。`reason` がその日本語の要約のときだけ入る。
+    let output: String?
 
     var ownerLabel: String {
-        ["ai": "AI", "operator": "配信担当", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner] ?? ""
+        ["ai": "AI", "operator": "あなたかAIエージェント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner] ?? ""
     }
 
     var stateLabel: String {
@@ -210,7 +212,18 @@ struct ResumePane: View {
             }
             Text([step.stateLabel, step.ownerLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.callout).foregroundStyle(Color.subtle)
-            if !summarized { Text(step.reason) }
+            if !summarized {
+                Text(step.reason)
+                if let output = step.output, !output.isEmpty {
+                    // 主役は日本語の要約。規則・直し方・規制の期限の原文は、必要な人だけ開く。
+                    DisclosureGroup("監査の出力（英語の原文）") {
+                        Text(output).font(.caption.monospaced()).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.callout)
+                    .launchTowerCheckID(Self.anchor(step.id) + "-output")
+                }
+            }
             if step.state != "complete" {
                 if let impact = step.impact { Text(impact).font(.callout) }
                 if !summarized { Text(step.resume_when).foregroundStyle(Color.subtle) }
