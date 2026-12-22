@@ -18,6 +18,7 @@ from intake import PENDING, declaration_questions, question, SUPPORT
 from journey import ASKED
 import pages
 import start as guide
+import wording
 
 # One question instead of seven: (key, the answer when it applies, the answer when it does not). The person sees the
 # whole text of every item, so "none" is an answer to each of them.
@@ -195,9 +196,13 @@ def followups(values, items):
     asked = {item["key"] for item in items} | {option["value"] for item in items if item["key"] == APPLIES
                                                for option in item["options"]}
     rows = []
+    chosen = set(guide.platforms_of(values))
     for _, _, fields in guide.ROUNDS:
         for field in fields:
             when = field.get("when")
+            # 選んでいないストアだけの質問は、答えによって加わることがない。
+            if chosen and field.get("only") and not set(field["only"]) & chosen:
+                continue
             if not when or when["key"] not in asked or field["key"] in values or field["key"] in FOLLOWS and field["key"] != "contact_ready":
                 continue
             options = [option["value"] for option in guide.FIELDS[when["key"]]["options"] if option["value"] != PENDING]
@@ -246,8 +251,11 @@ def sheet(draft, known):
     table = guide.confirmation(values) if values.get("platforms", PENDING) != PENDING else []
     shown = [[row["key"], row["value"]] for row in rows] + [[row["key"], row["value"]] for row in table]
     confirmation = hashlib.sha256(json.dumps([values["repo"], shown], ensure_ascii=False).encode()).hexdigest()[:12]
-    return {"working": working, "recommended": rows, "ask": items, "fixed": table, "followups": followups(values, items),
-            "follows": list(FOLLOWS.values()),
+    said = lambda part: wording.for_stores(part, chosen)  # noqa: E731
+    both = "android" in chosen and bool(set(wording.APPLE) & set(chosen))
+    return {"working": working, "recommended": said(rows), "ask": said(items), "fixed": said(table),
+            "followups": said(followups(values, items)),
+            "follows": said([text for key, text in FOLLOWS.items() if key != "package_name" or both or not chosen]),
             "confirmation": confirmation, "group": next(([o["value"] for o in item["options"] if o["value"] != "none"]
                                                          for item in items if item["key"] == APPLIES), [])}
 
@@ -374,7 +382,7 @@ def handoff(rows, repo=None):
             if step.get("command"):
                 command = " ".join(step["command"])
             command = command.replace("{id}", release["id"]).replace("{app}", release["app"])
-            why = short(code, step["reason"])
+            why = short(code, step.get("output") or step["reason"])
             key = (side, code, why)
             if code == "review_feedback" and release.get("platform") == "android":
                 how = step["resume_when"]
@@ -447,7 +455,7 @@ def request(step, release, target, name, repo=None, workspace=None):
     what, verb = LEAD[code]
     lines = [f"{name} の {store}向けの{what}を、Launch Tower の手順で{verb}ください。", "",
              f"バージョン: {release['version']}（ビルド {release['build']}）",
-             f"対象の工程: {step['title']}", f"止まっている理由: {short(code, step['reason'])}", f"進め方: {how}"]
+             f"対象の工程: {step['title']}", f"止まっている理由: {short(code, step.get('output') or step['reason'])}", f"進め方: {how}"]
     if code == "metadata":
         tone = dict(guide.listing_copy.TONES).get(guide.listing_copy.decision(target)["tone"])
         if tone and tone != dict(guide.listing_copy.TONES)["none"]:

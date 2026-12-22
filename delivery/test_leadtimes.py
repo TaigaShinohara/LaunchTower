@@ -21,6 +21,24 @@ class LeadTimeTests(unittest.TestCase):
         self.assertTrue(row["source_url"].startswith("https://support.google.com/"))
         self.assertTrue(row["message"].startswith("個人アカウントの場合"))
 
+    def test_the_rows_people_read_are_written_in_japanese(self):
+        for platform in ("android", "ios"):
+            for row in self.rows(platform).values():
+                for text in (row["title"], row["message"]):
+                    # 英語の原文をそのまま出さない。製品名（Apple Developer Program など）は英字のままでよい。
+                    self.assertRegex(text, "[\u3041-\u3096\u30a1-\u30fa]", row["id"])
+                    self.assertNotRegex(text, r"\b(?:the|before|least|usually|confirmed)\b", row["id"])
+
+    def test_an_entry_without_japanese_text_falls_back_to_its_own_text(self):
+        entry = {"id": "X", "platform": "android", "applies_to": "any", "gate": "enrollment", "status": "verified",
+                 "title": "t", "requirement": "r", "source_url": "https://example.com", "verified_on": "2026-12-01"}
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "lead.json"
+            path.write_text(json.dumps({"lead_times": [entry, {**entry, "id": "Y", "title_ja": "題", "requirement_ja": "要件"}]}))
+            rows = {row["id"]: row for row in lead_times("android", today=TODAY, path=path)}
+        self.assertEqual(("t", True), (rows["X"]["title"], rows["X"]["message"].startswith("r（")))
+        self.assertEqual(("題", True), (rows["Y"]["title"], rows["Y"]["message"].startswith("要件（")))
+
     def test_unverified_entries_state_no_number(self):
         rows = self.rows("android")
         self.assertEqual("unverified", rows["GOOGLE-PLAY-ORGANIZATION-ACCOUNT"]["state"])

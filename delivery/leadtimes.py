@@ -9,7 +9,7 @@ CLEARED = {"granted", "not_required"}
 
 
 def row(entry, state, message):
-    return {"id": entry.get("id", "unknown"), "title": entry.get("title", ""), "state": state, "message": message,
+    return {"id": entry.get("id", "unknown"), "title": entry.get("title_ja") or entry.get("title", ""), "state": state, "message": message,
             "applies_to": entry.get("applies_to", "any"), "source_url": entry.get("source_url", ""),
             "verified_on": entry.get("verified_on")}
 
@@ -34,6 +34,8 @@ def lead_times(platform, saved=None, today=None, path=DATA):
             continue
         who = {"personal": "個人アカウントの場合", "organization": "組織アカウントの場合"}.get(entry.get("applies_to"), "")
         prefix = who + "：" if who else ""
+        # 画面に出す文は日本語の欄を使う。数は英語の欄と同じであることを scripts/validate.py が確かめる。
+        requirement = entry.get("requirement_ja") or entry.get("requirement", "")
         seen = None
         if entry.get("status") == "verified":
             try:
@@ -43,7 +45,7 @@ def lead_times(platform, saved=None, today=None, path=DATA):
         if seen is None or seen > today:
             rows.append(row(entry, "unverified", f"{prefix}未確認。日数は断定しません。公式ページで確認してください。"))
         elif (today - seen).days > STALE_DAYS:
-            rows.append(row(entry, "stale", f"{prefix}{entry.get('requirement', '')}（{seen} 確認。古いため公式ページで再確認してください）"))
+            rows.append(row(entry, "stale", f"{prefix}{requirement}（{seen} 確認。古いため公式ページで再確認してください）"))
         else:
-            rows.append(row(entry, "verified", f"{prefix}{entry.get('requirement', '')}（公式ヘルプで {seen} に確認）"))
+            rows.append(row(entry, "verified", f"{prefix}{requirement}（公式ヘルプで {seen} に確認）"))
     return rows

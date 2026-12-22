@@ -82,6 +82,18 @@ class GoTests(unittest.TestCase):
         self.assertEqual("in_progress", self.go("simple-timer", "--no-build")["state"])
         self.assertEqual(profile, self.rows("profiles")[0])
 
+    def test_an_android_app_is_not_told_about_the_other_store(self):
+        page = self.go(self.repo)
+        # 有料のときだけ加わる「価格の基準の国」はApp Store ConnectのIDで答えるので、followups は語の点検から外す。
+        shown = json.dumps({key: page[key] for key in ("recommended", "questions", "follows", "fixed_after_creation")},
+                           ensure_ascii=False)
+        for word in ("App Store", "Apple", "App Privacy", "Bundle ID"):
+            self.assertNotIn(word, shown, word)
+        # 両方のストアを選んだときだけの規則と、Appleだけの質問は出さない。
+        self.assertFalse([text for text in page["follows"] if "パッケージ名を書かなければ" in text])
+        self.assertNotIn("sku", self.keys(page, "followups"))
+        self.assertIn("パッケージ名", [row["title"] for row in page["recommended"]])
+
     def test_nothing_is_saved_without_the_value_of_the_sheet_the_person_saw(self):
         answers = json.dumps(ANSWERS)
         for argv in (("--answers-json", answers), ("--accept", "0" * 12, "--answers-json", answers)):

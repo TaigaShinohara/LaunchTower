@@ -166,6 +166,9 @@ struct StartGuideReport: Decodable, Sendable {
     let notes: [String]
     let waits: [Wait]
     let your_tasks: [String]
+    /// 本人が行う作業と、ブラウザ操作で進める作業（AIエージェントに頼める）。古いエンジンは返さない。
+    let person_tasks: [String]?
+    let agent_tasks: [String]?
     let blockers: [String]
     let undecided: [String]
     let next: String
@@ -409,11 +412,21 @@ struct StartGuidePane: View {
                 }
             }
         }
-        if !report.your_tasks.isEmpty {
-            // 主役は質問。この一覧は必要な人だけ開き、コマンド名は画面の言葉に置き換える。
-            DisclosureGroup("あなたがストア画面で行う作業（\(report.your_tasks.count)件）") {
+        // 主役は質問。この一覧は必要な人だけ開く。本人の分と、AIエージェントに頼める分を分けて数える。
+        if let person = report.person_tasks, let agent = report.agent_tasks {
+            taskList("あなたが行うこと（\(person.count)件）", person, id: "guide-person-tasks")
+            taskList("ストア画面の操作（\(agent.count)件）　AIエージェントに頼めます", agent, id: "guide-agent-tasks")
+        } else {
+            taskList("あなたがストア画面で行う作業（\(report.your_tasks.count)件）", report.your_tasks, id: "guide-your-tasks")
+        }
+    }
+
+    @ViewBuilder private func taskList(_ title: String, _ tasks: [String], id: String) -> some View {
+        if !tasks.isEmpty {
+            DisclosureGroup(title) {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(report.your_tasks, id: \.self) { task in
+                    ForEach(tasks, id: \.self) { task in
+                        // コマンド名は画面の言葉に置き換える。
                         Text("・" + task.replacingOccurrences(of: "`resume` が示す", with: "アプリの画面が示す")
                             .replacingOccurrences(of: "（`approval-packet`）", with: "（確認票）"))
                             .font(.callout)
@@ -423,6 +436,7 @@ struct StartGuidePane: View {
                 .padding(.top, 8)
             }
             .font(.headline)
+            .launchTowerCheckID(id)
         }
     }
 
@@ -460,6 +474,11 @@ struct StartGuidePane: View {
             Button("アプリのフォルダを選ぶ…") { chooseFolder() }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy)
         case "in_progress":
+            // 押せない理由を黙らせない。答えが1つもないときは、何をすれば進めるかを書く。
+            if !busy && encodedAnswers() == "{}" {
+                Text("この回の質問に1つ答えると進めます。選ぶ形の質問では「未定」も選べます。")
+                    .font(.caption).foregroundStyle(Color.subtle).launchTowerCheckID("guide-answer-hint")
+            }
             Button("保存して次へ") { run(["--answers-json", encodedAnswers()]) }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy || encodedAnswers() == "{}")
         case "review":

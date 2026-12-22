@@ -188,6 +188,20 @@ class StartTests(unittest.TestCase):
                                                           guide.id_from("よるの1まい", "com.example.simpletimer"),
                                                           guide.id_from("2048", "")))
 
+    def test_the_listing_languages_default_to_the_default_language_once_it_is_decided(self):
+        def asked(report):
+            return next((item for item in report["round"]["questions"] if item["key"] == "locales"), None)
+
+        first = self.start({"repo": str(self.repo), "platforms": "android", "app_source": "new", "name": "Simple Timer",
+                            "framework": "gradle", "bundle": "dev.storegatetest.simpletimer", "bundle_confirm": "yes",
+                            "version": "1.0.0", "build": "1"})
+        # 既定の言語が決まるまでは、掲載する言語に既定の答えはない。
+        self.assertNotIn("default", asked(first))
+        report = self.start({"default_language": "en-US"})
+        self.assertEqual("en-US", asked(report)["default"])
+        # 印を付けずに既定のまま進めると、既定の言語だけが掲載する言語になる。
+        self.assertEqual("en-US", self.start(accept_defaults=True)["answers"]["locales"])
+
     def test_listing_languages_take_either_stores_code_and_each_store_gets_its_own(self):
         self.start({"platforms": "android,ios", "app_source": "new", "name": "Simple Timer"})
         with self.assertRaises(ValueError) as refused:
@@ -791,6 +805,55 @@ class StartTests(unittest.TestCase):
                                                                upload_build=False, submit=False, store=False,
                                                                device=None, device_id=None))
         self.assertIn("初回ガイド", result["start"])
+
+    def resume(self, identifier, **flags):
+        with database(self.folder) as db:
+            return execute(self.folder, db, argparse.Namespace(**{
+                "command": "resume", "id": identifier, "phase": None, "prepare": False, "run": False, "apply_drafts": False,
+                "build_missing": False, "upload_build": False, "submit": False, "store": False, "device": None,
+                "device_id": None, **flags}))
+
+    def test_resume_takes_an_app_id_and_names_the_versions_where_one_is_needed(self):
+        self.answer_all(platforms="android", bundle="dev.storegatetest.simpletimer")
+        self.start(finish=True)
+        self.start(register=True)
+        with database(self.folder) as db:
+            versions = [row["id"] for row in db.execute("SELECT id FROM releases ORDER BY id")]
+        self.assertTrue(versions and all(key.startswith("simple-timer/android/") for key in versions))
+        # アプリIDだけを渡すと、そのアプリの版をまとめて照合する。
+        self.assertEqual(versions, [row["id"] for row in self.resume("simple-timer")["releases"]])
+        # 1つの版にしか使えない指定は、版のIDを添えて断る。
+        with self.assertRaisesRegex(ValueError, "版のIDを指定してください: " + "、".join(versions)):
+            self.resume("simple-timer", run=True, build_missing=True)
+        with self.assertRaisesRegex(ValueError, "登録を確認してください。nothing.*list"):
+            self.resume("nothing")
+        with database(self.folder) as db, self.assertRaisesRegex(ValueError, "これはアプリのIDです。版のIDを指定してください: " + versions[0]):
+            execute(self.folder, db, argparse.Namespace(command="approval-packet", id="simple-timer", action="submit", baseline=None))
+
+    def test_one_store_is_told_without_the_other_stores_words(self):
+        values = {"repo": str(self.repo), "platforms": "android", "app_source": "new", "name": "Simple Timer", "framework": "gradle",
+                  "bundle": "dev.storegatetest.simpletimer", "bundle_confirm": "yes", "version": "1.0.0", "build": "1",
+                  "default_language": "ja", "locales": "ja", "app_type": "app", "price_type": "free", "purchases": "no"}
+        report = self.start(values)
+        text = json.dumps({key: value for key, value in report.items() if key not in ("answers", "repair")}, ensure_ascii=False)
+        for word in ("App Privacy", "App Store", "Apple", "Bundle ID"):
+            self.assertNotIn(word, text, word)
+        self.assertIn("Data safety", text)
+        # ストアを選んだ後は、そのストアを「対象外」にする選択肢を出さない。
+        for chosen, values_of in (("android", ["personal", "organization", "none"]), ("", ["personal", "organization", "none", "na"])):
+            account = guide.recommended_pages(guide.FIELDS["play_account"], {"platforms": chosen} if chosen else {})
+            self.assertEqual(values_of, [option["value"] for option in account["options"] if option["value"] != guide.PENDING])
+        # 両方を選んだ人には、両方のストアの説明がそのまま出る。
+        both = json.dumps(self.start({"platforms": "android,ios"}), ensure_ascii=False)
+        self.assertIn("Data safety・App Privacy", both)
+
+    def test_the_tasks_are_split_between_the_person_and_the_browser_work(self):
+        report = self.start({"repo": str(self.repo), "platforms": "android", "app_source": "new", "name": "Simple Timer"})
+        self.assertEqual(len(report["your_tasks"]), len(report["person_tasks"]) + len(report["agent_tasks"]))
+        self.assertTrue(report["person_tasks"] and report["agent_tasks"])
+        # 本人の作業には、エージェントが打つコマンド名を出さない。
+        self.assertFalse([task for task in report["person_tasks"] if "`" in task])
+        self.assertTrue(any("審査への提出と公開は、版ごとの承認のあと" in task for task in report["person_tasks"]))
 
     def test_every_state_keeps_the_keys_the_mac_app_decodes(self):
         top = {"state": str, "notes": list, "waits": list, "your_tasks": list, "blockers": list, "undecided": list, "next": str}

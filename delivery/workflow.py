@@ -1,6 +1,7 @@
 """Derive handoffs from saved facts without turning an observation into approval."""
 from pathlib import Path
 
+import audit_text
 from flight import flight
 from intake import DISTRIBUTION, unresolved
 from journey import journey
@@ -22,6 +23,28 @@ CHECK_LABELS = {
     "store_declarations": "ストアの未確定申告", "child_law_attestation": "児童関連法令の準拠保証", "test_regressions": "実機QAで観測した重大な問題",
     "qa": "登録済みQA", "publication": "公開確認", "intake_production": "開始時の確認リスト",
     "update_readiness": "公開中アプリの更新の点検", "public_pages": "ポリシーとサポートページの置き場所", "testers": "テスターの人数方針とアドレス", "contacts": "ストアの連絡先メール", "play_account": "Playの開発者アカウントの種類と申告", "listing_copy": "ストア掲載文の書き手と下書きの確認",
+}
+
+AUDITS = ("source", "build_preflight", "metadata")
+# 項目ごとの「何をすれば進むか」。画面にそのまま出すので、コマンド名を書かない（エージェント向けの手順は autopilot.HOW）。
+# ここにない項目は「…の根拠を対象版で確認する」と出る。
+WHAT_TO_DO = {
+    "account": "ストアの管理画面で、このアプリが作成済みか、契約が有効か、アプリのIDが登録した値と同じかを見て、結果を記録する。"
+               "アプリがまだなければ、確認表の値を見てからストアで作る。",
+    "declarations": "保存した申告が、いまのアプリとストア画面の内容に合っているかを見て、結果を記録する。規約や宣誓への同意は本人が行う。",
+    "checklist": "提出前チェックリストを、この版について確かめて記録する。",
+    "storefront": "ストアに保存された内容を読み戻し、結果を記録する。",
+    "screenshots": "シミュレータかエミュレータでこの版の画面を撮り、掲載画像として取り込む。",
+    "artifact": "この版の署名済みのビルドを作る。止まった場合は、表示された理由を先に直す。",
+    "metadata": "掲載文を原稿フォルダに書き、監査をやり直す。",
+    "source": "ソース監査の指摘を直す。直せないものは、根拠を残して確認済みにする。",
+    "build_preflight": "配布設定の指摘を直す。",
+    "device": "提出するビルドを実機で操作し、結果を記録する。",
+    "contacts": "連絡先メールの方針を決める。アドレスがまだなければ作り、作成済みと答える。",
+    "public_pages": "ポリシーとサポートページの置き場所を決めて公開し、公開済みと答える。",
+    "listing_copy": "掲載文の書き手を決める。下書きを選んだ場合は、掲載原稿の監査が通ると進む。",
+    "intake_production": "開始時の確認リストのうち、まだ答えていない項目に答える。",
+    "testers": "テストに入れる人の方針を決める。アドレスは用意できたと答えておき、ストア画面に入力するときに渡す。",
 }
 
 APPLE_BETA_ACTIVE = {"IN_BETA_TESTING", "IN_EXTERNAL_TESTING"}
@@ -111,6 +134,13 @@ def rejection_step(identifier, remote_state, results):
     if found.get("browser"):
         task["browser"] = found["browser"]
     task["observed_at"] = results.get("observed_at")
+    return task
+
+
+def audit_words(task):
+    """監査の出力は英語なので、画面には指摘の数と日本語の名前を先に出す。出力そのものは output に残す。"""
+    if task["code"] in AUDITS and (said := audit_text.summary(task["reason"])):
+        task.update(reason=said, output=task["reason"])
     return task
 
 
@@ -396,7 +426,8 @@ def production_steps(release, state, receipt):
         if review_wait and owner != "ai" and check.get("category") != "observed_failure":
             continue
         task = step(name, CHECK_LABELS.get(name, name), owner, status, check["message"],
-                    f"{CHECK_LABELS.get(name, name)}の根拠を対象版で確認する。", args=args)
+                    WHAT_TO_DO.get(name) or f"{CHECK_LABELS.get(name, name)}の根拠を対象版で確認する。", args=args)
+        audit_words(task)
         if name == "qa" and check["state"] == "not_checked":
             task["retry_only"] = True
             task["resume_when"] = "前回の実行環境を確認し、登録済みQAを再試行する。"
@@ -616,10 +647,10 @@ def test_prerequisites(release, state, steps, audits):
                          "ローカルの監査を実行し、対象版に結果を記録する。"))
     # 配信を確認できるまでは、アカウントと成果物の未確認を完了扱いにしない。
     if any(item["code"] in ("distribution", "test_approval") for item in steps):
-        rows.extend(step(check["name"], CHECK_LABELS[check["name"]],
-                         "owner" if check["name"] == "account_setup" else "operator",
-                         "blocked" if check["state"] == "blocked" else "waiting", check["message"],
-                         "対象版で根拠を確認する。")
+        rows.extend(audit_words(step(check["name"], CHECK_LABELS[check["name"]],
+                                     "owner" if check["name"] == "account_setup" else "operator",
+                                     "blocked" if check["state"] == "blocked" else "waiting", check["message"],
+                                     WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。"))
                     for check in state["checks"]
                     if check["name"] in TEST_PREREQUISITES and check["state"] != "pass" and check["name"] not in audits
                     and check.get("category") not in NON_GATING)

@@ -23,6 +23,7 @@ import products
 import repo_hints
 import store_locales
 import testers
+import wording
 from preflight import tool_checks
 from suggest import suggestions
 import dependencies
@@ -869,6 +870,17 @@ def your_tasks(values):
     return [label[step["who"]] + step["text"] for step in procedures(values)]
 
 
+COMMAND_NOTE = re.compile(r"（[^（）]*`[^（）]*）")
+
+
+def task_groups(values):
+    """The same steps for the Mac app, split by who does them. A person's step is shown without the command an agent
+    would run for it: the note in brackets that names one is left out."""
+    steps = procedures(values)
+    return {"person_tasks": [COMMAND_NOTE.sub("", step["text"]) for step in steps if step["who"] == PERSON],
+            "agent_tasks": [step["text"] for step in steps if step["who"] == BROWSER]}
+
+
 def git_output(repo, *argv):
     result = subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, text=True, timeout=20, check=False,
                             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
@@ -992,6 +1004,12 @@ def declaration_notes(values):
 def recommended_pages(item, values):
     """The place question, with the option that fits this app's folder marked. Read-only, no network."""
     repo = values.get("repo")
+    if item.get("only") and set(item["only"]) & set(platforms_of(values)):
+        # ストアを選んだ後は、そのストアを「対象外」にする選択肢を出さない（選ぶ前に答える人のための選択肢）。
+        item = {**item, "options": [option for option in item["options"] if option["value"] != "na"]}
+    if item["key"] == "locales" and values.get("default_language") in DEFAULT_LANGUAGES:
+        # 既定の言語は、印がなくても先頭に入る。ほかに選ばなければ、その言語だけが答えになる。
+        return {**item, "default": values["default_language"]}
     if item["key"] != "pages_place":
         return item
     if repo in (None, PENDING):
@@ -1066,7 +1084,7 @@ def report(draft, screen=False):
               if not screen and ("pages_place" in values or repo not in (None, PENDING)) else None,
               "listing_copy": listing_copy.summary(values) if "listing_copy" in values else None,
               "distribution": regions.summary(values, platforms_of(values)) if "distribution" in values else None,
-              "source": source_state(repo) if not screen and repo not in (None, PENDING) else None, "your_tasks": your_tasks(values),
+              "source": source_state(repo) if not screen and repo not in (None, PENDING) else None, "your_tasks": your_tasks(values), **task_groups(values),
               "contacts": contacts.summary(values, app_id(values))
               if "contact_public" in values else None,
               "undecided": [FIELDS[key]["title"] for key, value in values.items() if value == PENDING],
@@ -1119,7 +1137,7 @@ def report(draft, screen=False):
             result["round"]["questions"] = declaration_evidence(result["round"]["questions"], repo, platforms, findings)
     if not screen and ("mac" in values or {"ios", "macos"} & set(platforms_of(values))):
         result["environment"] = tool_checks(platforms_of(values))
-    return result
+    return wording.for_stores(result, platforms_of(values))
 
 
 COMMANDS = {
@@ -1438,6 +1456,7 @@ def open_keys(profile, release):
 
 def missing_report(profile, release):
     _, questions = missing_questions(profile, release)
+    questions = wording.for_stores(questions, list(profile["targets"]))
     return {"app": profile["id"], "missing": questions,
             "next": ("`start --app %s --missing --answers-json '{...}'` で答えると、まだ答えていない項目だけがプロファイルへ足されます。"
                      "すでに保存した値は変わりません。" % profile["id"]) if questions else "足りない質問はありません。"}
