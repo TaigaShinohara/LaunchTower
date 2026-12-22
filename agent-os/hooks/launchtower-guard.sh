@@ -1350,6 +1350,16 @@ unused_waivers() {  # a waiver that matched nothing in this run
 
 # Findings are held and printed by flush_findings, critical first (issue #842).
 F_CRIT=(); F_HIGH=(); F_MED=(); FOUND_IDS=""; POOL_PASS=0
+# BOTH-SECURE-STORAGE. A credential word counts only on the line that writes a value to the plain store or names the
+# store, in source with its comments removed. The word anywhere in the project is no finding: a signing password in a
+# Gradle file, a Wi-Fi password field or a comment beside a preferences file that holds only switches is not a stored
+# credential. Reads are left out, because Context.getString(R.string.password_hint) is a label and not a value.
+SECRET_WORD_RE='([Tt]oken|TOKEN|[Pp]assword|PASSWORD|[Cc]redential|CREDENTIAL|[Ss]ecret|SECRET|[Jj][Ww][Tt])'
+PREFS_WRITE_RE='(getSharedPreferences|put(String|StringSet))[[:space:]]*[(]'
+PLAIN_PREFS_SECRET_RE="($PREFS_WRITE_RE.*$SECRET_WORD_RE|$SECRET_WORD_RE.*$PREFS_WRITE_RE)"
+DEFAULTS_WRITE_RE='([.]set(Value)?[[:space:]]*[(].*forKey[[:space:]]*:|@AppStorage[[:space:]]*[(])'
+PLAIN_DEFAULTS_SECRET_RE="($DEFAULTS_WRITE_RE.*$SECRET_WORD_RE|$SECRET_WORD_RE.*$DEFAULTS_WRITE_RE)"
+
 finding() {  # severity id title fix [src|manifest|config regex]. The optional pair names the file that triggered it.
   local t w=""
   case "$FOUND_IDS" in *"|$1:$2|"*) [ "$POOL_PASS" -eq 1 ] && return 0 ;; esac
@@ -1973,8 +1983,8 @@ PBXPY
     finding high "APPLE-5.1.1-MISSING-PRIVACY-POLICY" "No privacy policy reference found in sources" "Publish a privacy policy, link it in App Store Connect, and reach it from inside the app."
   fi
   if grep_has 'UserDefaults\.standard'; then
-    if grep_has 'token|password|credential|secret|jwt' && ! grep_has 'Keychain|SecItemAdd|SecItemUpdate'; then
-      finding high "BOTH-SECURE-STORAGE" "Plain UserDefaults storage is used for sensitive credentials" "Store access tokens and sensitive credentials in iOS Keychain instead." src 'token|password|credential|secret|jwt'
+    if impl_has "$PLAIN_DEFAULTS_SECRET_RE" && ! grep_has 'Keychain|SecItemAdd|SecItemUpdate'; then
+      finding high "BOTH-SECURE-STORAGE" "Plain UserDefaults storage is used for sensitive credentials" "Store access tokens and sensitive credentials in iOS Keychain instead." src "$PLAIN_DEFAULTS_SECRET_RE"
     fi
   fi
   # Provisioning tools may contain a plist template that the app never uses.
@@ -2220,8 +2230,8 @@ SDK_RESULTS
     finding high "ANDROID-DYNAMIC-CODE-LOADING" "Dynamic code loading at runtime" "Ship all code in the package. Server changes are data, not executable code." src 'DexClassLoader|PathClassLoader|loadDex'
   fi
   if grep_has 'getSharedPreferences'; then
-    if grep_has 'token|password|credential|secret|jwt' && ! grep_has 'EncryptedSharedPreferences|KeyStore|SQLCipher'; then
-      finding high "BOTH-SECURE-STORAGE" "Plain SharedPreferences storage is used for sensitive credentials" "Store access tokens and sensitive credentials in Android EncryptedSharedPreferences / Keystore instead." src 'token|password|credential|secret|jwt'
+    if impl_has "$PLAIN_PREFS_SECRET_RE" && ! grep_has 'EncryptedSharedPreferences|KeyStore|SQLCipher'; then
+      finding high "BOTH-SECURE-STORAGE" "Plain SharedPreferences storage is used for sensitive credentials" "Store access tokens and sensitive credentials in Android EncryptedSharedPreferences / Keystore instead." src "$PLAIN_PREFS_SECRET_RE"
     fi
   fi
   if grep_has 'allowBackup="true"'; then

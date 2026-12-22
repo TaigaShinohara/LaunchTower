@@ -51,6 +51,52 @@ class ScanTests(unittest.TestCase):
         self.assertEqual("none", dependencies.summary([])["state"])
 
 
+class RemovedPermissionTests(unittest.TestCase):
+    REMOVED = ('<manifest xmlns:tools="http://schemas.android.com/tools">\n'
+               '<!-- No INTERNET permission on purpose: android.permission.INTERNET -->\n'
+               '<uses-permission android:name="android.permission.CAMERA" />\n'
+               '<uses-permission\n    android:name="android.permission.INTERNET"\n    tools:node="remove" />\n'
+               '<uses-permission tools:node="remove" android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />\n'
+               '</manifest>')
+
+    def app(self, folder, manifest, library="com.google.mlkit:barcode-scanning:17.3.0"):
+        repo = Path(folder)
+        (repo / "app" / "src" / "main").mkdir(parents=True)
+        (repo / "app" / "build.gradle.kts").write_text(f'dependencies {{\n  implementation("{library}")\n}}\n')
+        (repo / "app" / "src" / "main" / "AndroidManifest.xml").write_text(manifest)
+        return repo
+
+    def test_a_permission_the_manifest_takes_out_is_not_a_declaration(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rows = {row["id"]: row for row in dependencies.scan(self.app(folder, self.REMOVED))}
+        self.assertNotIn("INTERNET-ACCESS", rows)
+        self.assertNotIn("FOREGROUND-SERVICE", rows)
+
+    def test_the_removal_is_shown_beside_a_library_that_points_to_transmitted_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            findings = dependencies.scan(self.app(folder, self.REMOVED))
+        row = next(item for item in findings if item["id"] == "MLKIT-ANY")
+        self.assertEqual("transmitted", row["answers"]["data"])
+        self.assertEqual(1, len(row["caveats"]))
+        self.assertIn("app/src/main/AndroidManifest.xml", row["caveats"][0])
+        self.assertIn("本人と確認", row["caveats"][0])
+        self.assertEqual(row["caveats"], dependencies.summary(findings)["caveats"])
+
+    def test_a_manifest_that_declares_the_permission_gets_no_such_note(self):
+        declared = '<manifest><uses-permission android:name="android.permission.INTERNET"/></manifest>'
+        with tempfile.TemporaryDirectory() as folder:
+            repo = self.app(folder, self.REMOVED)
+            (repo / "lib" / "src" / "main").mkdir(parents=True)
+            (repo / "lib" / "src" / "main" / "AndroidManifest.xml").write_text(declared)
+            findings = dependencies.scan(repo)
+        self.assertIn("INTERNET-ACCESS", [row["id"] for row in findings])
+        self.assertTrue(all("caveats" not in row for row in findings))
+        self.assertNotIn("caveats", dependencies.summary(findings))
+        with tempfile.TemporaryDirectory() as folder:
+            findings = dependencies.scan(self.app(folder, "<manifest/>"))
+        self.assertTrue(all("caveats" not in row for row in findings))
+
+
 class PlayScriptTests(unittest.TestCase):
     release = {"id": "a/android/1/1/production", "platform": "android", "track": "production"}
 

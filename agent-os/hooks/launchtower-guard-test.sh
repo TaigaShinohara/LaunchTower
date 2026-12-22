@@ -4021,6 +4021,48 @@ LONG_CUT="$(grep -nE '[|][[:space:]]*(LC_ALL=C )?grep [^|]*(-[A-Za-z]*q|[^2&]>[[
 [ -z "$LONG_CUT" ] && ok "LONG-6 no piped grep in the guard stops before the end of its input" || bad "LONG-6 no piped grep in the guard stops before the end of its input (lines $LONG_CUT)"
 rm -rf "$D" "$LONG"
 
+# BOTH-SECURE-STORAGE. A credential word counts only on the line that writes to the plain store. A preferences file
+# that holds switches, beside a signing password in Gradle and a Wi-Fi password field, stored no credential.
+mk_prefs_android() {  # $1 Kotlin source, $2 extra Gradle text
+  local d; d="$(mktemp -d)"; mkdir -p "$d/app/src/main/java/a"
+  printf '<manifest><application/></manifest>' > "$d/app/src/main/AndroidManifest.xml"
+  printf 'plugins { id("com.android.application") }\nandroid { defaultConfig { targetSdk = 36 } }\n%s\n' "${2:-}" > "$d/app/build.gradle.kts"
+  printf '%s\n' "$1" > "$d/app/src/main/java/a/Store.kt"
+  echo "$d"
+}
+secure_storage() { bash "$HERE/launchtower-guard.sh" "$1" 2>&1 | grep -A1 'BOTH-SECURE-STORAGE'; }
+D="$(mk_prefs_android 'val prefs = context.getSharedPreferences("settings", 0)
+fun on(v: Boolean) { prefs.edit().putBoolean("vibrate", v).apply() }
+data class Wifi(val ssid: String, val password: String)' 'val keyPassword = file(".local/pw").readText()')"
+OUT="$(secure_storage "$D")"
+[ -z "$OUT" ] && ok "SS-1 switches in SharedPreferences beside a signing password and a Wi-Fi field are no stored credential" || bad "SS-1 switches in SharedPreferences beside a signing password and a Wi-Fi field are no stored credential ($OUT)"
+rm -rf "$D"
+D="$(mk_prefs_android 'val prefs = context.getSharedPreferences("settings", 0)
+fun save(t: String) { prefs.edit().putString("authToken", t).apply() }')"
+OUT="$(secure_storage "$D")"
+grep -q 'Plain SharedPreferences' <<<"$OUT" && grep -q 'Store.kt:2' <<<"$OUT" && ok "SS-2 a token written to SharedPreferences is reported with its file and line" || bad "SS-2 a token written to SharedPreferences is reported with its file and line ($OUT)"
+rm -rf "$D"
+D="$(mk_prefs_android 'val prefs = context.getSharedPreferences("settings", 0)
+// prefs.edit().putString("password", p).apply() was removed
+fun label() = context.getString(R.string.password_hint)')"
+OUT="$(secure_storage "$D")"
+[ -z "$OUT" ] && ok "SS-3 a commented write and a resource label named password are not reported" || bad "SS-3 a commented write and a resource label named password are not reported ($OUT)"
+rm -rf "$D"
+D="$(mk_prefs_android 'val prefs = context.getSharedPreferences("settings", 0)
+val secure = EncryptedSharedPreferences.create(context, "s", key, a, b)
+fun save(t: String) { secure.edit().putString("authToken", t).apply() }')"
+OUT="$(secure_storage "$D")"
+[ -z "$OUT" ] && ok "SS-4 a project that uses EncryptedSharedPreferences is not reported" || bad "SS-4 a project that uses EncryptedSharedPreferences is not reported ($OUT)"
+rm -rf "$D"
+D="$(mk_ios_clean)"
+printf 'let d = UserDefaults.standard\nfunc seen() { d.set(true, forKey: "onboardingSeen") }\nstruct Wifi { let password: String }\n' > "$D/App/S.swift"
+OUT="$(secure_storage "$D")"
+[ -z "$OUT" ] && ok "SS-5 a flag in UserDefaults beside a password field is no stored credential" || bad "SS-5 a flag in UserDefaults beside a password field is no stored credential ($OUT)"
+printf 'let d = UserDefaults.standard\nfunc save(_ t: String) { d.set(t, forKey: "accessToken") }\n' > "$D/App/S.swift"
+OUT="$(secure_storage "$D")"
+grep -q 'Plain UserDefaults' <<<"$OUT" && grep -q 'S.swift:2' <<<"$OUT" && ok "SS-6 a token written to UserDefaults is reported with its file and line" || bad "SS-6 a token written to UserDefaults is reported with its file and line ($OUT)"
+rm -rf "$D"
+
 echo ""
 rm -rf "$GUARD_TEST_WORKSPACE"
 echo "app-store-compliance-guard-test: $PASS passed, $FAIL failed"

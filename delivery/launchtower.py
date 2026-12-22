@@ -1253,13 +1253,33 @@ def check_start_files(folder, draft, confirmation):
     return files
 
 
+START_ARCHIVE = "start:archive"
+
+
+def start_draft_row(key, draft):
+    answers = draft.get("answers") or {}
+    name, repo = (answers.get(field) if answers.get(field) != guide.PENDING else "" for field in ("name", "repo"))
+    return {"id": key, "title": name or Path(repo or "").name or "名称未定", "repo": repo or ""}
+
+
+def open_start_drafts(db):
+    """The registrations that were begun and not finished, the one `start` resumes first. Read-only: `list` shows
+    them so an app that was only half registered is not forgotten."""
+    active = saved_setting(db, guide.DRAFT_ID) or {}
+    rows = []
+    if active.get("answers") and not active.get("registered"):
+        rows.append({**start_draft_row("", active), "active": True})
+    archive = (saved_setting(db, START_ARCHIVE) or {}).get("items", {})
+    return rows + [{**start_draft_row(key, item), "active": False} for key, item in archive.items()]
+
+
 def start_session(folder, db, args):
     screen = getattr(args, "screen", False)
     active = saved_setting(db, guide.DRAFT_ID)
     revision = getattr(args, "revision", None)
     if revision is not None and revision != fingerprint(active):
         raise ValueError("別の画面で下書きが変わりました。再表示して対象と回答を確認してください。")
-    archive_id = "start:archive"
+    archive_id = START_ARCHIVE
     archive = (saved_setting(db, archive_id) or {}).get("items", {})
     draft = active
     if not draft or (draft.get("registered") and not (args.finish or args.register)):
@@ -1307,8 +1327,7 @@ def start_session(folder, db, args):
         report["source"] = guide.source_state(values["repo"])
     app = guide.app_id(values)
     report.update(repo_path=values.get("repo"), internal_id=app or None,
-                  drafts=[{"id": key, "title": item["answers"].get("name") or Path(item["answers"].get("repo", "")).name or "名称未定",
-                           "repo": item["answers"].get("repo", "")} for key, item in archive.items()])
+                  drafts=[start_draft_row(key, item) for key, item in archive.items()])
     confirmation = getattr(args, "confirm_files", None)
     created = []
     if report["state"] == "ready" or args.finish:
@@ -4725,10 +4744,12 @@ def execute(folder, db, args, *, already_locked=False):
     if command == "migrate":
         return {"imported": migrate(db, folder / "delivery-workspace.json")}
     if command == "list":
-        result = list_releases(db, folder)
+        drafts = open_start_drafts(db)
+        drafts = {"start_drafts": drafts} if drafts else {}
+        result = {**list_releases(db, folder), **drafts}
         try:
             added = migrate(db, folder / "delivery-workspace.json")
-            return list_releases(db, folder) if added else result
+            return {**list_releases(db, folder), **drafts} if added else result
         except (ValueError, KeyError, TypeError, OSError):
             return {**result, "migration_error": "既存Mac案件の読み込みに失敗しました。Mac App Store画面から確認してください。"}
     if command == "legacy":

@@ -12,6 +12,11 @@ import suggest
 DATA = Path(__file__).resolve().parent.parent / "data" / "dependency-declarations.json"
 SKIP = suggest.SKIP
 LIMIT = 1024 * 1024
+# An element the manifest merger is told to take out (tools:node="remove" or "removeAll") declares nothing.
+REMOVED = re.compile(r"""<[\w-]+(?=[^<>]*\stools:node\s*=\s*["'](?:remove|removeAll)["'])[^<>]*>""")
+INTERNET = "android.permission.INTERNET"
+NO_INTERNET = ("{file} は INTERNET 権限を tools:node=\"remove\" で取り除いています。"
+               "提供元のページが挙げる送信がこのアプリで起きるかを、本人と確認してください。")
 
 
 def load(path=DATA):
@@ -38,6 +43,7 @@ def scan(repo, platform="android", data=None):
     rules = [rule for rule in data["rules"] if rule["store"] in ("any", platform)]
     wanted = {name for rule in rules for name in rule["files"]}
     found = {}
+    removed_in = []
     for path in files(repo, wanted):
         try:
             if path.stat().st_size > LIMIT:
@@ -45,6 +51,11 @@ def scan(repo, platform="android", data=None):
             text = re.sub(r"<!--.*?-->", "", path.read_text(encoding="utf-8", errors="ignore"), flags=re.S)
         except OSError:
             continue
+        if path.name == "AndroidManifest.xml":
+            kept = REMOVED.sub("", text)
+            if INTERNET in text and INTERNET not in kept:
+                removed_in.append(path.relative_to(repo).as_posix())
+            text = kept
         for rule in rules:
             if path.name not in rule["files"]:
                 continue
@@ -59,6 +70,12 @@ def scan(repo, platform="android", data=None):
                     row["evidence"].append(evidence)
                 if match.group(0) not in row["matches"]:
                     row["matches"].append(match.group(0))
+    # A library's page says what it sends; a manifest that takes the INTERNET permission out, with no manifest that
+    # declares it, points the other way. Both are shown. Neither is an answer.
+    if removed_in and "INTERNET-ACCESS" not in found:
+        for row in found.values():
+            if row["answers"].get("data") == "transmitted":
+                row["caveats"] = [NO_INTERNET.format(file=name) for name in removed_in]
     return list(found.values())
 
 
@@ -81,6 +98,8 @@ def summary(findings):
         for key, value in row["answers"].items():
             codes = answers.setdefault(key, [])
             codes.extend(code for code in value.split(",") if code not in codes)
+    caveats = list(dict.fromkeys(text for row in findings for text in row.get("caveats", [])))
     return {"state": "found" if findings else "none", "libraries": [row["label"] for row in findings],
             "answers": {key: ",".join(codes) for key, codes in answers.items()},
+            **({"caveats": caveats} if caveats else {}),
             "rule": "依存は根拠であって回答ではない。本人と確認してから `intake` で保存する。見つからないことは「なし」の根拠にしない。"}

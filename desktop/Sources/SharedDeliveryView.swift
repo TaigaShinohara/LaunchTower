@@ -200,8 +200,18 @@ private struct SharedRelease: Decodable, Identifiable, Sendable {
     var canCheckPublication: Bool { track == "production" && (publication_plan?.worldwide == true || !publicationRegions.isEmpty) }
 }
 
+/// 始めたまま登録していないアプリ。`active` は「アプリを追加」で続きが開く下書き、ほかは控えてある下書き。
+struct StartDraft: Decodable, Sendable, Identifiable, Equatable {
+    let id, title, repo: String
+    let active: Bool
+
+    /// 登録の画面を開くときの引数。
+    var opening: [String] { active ? [] : ["--resume-draft", id] }
+}
+
 private struct SharedResponse: Decodable, Sendable {
     let releases: [SharedRelease]?
+    let start_drafts: [StartDraft]?
     let legacy: [SharedRelease]?
     let error: String?
     let build_stop: BuildStop?
@@ -442,6 +452,10 @@ struct SharedDeliveryView: View {
     @State private var feedbackResult: String?
     @State private var showPractice = false
     @State private var showStartGuide = false
+    /// 登録の途中のアプリ。一覧を読むたびに入れ替える。
+    @State private var startDrafts: [StartDraft] = []
+    /// 登録の画面を開くときの引数。閉じたら空に戻す。
+    @State private var startOpening: [String] = []
     @State private var storeIdsApp: StoreIdsTarget?
     @State private var missingApp: StoreIdsTarget?
     @State private var aliases: ReleaseAliases
@@ -771,6 +785,7 @@ struct SharedDeliveryView: View {
                 // 空のときは、右側の主ボタン1つにする。
                 if !releases.isEmpty || !delivery.workspace.projects.isEmpty {
                     LaunchStartButton { showStartGuide = true }.launchTowerCheckID("start-guide")
+                    startDraftLinks
                 }
                 if delivery.loadProblem != nil || delivery.saveProblem != nil {
                     Button("保存の問題を確認…", systemImage: "exclamationmark.triangle") { openMac(nil) }
@@ -889,11 +904,15 @@ struct SharedDeliveryView: View {
                         case .unavailable(let reason):
                             listUnavailable(reason)
                         case .empty:
-                            Text("最初のアプリを発射台へ").font(.title2.bold())
-                                .launchTowerCheckID("list-empty")
-                            Text("質問に答えると、配信に必要な作業が分かります。ストアには何も送りません。")
-                                .foregroundStyle(Color.subtle)
-                            LaunchStartButton(primary: true) { showStartGuide = true }.disabled(busy).frame(maxWidth: 340)
+                            if startDrafts.isEmpty {
+                                Text("最初のアプリを発射台へ").font(.title2.bold())
+                                    .launchTowerCheckID("list-empty")
+                                Text("質問に答えると、配信に必要な作業が分かります。ストアには何も送りません。")
+                                    .foregroundStyle(Color.subtle)
+                                LaunchStartButton(primary: true) { showStartGuide = true }.disabled(busy).frame(maxWidth: 340)
+                            } else {
+                                startDraftsWaiting
+                            }
                         case .choose:
                             Text("一覧からアプリを選んでください").foregroundStyle(Color.subtle)
                         }
@@ -922,6 +941,47 @@ struct SharedDeliveryView: View {
             }
             }
             .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func openStartGuide(_ opening: [String]) {
+        startOpening = opening
+        showStartGuide = true
+    }
+
+    /// 発射台が空で、登録の途中のアプリがあるとき。続きを主操作にする。
+    @ViewBuilder private var startDraftsWaiting: some View {
+        Text("登録の途中のアプリがあります").font(.title2.bold())
+            .launchTowerCheckID("start-drafts")
+        Text("答えた内容は保存してあります。続きから再開できます。ストアには何も送りません。")
+            .foregroundStyle(Color.subtle)
+        ForEach(startDrafts) { draft in
+            Button { openStartGuide(draft.opening) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("続きから再開　\(draft.title)")
+                    if !draft.repo.isEmpty { Text(draft.repo).font(.caption).lineLimit(1).truncationMode(.middle) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .modifier(NextButtonLook(quiet: draft != startDrafts.first))
+            .disabled(busy).frame(maxWidth: 340)
+            .launchTowerCheckID("start-draft-resume")
+        }
+        Button("別のアプリを追加") { openStartGuide(["--new-draft"]) }
+            .buttonStyle(.link).disabled(busy)
+    }
+
+    /// 一覧の列で、登録の途中のアプリを忘れないように出す。
+    @ViewBuilder private var startDraftLinks: some View {
+        ForEach(startDrafts) { draft in
+            Button { openStartGuide(draft.opening) } label: {
+                Label("登録の途中　\(draft.title)", systemImage: "pencil.line")
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.link).disabled(busy)
+            .help(draft.repo.isEmpty ? "保存した回答の続きから再開します。" : "保存した回答の続きから再開します。\(draft.repo)")
+            .launchTowerCheckID("start-draft-link")
         }
     }
 
@@ -971,8 +1031,12 @@ struct SharedDeliveryView: View {
             NextVersionPane(release: release) { arguments in perform(arguments) }
         }
         .sheet(isPresented: $showPractice) { DeliveryPracticePane() }
-        .sheet(isPresented: $showStartGuide) {
-            StartGuidePane(workspace: workspace, processing: busy) { added in
+        .sheet(isPresented: $showStartGuide, onDismiss: {
+            // 登録せずに閉じても、保存した下書きを一覧に出す。
+            startOpening = []
+            perform(["list"])
+        }) {
+            StartGuidePane(workspace: workspace, processing: busy, opening: startOpening) { added in
                 registered = added
                 perform(["list"])
             }
@@ -2522,6 +2586,7 @@ struct SharedDeliveryView: View {
                     // 応答が途切れたなどで一覧がないときは、いまの表示を消さない。
                     if decoded.error == nil, let fresh = decoded.releases {
                         releases = fresh
+                        startDrafts = decoded.start_drafts ?? []
                         listLoad.succeeded()
                         listedStamp = WorkspaceDatabaseStamp.read(workspace: workspace)
                     } else {

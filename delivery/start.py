@@ -1041,6 +1041,8 @@ def declaration_evidence(items, repo, platforms, findings=None):
             labels = {choice["value"]: choice["label"] for choice in FIELDS[key].get("choices", [])}
             candidate = "、".join(labels.get(code, label_of(key, code)) for code in hit["answers"][key].split(","))
             notes.append(f"{hit['label']} · 候補「{candidate}」 · " + "、".join(hit["evidence"][:3]))
+            if key == "data":
+                notes.extend(text for text in hit.get("caveats", []) if text not in notes)
         notes.append("実際の利用・送信内容はコードと設定で確認してください。検出だけでは確定できません。" if notes else
                      "関連する依存の検出なし。未使用や収集なしの根拠にはなりません。")
         text = "\n".join(notes)
