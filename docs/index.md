@@ -7,12 +7,14 @@ description: How to avoid common App Store and Google Play rejections. Rejection
 
 **The short answer.** Many rejections trace back to a few documented causes. A demo account that does not work, a privacy declaration that does not match what the app and its SDKs really collect, missing in-app account deletion, digital goods sold outside in-app purchase, and an incomplete or placeholder build. This playbook maps documented rejection patterns to the rule behind each one and the fix, and ships a guard that flags selected risks in your project before you submit.
 
-- **128 rejection patterns** with the guideline, how to detect it in your code, and the fix.
+- **129 rejection patterns** with the guideline, how to detect it in your code, and the fix.
 - **118 tracked deadlines** across 34 jurisdictions and platform scopes, including the EU AI Act, the Digital Services Act, COPPA and US state age laws.
 - **A pre-submission guard** that runs locally or inside AI coding tools like Claude Code, Codex and Cursor.
 - Free to read. Source on [GitHub](https://github.com/TaigaShinohara/LaunchTower).
 
 ## Start here
+
+日本語で読む方は、[日本語の案内](ja.md)から始めてください。初めての提出と、リジェクトされた直後の手順があります。
 
 | You are | Read this |
 |---|---|
@@ -62,12 +64,12 @@ git clone https://github.com/TaigaShinohara/LaunchTower ~/repositories/LaunchTow
 bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh "/path/to/your/app"
 ```
 
-Replace `/path/to/your/app` with your app's folder. The scan does not install hooks or change your app. `BLOCKED` names critical findings to fix; `NOT CHECKED` means required checks did not finish; `CLEAR` means this static scan found no critical findings. Read high findings too, then complete the [pre-submission checklist](PRE-SUBMISSION-CHECKLIST.md) for the listing, runtime and account checks. A clean code scan does not approve a submission.
+Replace `/path/to/your/app` with your app's folder. The scan does not install hooks or change your app. `BLOCKED` names critical findings to fix; `REVIEW` means high findings remain and the app is not ready to submit; `NOT CHECKED` means required checks did not finish; `CLEAR` means this static scan found no critical or high findings. After `CLEAR`, complete the [pre-submission checklist](PRE-SUBMISSION-CHECKLIST.md) for the listing, runtime and account checks. A clean code scan does not approve a submission.
 
 For repeat scans before submit commands, optionally [install the hook for your AI coding tool](https://github.com/TaigaShinohara/LaunchTower#install-it-into-your-ai-coding-tool).
 
-Maintained by [Mirza Iqbal](https://github.com/mjmirza). Not affiliated with Apple or Google. App Store is a trademark of Apple Inc. Google Play is a trademark of Google LLC.
+Maintained by [TaigaShinohara](https://github.com/TaigaShinohara). Forked from [mjmirza/app-store-compliance](https://github.com/mjmirza/app-store-compliance) by Mirza Iqbal, under the OpenRoots Agent License 2.3. Not affiliated with Apple or Google. App Store is a trademark of Apple Inc. Google Play is a trademark of Google LLC.
 
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"App Store Compliance Playbook","description":"Open playbook and pre-submission guard to stop App Store and Google Play rejections.","codeRepository":"https://github.com/TaigaShinohara/LaunchTower","programmingLanguage":["Shell","Python"],"author":{"@type":"Person","name":"Mirza Iqbal","url":"https://github.com/mjmirza","sameAs":["https://twitter.com/MirzaJhanzaib","https://next8n.com"]},"keywords":"App Store rejection, Google Play rejection, app review guidelines, privacy manifest, Data safety, account deletion, EU AI Act, COPPA"}
+{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Launch Tower","description":"Open playbook and pre-submission guard to stop App Store and Google Play rejections.","codeRepository":"https://github.com/TaigaShinohara/LaunchTower","programmingLanguage":["Shell","Python"],"author":{"@type":"Person","name":"Taiga Shinohara","url":"https://github.com/TaigaShinohara"},"license":"https://openroots.org/licenses/ora/2.3","isBasedOn":{"@type":"SoftwareSourceCode","name":"App Store Compliance Playbook","codeRepository":"https://github.com/mjmirza/app-store-compliance","author":{"@type":"Person","name":"Mirza Iqbal","url":"https://github.com/mjmirza"}},"keywords":"App Store rejection, Google Play rejection, app review guidelines, privacy manifest, Data safety, account deletion, EU AI Act, COPPA"}
 </script>

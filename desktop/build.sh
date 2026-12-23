@@ -86,7 +86,7 @@ build_app() {
   sync_files_to_dir "$resources/docs" "$repo/docs/"{GO-NO-GO,PRE-SUBMISSION-CHECKLIST,EU-REGULATORY-2026,GLOBAL-REGULATORY-2026}.md
   sync_file "$repo/agent-os/hooks/launchtower-guard.sh" "$resources/agent-os/hooks/launchtower-guard.sh"
   sync_files_to_dir "$resources/scripts" \
-    "$repo/scripts/metadata-audit.py" "$repo/scripts/ruling-register.py" \
+    "$repo/scripts/metadata-audit.py" "$repo/scripts/public_url.py" "$repo/scripts/ruling-register.py" \
     "$repo/scripts/macos-source-audit.py" "$repo/scripts/validate-privacy-manifest.py" \
     "$repo/scripts/android-target-sdk.py" "$repo/scripts/fleet-sweep.py" \
     "$repo/scripts/deadline-checker.py" "$repo/scripts/guard-context.py"

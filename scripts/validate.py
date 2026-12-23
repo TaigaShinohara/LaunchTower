@@ -201,12 +201,20 @@ def main():
                         f"detection recipe '{rid}' has no matching pattern id, it will never surface"
                     )
 
+                elif re.search(r"(?:^|[^\w-])grep [^|;&]*-\w*r", recipes[rid]) and "node_modules" not in recipes[rid]:
+                    errors.append(f"detection recipe '{rid}' searches folders without leaving out node_modules")
+
             with_recipe = set(recipes.keys())
             for p in patterns:
                 sig = p.get("signals")
                 if sig and p["id"] not in with_recipe:
                     warnings.append(
                         f"{p['id']} has detection signals but no recipe command yet"
+                    )
+                if p["id"] not in with_recipe and not str(p.get("detection") or "").startswith(("Manual", "Automated")):
+                    errors.append(
+                        f"{p['id']} has no recipe, so its detection text must start with Manual (a person checks it) "
+                        "or Automated (a script reports it)"
                     )
         except Exception as e:
             errors.append(f"Failed to parse detection-recipes.json: {e}")

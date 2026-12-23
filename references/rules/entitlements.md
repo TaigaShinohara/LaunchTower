@@ -15,5 +15,5 @@
 How to detect.
 
 ```bash
-for e in $(find . -name '*.entitlements'); do echo "== $e"; plutil -p "$e"; done   # then grep the codebase to confirm each capability is actually used
+for e in $(find . -not -path '*/node_modules/*' -not -path '*/Pods/*' -not -path '*/build/*' -name '*.entitlements'); do echo "== $e"; plutil -p "$e"; done   # then grep the codebase to confirm each capability is actually used. plutil is macOS only. elsewhere, use cat "$e", an entitlements file is XML text
 ```

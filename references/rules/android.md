@@ -16,7 +16,7 @@
 How to detect.
 
 ```bash
-grep -rn 'HealthConnectClient\|com.google.android.gms.permission.HealthConnect\|READ_STEPS\|READ_HEART_RATE' --include='*.kt' --include='*.java' --include='AndroidManifest.xml' . && ! grep -rn 'healthConnectConsent\|healthPrivacyPolicy\|Health Connect' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'HealthConnectClient\|com.google.android.gms.permission.HealthConnect\|READ_STEPS\|READ_HEART_RATE' --include='*.kt' --include='*.java' --include='AndroidManifest.xml' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'healthConnectConsent\|healthPrivacyPolicy\|Health Connect' .
 ```
 
 ## ANDROID-USER-DATA-DISCLOSURE
@@ -33,7 +33,7 @@ grep -rn 'HealthConnectClient\|com.google.android.gms.permission.HealthConnect\|
 How to detect.
 
 ```bash
-grep -rnE 'android\.permission\.(READ_CONTACTS|WRITE_CONTACTS|READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CALL_LOG|WRITE_CALL_LOG|GET_ACCOUNTS|MANAGE_EXTERNAL_STORAGE)' --include='AndroidManifest.xml' . && ! grep -rnE 'prominent disclosure|user consent|privacy consent|accept policy|[Pp]rominentDisclosure|[Dd]isclosureDialog|[Cc]onsentDialog|showDisclosure|requestConsent' .
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'android\.permission\.(READ_CONTACTS|WRITE_CONTACTS|READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CALL_LOG|WRITE_CALL_LOG|GET_ACCOUNTS|MANAGE_EXTERNAL_STORAGE)' --include='AndroidManifest.xml' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'prominent disclosure|user consent|privacy consent|accept policy|[Pp]rominentDisclosure|[Dd]isclosureDialog|[Cc]onsentDialog|showDisclosure|requestConsent' .
 ```
 
 ## GOOGLE-DATASAFETY-MISMATCH
@@ -49,7 +49,7 @@ grep -rnE 'android\.permission\.(READ_CONTACTS|WRITE_CONTACTS|READ_SMS|SEND_SMS|
 How to detect.
 
 ```bash
-grep -rn 'firebase-analytics\|com.google.android.gms.ads\|appsflyer\|adjust\|com.facebook' --include='*.gradle' --include='*.kts' .   # every SDK that collects or shares data must be declared in Data Safety
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'firebase-analytics\|com.google.android.gms.ads\|appsflyer\|adjust\|com.facebook' --include='*.gradle' --include='*.kts' .   # every SDK that collects or shares data must be declared in Data Safety
 ```
 
 ## GOOGLE-FAMILIES-AD-SDK
@@ -65,7 +65,7 @@ grep -rn 'firebase-analytics\|com.google.android.gms.ads\|appsflyer\|adjust\|com
 How to detect.
 
 ```bash
-grep -rn 'com.google.android.gms.ads\|applovin\|unity.*ads\|ironsource' --include='*.gradle' . && grep -rni 'children\|families\|kids' --include='AndroidManifest.xml' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'com.google.android.gms.ads\|applovin\|unity.*ads\|ironsource' --include='*.gradle' . && grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'children\|families\|kids' --include='AndroidManifest.xml' .
 ```
 
 ## GOOGLE-PERM-ACCESSIBILITY-MISUSE
@@ -81,7 +81,7 @@ grep -rn 'com.google.android.gms.ads\|applovin\|unity.*ads\|ironsource' --includ
 How to detect.
 
 ```bash
-grep -rn 'BIND_ACCESSIBILITY_SERVICE\|AccessibilityService' --include='AndroidManifest.xml' --include='*.kt' --include='*.java' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'BIND_ACCESSIBILITY_SERVICE\|AccessibilityService' --include='AndroidManifest.xml' --include='*.kt' --include='*.java' .
 ```
 
 ## GOOGLE-PERM-ALL-FILES
@@ -97,7 +97,7 @@ grep -rn 'BIND_ACCESSIBILITY_SERVICE\|AccessibilityService' --include='AndroidMa
 How to detect.
 
 ```bash
-grep -rn 'MANAGE_EXTERNAL_STORAGE' --include='AndroidManifest.xml' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'MANAGE_EXTERNAL_STORAGE' --include='AndroidManifest.xml' .
 ```
 
 ## GOOGLE-PERM-BACKGROUND-LOCATION
@@ -113,7 +113,7 @@ grep -rn 'MANAGE_EXTERNAL_STORAGE' --include='AndroidManifest.xml' .
 How to detect.
 
 ```bash
-grep -rn 'ACCESS_BACKGROUND_LOCATION' --include='AndroidManifest.xml' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ACCESS_BACKGROUND_LOCATION' --include='AndroidManifest.xml' .
 ```
 
 ## GOOGLE-PERM-SMS-CALLLOG
@@ -129,7 +129,7 @@ grep -rn 'ACCESS_BACKGROUND_LOCATION' --include='AndroidManifest.xml' .
 How to detect.
 
 ```bash
-grep -rnE 'permission.(READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CALL_LOG|WRITE_CALL_LOG)' --include='AndroidManifest.xml' .
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'permission.(READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CALL_LOG|WRITE_CALL_LOG)' --include='AndroidManifest.xml' .
 ```
 
 ## GOOGLE-TARGET-API
@@ -145,7 +145,7 @@ grep -rnE 'permission.(READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CALL_LOG|WRITE_CALL_LO
 How to detect.
 
 ```bash
-grep -rnE 'targetSdk(Version)?[ =]+[0-9]+|(^|[{;])[[:space:]]*targetSdkVersion[[:space:]]*[(][[:space:]]*[0-9]+[[:space:]]*[)]' --include='*.gradle' --include='*.kts' .   # must be 36 or higher from 31 Aug 2026
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'targetSdk(Version)?[ =]+[0-9]+|(^|[{;])[[:space:]]*targetSdkVersion[[:space:]]*[(][[:space:]]*[0-9]+[[:space:]]*[)]' --include='*.gradle' --include='*.kts' .   # must be 36 or higher from 31 Aug 2026
 ```
 
 ## GOOGLE-ORG-REGISTRATION-REQUIRED
@@ -161,7 +161,7 @@ grep -rnE 'targetSdk(Version)?[ =]+[0-9]+|(^|[{;])[[:space:]]*targetSdkVersion[[
 How to detect.
 
 ```bash
-grep -rn 'VpnService\|HealthConnect\|health\.connect\|BankAccount\|cryptocurrency' {A} .   # then verify the Play Console account type is Organization with a D-U-N-S number
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'VpnService\|HealthConnect\|health\.connect\|BankAccount\|cryptocurrency' --include='*.kt' --include='*.java' --include='*.xml' .   # then verify the Play Console account type is Organization with a D-U-N-S number
 ```
 
 ## GOOGLE-PLAY-APP-REGISTRATION-MISSING
@@ -177,7 +177,7 @@ grep -rn 'VpnService\|HealthConnect\|health\.connect\|BankAccount\|cryptocurrenc
 How to detect.
 
 ```bash
-grep -rhoE 'applicationId[[:space:]=]+"[^"]+"' --include='*.gradle' --include='*.kts' .   # then confirm each distributed package name is registered in Play Console developer verification
+grep -rhoE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'applicationId[[:space:]=]+"[^"]+"' --include='*.gradle' --include='*.kts' .   # then confirm each distributed package name is registered in Play Console developer verification
 ```
 
 ## GOOGLE-GENAI-NCII-CONTROLS
@@ -194,7 +194,7 @@ grep -rhoE 'applicationId[[:space:]=]+"[^"]+"' --include='*.gradle' --include='*
 How to detect.
 
 ```bash
-grep -rqn 'generateImage\|imageGeneration\|text-to-image\|faceSwap\|stable-diffusion' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' --include='*.dart' --include='*.ts' . && ! grep -rqi 'moderation\|safetyClassifier\|contentFilter' .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'generateImage\|imageGeneration\|text-to-image\|faceSwap\|stable-diffusion' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' --include='*.dart' --include='*.ts' . && ! grep -rqi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'moderation\|safetyClassifier\|contentFilter' .
 ```
 
 ## GOOGLE-ANON-CHAT-MINOR-BLOCK
@@ -211,7 +211,7 @@ grep -rqn 'generateImage\|imageGeneration\|text-to-image\|faceSwap\|stable-diffu
 How to detect.
 
 ```bash
-grep -rqi 'random chat\|anonymous chat\|chat with strangers\|Omegle' . && ! grep -rqi 'ageGate\|minorBlock\|csae' .
+grep -rqi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'random chat\|anonymous chat\|chat with strangers\|Omegle' . && ! grep -rqi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ageGate\|minorBlock\|csae' .
 ```
 
 ## ANDROID-ADVERTISING-ID
@@ -228,7 +228,7 @@ grep -rqi 'random chat\|anonymous chat\|chat with strangers\|Omegle' . && ! grep
 How to detect.
 
 ```bash
-grep -rnE 'com\.google\.android\.gms\.permission\.AD_ID|(^|[^A-Za-z0-9_])AD_ID([^A-Za-z0-9_]|$)|getAdvertisingIdInfo' --include='AndroidManifest.xml' --include='*.kt' --include='*.java' . && ! grep -rn 'opt-out\|reset AD_ID\|advertisingIdConsent\|delete AD_ID' .
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'com\.google\.android\.gms\.permission\.AD_ID|(^|[^A-Za-z0-9_])AD_ID([^A-Za-z0-9_]|$)|getAdvertisingIdInfo' --include='AndroidManifest.xml' --include='*.kt' --include='*.java' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'opt-out\|reset AD_ID\|advertisingIdConsent\|delete AD_ID' .
 ```
 
 ## ANDROID-DYNAMIC-CODE-LOADING
@@ -244,7 +244,7 @@ grep -rnE 'com\.google\.android\.gms\.permission\.AD_ID|(^|[^A-Za-z0-9_])AD_ID([
 How to detect.
 
 ```bash
-grep -rn 'DexClassLoader\|PathClassLoader\|loadDex\|createPackageContext' --include='*.kt' --include='*.java' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'DexClassLoader\|PathClassLoader\|loadDex\|createPackageContext' --include='*.kt' --include='*.java' .
 ```
 
 ## ANDROID-INSECURE-BACKUP
@@ -261,7 +261,7 @@ grep -rn 'DexClassLoader\|PathClassLoader\|loadDex\|createPackageContext' --incl
 How to detect.
 
 ```bash
-grep -rn 'allowBackup="true"' . && ! grep -rn 'dataExtractionRules\|fullBackupContent\|allowBackup="false"' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'allowBackup="true"' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'dataExtractionRules\|fullBackupContent\|allowBackup="false"' .
 ```
 
 ## ANDROID-OVERLAY-TAPJACKING
@@ -277,7 +277,7 @@ grep -rn 'allowBackup="true"' . && ! grep -rn 'dataExtractionRules\|fullBackupCo
 How to detect.
 
 ```bash
-grep -rn 'SYSTEM_ALERT_WINDOW\|TYPE_APPLICATION_OVERLAY' --include='AndroidManifest.xml' --include='*.kt' --include='*.java' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'SYSTEM_ALERT_WINDOW\|TYPE_APPLICATION_OVERLAY' --include='AndroidManifest.xml' --include='*.kt' --include='*.java' .
 ```
 
 ## ANDROID-QUERY-ALL-PACKAGES
@@ -293,7 +293,7 @@ grep -rn 'SYSTEM_ALERT_WINDOW\|TYPE_APPLICATION_OVERLAY' --include='AndroidManif
 How to detect.
 
 ```bash
-grep -rn 'QUERY_ALL_PACKAGES' --include='AndroidManifest.xml' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'QUERY_ALL_PACKAGES' --include='AndroidManifest.xml' .
 ```
 
 ## ANDROID-RUNTIME-PERMISSIONS
@@ -310,7 +310,7 @@ grep -rn 'QUERY_ALL_PACKAGES' --include='AndroidManifest.xml' .
 How to detect.
 
 ```bash
-grep -rn 'requestPermissions(\|ActivityResultContracts.RequestPermission' --include='*.kt' --include='*.java' . && ! grep -rn 'permission explanation\|showPermissionRationale\|explainPermission\|shouldShowRequestPermissionRationale' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'requestPermissions(\|ActivityResultContracts.RequestPermission' --include='*.kt' --include='*.java' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'permission explanation\|showPermissionRationale\|explainPermission\|shouldShowRequestPermissionRationale' .
 ```
 
 ## GOOGLE-PHOTO-VIDEO-PERMISSIONS-DECLARATION
@@ -327,7 +327,7 @@ grep -rn 'requestPermissions(\|ActivityResultContracts.RequestPermission' --incl
 How to detect.
 
 ```bash
-grep -rnE 'android\.permission\.READ_MEDIA_(IMAGES|VIDEO)' --include='AndroidManifest.xml' . && ! grep -rnE 'PickVisualMedia|ACTION_PICK_IMAGES|PhotoPicker|photo_picker' .
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'android\.permission\.READ_MEDIA_(IMAGES|VIDEO)' --include='AndroidManifest.xml' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'PickVisualMedia|ACTION_PICK_IMAGES|PhotoPicker|photo_picker' .
 ```
 
 ## GOOGLE-12-TESTER-RULE
@@ -362,7 +362,7 @@ grep -rnE 'android\.permission\.READ_MEDIA_(IMAGES|VIDEO)' --include='AndroidMan
 How to detect.
 
 ```bash
-grep -rln 'com.google.android.play:age-signals\|AgeSignalsManager\|AgeSignalsRequest' --include='*.gradle' --include='*.kts' --include='*.kt' --include='*.java' . && grep -rlE 'firebase-analytics|com\.google\.android\.gms\.ads|play-services-ads|appsflyer|com\.adjust|com\.facebook|com\.amplitude|mixpanel' --include='*.gradle' --include='*.kts' --include='pubspec.yaml' --include='package.json' .   # both present: confirm age signals are never passed to the ad, marketing, profiling or analytics SDK
+grep -rln --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'com.google.android.play:age-signals\|AgeSignalsManager\|AgeSignalsRequest' --include='*.gradle' --include='*.kts' --include='*.kt' --include='*.java' . && grep -rlE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'firebase-analytics|com\.google\.android\.gms\.ads|play-services-ads|appsflyer|com\.adjust|com\.facebook|com\.amplitude|mixpanel' --include='*.gradle' --include='*.kts' --include='pubspec.yaml' --include='package.json' .   # both present: confirm age signals are never passed to the ad, marketing, profiling or analytics SDK
 ```
 
 ## GOOGLE-PAYMENTS-DONATION-LINK
@@ -379,7 +379,7 @@ grep -rln 'com.google.android.play:age-signals\|AgeSignalsManager\|AgeSignalsReq
 How to detect.
 
 ```bash
-grep -rn 'opencollective.com\|ko-fi.com\|patreon.com\|buymeacoffee.com\|github.com/sponsors\|liberapay.com\|paypal.com/donate' --include='*.kt' --include='*.java' --include='*.xml' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'opencollective.com\|ko-fi.com\|patreon.com\|buymeacoffee.com\|github.com/sponsors\|liberapay.com\|paypal.com/donate' --include='*.kt' --include='*.java' --include='*.xml' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' .
 ```
 
 ## GOOGLE-CONTACTS-PICKER-REQUIRED
@@ -396,7 +396,7 @@ grep -rn 'opencollective.com\|ko-fi.com\|patreon.com\|buymeacoffee.com\|github.c
 How to detect.
 
 ```bash
-grep -rqn 'READ_CONTACTS' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && grep -rqE 'targetSdk(Version)?[[:space:]=]+3[7-9]|(^|[{;])[[:space:]]*targetSdkVersion[[:space:]]*[(][[:space:]]*3[7-9][[:space:]]*[)]' --include='*.gradle' --include='*.kts' . && ! grep -rqn 'ACTION_PICK\|ContactPicker' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'READ_CONTACTS' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && grep -rqE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'targetSdk(Version)?[[:space:]=]+3[7-9]|(^|[{;])[[:space:]]*targetSdkVersion[[:space:]]*[(][[:space:]]*3[7-9][[:space:]]*[)]' --include='*.gradle' --include='*.kts' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ACTION_PICK\|ContactPicker' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
 ```
 
 ## GOOGLE-LOCATION-BUTTON-SCOPE
@@ -413,7 +413,7 @@ grep -rqn 'READ_CONTACTS' --include='*.kt' --include='*.java' --include='*.xml' 
 How to detect.
 
 ```bash
-grep -rqn 'ACCESS_FINE_LOCATION\|ACCESS_COARSE_LOCATION' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && grep -rqE 'targetSdk(Version)?[[:space:]=]+3[7-9]|(^|[{;])[[:space:]]*targetSdkVersion[[:space:]]*[(][[:space:]]*3[7-9][[:space:]]*[)]' --include='*.gradle' --include='*.kts' . && ! grep -rqn 'onlyForLocationButton' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ACCESS_FINE_LOCATION\|ACCESS_COARSE_LOCATION' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && grep -rqE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'targetSdk(Version)?[[:space:]=]+3[7-9]|(^|[{;])[[:space:]]*targetSdkVersion[[:space:]]*[(][[:space:]]*3[7-9][[:space:]]*[)]' --include='*.gradle' --include='*.kts' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'onlyForLocationButton' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
 ```
 
 ## GOOGLE-FGS-GEOFENCE-REMOVED
@@ -430,7 +430,7 @@ grep -rqn 'ACCESS_FINE_LOCATION\|ACCESS_COARSE_LOCATION' --include='*.kt' --incl
 How to detect.
 
 ```bash
-grep -rqn 'FOREGROUND_SERVICE_LOCATION' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && grep -rqi 'geofenc' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'FOREGROUND_SERVICE_LOCATION' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && grep -rqi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'geofenc' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
 ```
 
 ## ANDROID-LOCAL-NETWORK-PERMISSION
@@ -447,7 +447,7 @@ grep -rqn 'FOREGROUND_SERVICE_LOCATION' --include='*.kt' --include='*.java' --in
 How to detect.
 
 ```bash
-grep -rqn 'NsdManager\|MulticastSocket\|_tcp\.local\|mDNS' {A} . && ! grep -rqn 'ACCESS_LOCAL_NETWORK' {A} .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'NsdManager\|MulticastSocket\|_tcp\.local\|mDNS' --include='*.kt' --include='*.java' --include='*.xml' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ACCESS_LOCAL_NETWORK' --include='*.kt' --include='*.java' --include='*.xml' .
 ```
 
 ## GOOGLE-UNRATED-APP-BANNED
@@ -480,7 +480,7 @@ echo 'manual. open Play Console, App content, Content rating, and confirm the qu
 How to detect.
 
 ```bash
-grep -rn 'specialUse' --include='AndroidManifest.xml' . && ! grep -rq 'PROPERTY_SPECIAL_USE_FGS_SUBTYPE' --include='AndroidManifest.xml' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'specialUse' --include='AndroidManifest.xml' . && ! grep -rq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'PROPERTY_SPECIAL_USE_FGS_SUBTYPE' --include='AndroidManifest.xml' .
 ```
 
 ## ANDROID-64BIT-ABI-MISSING
@@ -497,7 +497,7 @@ grep -rn 'specialUse' --include='AndroidManifest.xml' . && ! grep -rq 'PROPERTY_
 How to detect.
 
 ```bash
-grep -rn 'abiFilters' --include='*.gradle' --include='*.kts' . | grep armeabi-v7a | grep -v arm64-v8a
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'abiFilters' --include='*.gradle' --include='*.kts' . | grep armeabi-v7a | grep -v arm64-v8a
 ```
 
 ## GOOGLE-AGENTIC-DIGITAL-PURCHASE
@@ -594,7 +594,7 @@ python3 scripts/accessibility-audit.py . --rule ANDROID-ACCESSIBILITY-TALKBACK
 How to detect.
 
 ```bash
-grep -rq 'BillingClient\|com.android.billingclient' --include='*.kt' --include='*.java' --include='*.gradle' --include='*.kts' . && ! grep -rqi 'PendingRefundReviewNotification\|reviewrefund' .
+grep -rq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'BillingClient\|com.android.billingclient' --include='*.kt' --include='*.java' --include='*.gradle' --include='*.kts' . && ! grep -rqi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'PendingRefundReviewNotification\|reviewrefund' .
 ```
 
 ## ANDROID-R8-OPTIMIZATION-MISSING
@@ -611,7 +611,7 @@ grep -rq 'BillingClient\|com.android.billingclient' --include='*.kt' --include='
 How to detect.
 
 ```bash
-! grep -rqE '(isMinifyEnabled|minifyEnabled)[[:space:]=]+true' --include='*.gradle' --include='*.kts' .
+! grep -rqE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} '(isMinifyEnabled|minifyEnabled)[[:space:]=]+true' --include='*.gradle' --include='*.kts' .
 ```
 
 ## GOOGLE-ADAPTIVE-TIER3-ORIENTATION-LOCK
@@ -628,5 +628,5 @@ How to detect.
 How to detect.
 
 ```bash
-grep -rnE 'android:(resizeableActivity="false"|screenOrientation="(portrait|landscape|sensorPortrait|sensorLandscape|reversePortrait|reverseLandscape|userPortrait|userLandscape|nosensor|locked)")' --include='AndroidManifest.xml' .   # a lead only. the guard reads only build/intermediates/merged_manifest(s)/<release variant>/AndroidManifest.xml, since a variant or library manifest can override it
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'android:(resizeableActivity="false"|screenOrientation="(portrait|landscape|sensorPortrait|sensorLandscape|reversePortrait|reverseLandscape|userPortrait|userLandscape|nosensor|locked)")' --include='AndroidManifest.xml' .   # a lead only. the guard reads only build/intermediates/merged_manifest(s)/<release variant>/AndroidManifest.xml, since a variant or library manifest can override it
 ```

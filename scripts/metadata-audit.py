@@ -752,6 +752,10 @@ def audit_fields(fields, check_urls=False, platform="apple", require_listing=Fal
                     f"URL does not load: {u}",
                     "Fix or remove the broken URL before submission",
                 )
+            elif ok == "not_public":
+                add(findings, "high", "BOTH-UNREACHABLE-METADATA-URL", "url",
+                    f"URL is not on the public internet, or redirects to an address that is not, so it was not opened: {u}",
+                    "Use a public address. A reviewer cannot open localhost or an address inside your own network")
             elif ok is None:
                 add(findings, "medium", "BOTH-UNREACHABLE-METADATA-URL", "url",
                     f"URL reachability could not be verified: {u}",
@@ -827,17 +831,21 @@ def strength_findings(fields, apple=True):
 
 def _url_ok(u):
     from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
+    from urllib.request import Request
+
+    from public_url import NotPublic, open_public
 
     for method in ("HEAD", "GET"):
         try:
             req = Request(u, method=method, headers={"User-Agent": "metadata-audit"})
-            with urlopen(req, timeout=8) as r:
+            with open_public(req, timeout=8) as r:
                 return True if 200 <= r.status < 400 else None
         except HTTPError as exc:
             if method == "HEAD" and exc.code in (403, 404, 405, 410, 501):
                 continue
             return False if method == "GET" and exc.code in (404, 410) else None
+        except NotPublic:
+            return "not_public"
         except (OSError, ValueError):
             return None
 

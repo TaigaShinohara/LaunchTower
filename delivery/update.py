@@ -14,7 +14,7 @@ CHECKS_FILE = Path(__file__).resolve().parents[1] / "data" / "update-checks.json
 OUTCOMES = ("ok", "needs_change", "not_applicable", "waiting_person")
 RESOLVED = {"ok", "not_applicable"}
 COMPARED = ("subtitle", "short_description", "description", "keywords", "promotional_text", "release_notes")
-SKIPPED_DIRS = {"Pods", "build", "node_modules", ".dart_tool", ".toolchains", ".fvm", ".symlinks", "DerivedData", "Carthage", "vendor"}
+SKIPPED_DIRS = {"Pods", "build", "node_modules", ".dart_tool", ".gradle", ".toolchains", ".fvm", ".symlinks", "DerivedData", "Carthage", "vendor"}
 SCHEMA = re.compile(r"schemaVersion\b[^\n0-9]{0,20}?([0-9]+)")
 SCHEMA_SUFFIXES = {".dart", ".swift", ".kt", ".java", ".ts", ".js", ".m", ".mm"}
 

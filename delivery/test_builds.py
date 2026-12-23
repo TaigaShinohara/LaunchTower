@@ -5,6 +5,8 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import zipfile
@@ -69,6 +71,33 @@ class SourceDigestTests(FolderTestCase):
         second = builds.tree_digest(self.folder)
         (self.folder / "b").write_text("2")
         self.assertEqual(len({first, second, builds.tree_digest(self.folder)}), 3)
+
+    def test_a_rewrite_with_the_same_size_and_times_still_moves_the_digest(self):
+        # 時計の刻みが粗いファイルシステムでは、続けて書いた2つの内容に同じ時刻が付く。その状態を作って確かめる。
+        path = self.folder / "app.ipa"
+        path.write_text("1")
+        times = path.stat()
+
+        class Frozen(type(path)):
+            def stat(self, **options):
+                real = super().stat(**options)
+                values = {name: getattr(real, name) for name in ("st_dev", "st_ino", "st_size")}
+                return SimpleNamespace(**values, st_mtime_ns=times.st_mtime_ns, st_ctime_ns=times.st_ctime_ns)
+
+        frozen = Frozen(path)
+        first = builds.digest(frozen)
+        path.write_text("2")
+        self.assertNotEqual(first, builds.digest(frozen))
+        self.assertEqual(builds.digest(path, cached=False), builds.digest(frozen))
+
+    def test_a_settled_file_is_read_once(self):
+        path = self.folder / "app.ipa"
+        path.write_text("1")
+        later = time.time_ns() + 60 * 10**9
+        with patch("builds.time.time_ns", return_value=later):
+            first = builds.digest(path)
+            with patch("builds.hashlib.sha256", side_effect=AssertionError("read again")):
+                self.assertEqual(first, builds.digest(path))
 
 
 PBXPROJ = """// !$*UTF8*$!

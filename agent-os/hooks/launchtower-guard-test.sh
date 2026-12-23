@@ -198,9 +198,9 @@ rm -rf "$D"
 OUT="$(bash "$GUARD" /no/such/dir/here 2>&1)"; RC=$?
 [ "$RC" -eq 1 ] && ok "Missing dir is reported (exit 1)" || bad "Missing dir is reported (got $RC)"
 
-# 8 stress. Malformed JSON stdin does not crash
+# 8 stress. Malformed JSON stdin does not crash, and a hook whose input cannot be read never lets the command through (#240)
 OUT="$(printf '%s' '{not valid json [[[ command : oops }}}' | bash "$GUARD" 2>&1)"; RC=$?
-[ "$RC" -eq 0 ] && ok "Malformed JSON stdin fail-open" || bad "Malformed JSON stdin (got $RC)"
+[ "$RC" -eq 2 ] && grep -q 'NOT CHECKED. The hook input' <<<"$OUT" && ok "Malformed JSON stdin is refused with its reason" || bad "Malformed JSON stdin is refused with its reason (got $RC)"
 
 # 9 stress. Empty stdin does not hang or crash. /tmp may hold no app at all, which is exit 1 (not checked).
 OUT="$(printf '' | bash "$GUARD" /tmp 2>&1)"; RC=$?
@@ -852,9 +852,9 @@ OUT="$(printf '{"command":"fastlane pilot upload"}' | CLAUDE_PROJECT_DIR="$D" ba
 grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-10 top-level command key is read" || bad "610-10 top-level command key is read (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
-# 73 malformed JSON payload fails open, silently
+# 73 malformed JSON payload is refused with its reason, never passed in silence (#240)
 OUT="$(printf '{"tool_input":{"command":"fastlane deliver' | bash "$GUARD" 2>&1)"; RC=$?
-[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "610-11 malformed payload fails open silently" || bad "610-11 malformed payload fails open silently (rc=$RC out=$OUT)"
+[ "$RC" -eq 2 ] && grep -q 'NOT CHECKED. The hook input' <<<"$OUT" && ok "610-11 malformed payload is refused with its reason" || bad "610-11 malformed payload is refused with its reason (rc=$RC out=$OUT)"
 
 # 74 a non-string command (object) fails open, silently
 OUT="$(printf '{"tool_input":{"command":{"nested":true}}}' | bash "$GUARD" 2>&1)"; RC=$?
@@ -908,11 +908,11 @@ for tier in "$PATH" "$NOJQ" "$NOTOOLS"; do
 done
 rm -rf "$D"
 
-# 81 a malformed payload with a trigger under a sibling key stays silent when a real parser is installed
+# 81 a malformed payload with a trigger under a sibling key is refused, and never scanned as that sibling's command
 D="$(mk_ios_bad)"
 for tier in "$PATH" "$NOJQ"; do
   OUT="$(printf '%s' "$P_META_BROKEN" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  [ -z "$OUT" ] && [ "$RC" -eq 0 ] && ok "610-19 malformed payload never scans a sibling key (tier=${tier##*/})" || bad "610-19 malformed payload never scans a sibling key (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  ! grep -q 'App Store Compliance Guard ==' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-19 malformed payload never scans a sibling key (tier=${tier##*/})" || bad "610-19 malformed payload never scans a sibling key (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 rm -rf "$D"
 
@@ -1075,7 +1075,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 for tier in "$PATH" "$NOJQ"; do
   OUT="$(printf '%s' "$P_TWO_DOCS" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  [ -z "$OUT" ] && [ "$RC" -eq 0 ] && ok "610-36 concatenated documents stay silent (tier=${tier##*/})" || bad "610-36 concatenated documents stay silent (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  grep -q 'NOT CHECKED' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-36 concatenated documents are refused as unreadable (tier=${tier##*/})" || bad "610-36 concatenated documents are refused as unreadable (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 rm -rf "$D"
 
@@ -1182,11 +1182,11 @@ OUT="$(printf '%s' "$P_QUOTED" | PATH="$SHIM" CLAUDE_PROJECT_DIR="$D" bash "$GUA
 grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-46 python3 that fails on real input falls through" || bad "610-46 python3 that fails on real input falls through (rc=$RC bytes=${#OUT})"
 rm -rf "$SHIM"
 
-# 109 a genuinely invalid payload rejected by python3 stays silent (rejection is authoritative, not a crash)
+# 109 a genuinely invalid payload rejected by python3 is refused (rejection is authoritative, not a crash)
 SHIM="$(mk_shim_path jq '#!/bin/sh
 exit 2' python3)"
 OUT="$(printf '{"tool_input":{"command":"fastlane deliver' | PATH="$SHIM" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-[ -z "$OUT" ] && [ "$RC" -eq 0 ] && ok "610-47 python3 rejecting invalid JSON stays silent" || bad "610-47 python3 rejecting invalid JSON stays silent (rc=$RC bytes=${#OUT})"
+grep -q 'NOT CHECKED. The hook input' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-47 python3 rejecting invalid JSON is refused" || bad "610-47 python3 rejecting invalid JSON is refused (rc=$RC bytes=${#OUT})"
 rm -rf "$SHIM"
 
 # 110 PYTHONIOENCODING=ascii never drops a command with a non-ASCII path on the python3 tier
@@ -4061,6 +4061,114 @@ OUT="$(secure_storage "$D")"
 printf 'let d = UserDefaults.standard\nfunc save(_ t: String) { d.set(t, forKey: "accessToken") }\n' > "$D/App/S.swift"
 OUT="$(secure_storage "$D")"
 grep -q 'Plain UserDefaults' <<<"$OUT" && grep -q 'S.swift:2' <<<"$OUT" && ok "SS-6 a token written to UserDefaults is reported with its file and line" || bad "SS-6 a token written to UserDefaults is reported with its file and line ($OUT)"
+rm -rf "$D"
+
+# ===== Read-only audit of 2026-12-22. Each case below failed before its fix, with a control beside it =====
+mk_android_ok() {  # an Android app the guard reads completely, with no critical or high finding
+  local d; d="$(mktemp -d)"; mkdir -p "$d/app/src/main"
+  printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>' > "$d/app/src/main/AndroidManifest.xml"
+  printf 'plugins { id("com.android.application") }\nandroid { defaultConfig { targetSdk = 36 }\nbuildTypes { release { isMinifyEnabled = false } } }\n' > "$d/app/build.gradle.kts"
+  printf 'class A { val policy = "https://app.com/privacy-policy" }\n' > "$d/app/src/main/A.kt"
+  echo "$d"
+}
+
+# #251 a Gradle cache in the project is not the app
+D="$(mk_android_ok)"; BEFORE="$(bash "$GUARD" "$D" 2>&1)"
+mkdir -p "$D/.gradle/caches/transforms/dummy" "$D/node_modules/lib/android" "$D/lib"
+printf 'android { buildTypes { release { minifyEnabled true } } }\n' | tee "$D/.gradle/caches/transforms/dummy/build.gradle" > "$D/node_modules/lib/android/build.gradle"
+OUT="$(bash "$GUARD" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && grep -q 'Coverage. complete' <<<"$OUT" && ! grep -q 'GOOGLE-TARGET-API' <<<"$OUT" && ok "251-1 a Gradle cache never stands in for the app's target SDK" || bad "251-1 a Gradle cache never stands in for the app's target SDK (rc=$RC)"
+grep -q 'ANDROID-R8-OPTIMIZATION-MISSING' <<<"$OUT" && ok "251-2 a cache or a dependency never answers for the app's R8 setting" || bad "251-2 a cache or a dependency never answers for the app's R8 setting"
+[ "$(grep '^  \[' <<<"$BEFORE")" = "$(grep '^  \[' <<<"$OUT")" ] && ok "251-3 the findings are those of the project without a cache" || bad "251-3 the findings are those of the project without a cache"
+printf 'plugins { id("com.android.library") }\nandroid { buildTypes { release { isMinifyEnabled = true } } }\n' > "$D/lib/build.gradle.kts"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -q 'ANDROID-R8-OPTIMIZATION-MISSING' <<<"$OUT" && ok "251-4 a library module's R8 setting is not the app's" || bad "251-4 a library module's R8 setting is not the app's"
+sed -i.bak 's/isMinifyEnabled = false/isMinifyEnabled = true/' "$D/app/build.gradle.kts"; rm -f "$D/app/build.gradle.kts.bak"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+! grep -q 'ANDROID-R8-OPTIMIZATION-MISSING' <<<"$OUT" && ok "251-5 control. the app module's own R8 setting counts" || bad "251-5 control. the app module's own R8 setting counts"
+rm -rf "$D"
+
+# #250 the lower-case names a real Stripe or PayPal dependency has
+D="$(mk_android_ok)"
+printf 'dependencies { implementation("com.stripe:stripe-android:21.0.0") }\n' >> "$D/app/build.gradle.kts"
+OUT="$(bash "$GUARD" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 2 ] && grep -A1 'GOOGLE-PLAY-BILLING' <<<"$OUT" | grep -q 'build.gradle.kts:4' && ok "250-1 a com.stripe dependency alone is an external payment" || bad "250-1 a com.stripe dependency alone is an external payment (rc=$RC)"
+printf 'dependencies { implementation("com.android.billingclient:billing:8.0.0") }\n' >> "$D/app/build.gradle.kts"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+! grep -q 'GOOGLE-PLAY-BILLING' <<<"$OUT" && ok "250-2 control. beside Play Billing it is not reported" || bad "250-2 control. beside Play Billing it is not reported"
+rm -rf "$D"
+D="$(mk_android_ok)"
+printf 'import com.stripe.android.PaymentConfiguration\n' > "$D/app/src/main/B.kt"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -q 'GOOGLE-PLAY-BILLING' <<<"$OUT" && ok "250-3 a com.stripe import is an external payment" || bad "250-3 a com.stripe import is an external payment"
+printf 'val stripeWidth = 4 // a stripe drawn on the card\nval pinstripe = listOf("stripe")\n' > "$D/app/src/main/B.kt"
+printf '// implementation("com.stripe:stripe-android:21.0.0")\n' >> "$D/app/build.gradle.kts"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+! grep -q 'GOOGLE-PLAY-BILLING' <<<"$OUT" && ok "250-4 a drawn stripe and a commented-out dependency are not payments" || bad "250-4 a drawn stripe and a commented-out dependency are not payments"
+rm -rf "$D"
+D="$(mk_ios_clean)"; sed -i.bak 's/import StoreKit//; s/func restorePurchases(){}//; /SKProduct/d' "$D/App/"*.swift; rm -f "$D/App/"*.bak
+mkdir -p "$D/App.xcodeproj"; printf 'repositoryURL = "https://github.com/stripe/stripe-ios";\n' > "$D/App.xcodeproj/project.pbxproj"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -q 'APPLE-3.1.1-EXTERNAL-PAYMENT' <<<"$OUT" && ok "250-5 the stripe-ios package is an external payment" || bad "250-5 the stripe-ios package is an external payment"
+rm -f "$D/App.xcodeproj/project.pbxproj"
+
+# #253 a name that only a comment mentions is not a use of it
+printf 'struct S {\n  func buy() { } // Stripe checkout for coins\n  func old() { /* PayPal */ }\n}\n' > "$D/App/Pay.swift"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+! grep -q 'APPLE-3.1.1-EXTERNAL-PAYMENT' <<<"$OUT" && ok "253-1 Stripe in a trailing comment is not an external payment" || bad "253-1 Stripe in a trailing comment is not an external payment"
+printf 'struct S {\n  func buy() { } // Stripe checkout for coins\n  let u = "https://x.app//a"; let s = StripeAPI.shared\n}\n' > "$D/App/Pay.swift"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -A1 'APPLE-3.1.1-EXTERNAL-PAYMENT' <<<"$OUT" | grep -q 'App/Pay.swift:3' && ok "253-2 control. a real call is reported at its own line, past the comment" || bad "253-2 control. a real call is reported at its own line, past the comment"
+rm -rf "$D"
+D="$(mk_ios_clean)"; printf '{"dependencies":{"@capacitor/core":"7.0.0"}}' > "$D/package.json"
+printf 'class O { func old() { } // UIWebView was removed\n}\n' > "$D/App/O.swift"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+! grep -q 'IONIC-UIWEBVIEW-DEPRECATED' <<<"$OUT" && ok "253-3 UIWebView in a trailing comment is not a use of it" || bad "253-3 UIWebView in a trailing comment is not a use of it"
+printf 'class O { // UIWebView was removed\n let w = UIWebView()\n}\n' > "$D/App/O.swift"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -A1 'IONIC-UIWEBVIEW-DEPRECATED' <<<"$OUT" | grep -q 'App/O.swift:2' && ok "253-4 control. a UIWebView in the code is reported at its line" || bad "253-4 control. a UIWebView in the code is reported at its line"
+rm -rf "$D"
+
+# #254 a button titled Allow in a file that asks for a permission
+D="$(mk_ios_clean)"
+printf 'import AVFoundation\nstruct V { var b: some View {\n  Button(\n    "Allow Camera") { AVCaptureDevice.requestAccess(for: .video) { _ in } }\n} }\n' > "$D/App/Pre.swift"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -A1 'APPLE-5.1.1-PRE-PROMPT-ALLOW-BUTTON' <<<"$OUT" | grep -q 'App/Pre.swift:4' && ok "254-1 a SwiftUI Allow button beside a permission request is reported" || bad "254-1 a SwiftUI Allow button beside a permission request is reported"
+printf 'import AVFoundation\nstruct V { var b: some View {\n  Button("Continue") { AVCaptureDevice.requestAccess(for: .video) { _ in } } // was Button("Allow")\n  Text("Allow")\n} }\n' > "$D/App/Pre.swift"
+printf 'struct T { var b: some View { Button("Allow") { on.toggle() } } }\n' > "$D/App/Toggle.swift"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+! grep -q 'PRE-PROMPT-ALLOW-BUTTON' <<<"$OUT" && ok "254-2 a comment, a label, and a button away from any request are not reported" || bad "254-2 a comment, a label, and a button away from any request are not reported"
+rm -f "$D/App/Toggle.swift"; printf '{"dependencies":{"react-native":"0.80.0"}}' > "$D/package.json"
+printf 'const go = () => Camera.requestCameraPermissionsAsync();\nexport default () => <Button\n  onPress={() => go()}\n  title="Allow access" />;\n' > "$D/Pre.tsx"
+OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -A1 'APPLE-5.1.1-PRE-PROMPT-ALLOW-BUTTON' <<<"$OUT" | grep -q 'Pre.tsx:4' && ok "254-3 a React Native Allow button is reported" || bad "254-3 a React Native Allow button is reported"
+grep 'APPLE-2.3-AGE-RATING-2026' <<<"$OUT" | grep -q 'Manual check, listed on every run' && ok "254-4 the age rating line says it is a manual check" || bad "254-4 the age rating line says it is a manual check"
+rm -rf "$D"
+
+# #255 a high finding never passes a submit hook. Run by hand the exit code stays 0 and the verdict is REVIEW.
+D="$(mk_ios_clean)"; printf 'let copy = "lorem ipsum dolor"\n' > "$D/App/Copy.swift"
+P_SUBMIT='{"tool_input":{"command":"fastlane deliver --submit"}}'
+OUT="$(bash "$GUARD" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && grep -q '^REVIEW\. 0 critical, but 1 high' <<<"$OUT" && ok "255-1 by hand a high finding is REVIEW with exit 0" || bad "255-1 by hand a high finding is REVIEW with exit 0 (rc=$RC)"
+ERR="$(printf '%s' "$P_SUBMIT" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1 >/dev/null)"; RC=$?
+[ "$RC" -eq 2 ] && grep -q 'The submit command was not allowed' <<<"$ERR" && ok "255-2 a submit hook refuses a high finding and says why" || bad "255-2 a submit hook refuses a high finding and says why (rc=$RC)"
+OUT="$(printf '%s' "$P_SUBMIT" | APP_STORE_GUARD_OK=1 CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && grep -q 'APP_STORE_GUARD_OK set. High findings' <<<"$OUT" && ok "255-3 the override allows it and is named" || bad "255-3 the override allows it and is named (rc=$RC)"
+OUTJ="$(printf '{"hook_event_name":"beforeShellExecution","command":"fastlane deliver","cwd":"%s"}' "$D" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>/dev/null)"; RC=$?
+[ "$RC" -eq 2 ] && grep -q '"permission":"deny"' <<<"$OUTJ" && grep -q '1 high rejection risk' <<<"$OUTJ" && grep -q 'BOTH-PLACEHOLDER' <<<"$OUTJ" && ok "255-4 Cursor is told to deny, with the finding's ID" || bad "255-4 Cursor is told to deny, with the finding's ID (rc=$RC out=$OUTJ)"
+rm -f "$D/App/Copy.swift"
+OUT="$(printf '%s' "$P_SUBMIT" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && ok "255-5 control. without a high finding the submit goes on" || bad "255-5 control. without a high finding the submit goes on (rc=$RC)"
+
+# #240 a hook input that cannot be read is refused on Cursor's own terms too, and a call that is no shell command is not
+OUTJ="$(printf '{"hook_event_name":"beforeShellExecution","command":"fastlane del' | bash "$GUARD" 2>/dev/null)"; RC=$?
+[ "$RC" -eq 2 ] && grep -q '"permission":"deny".*could not be read' <<<"$OUTJ" && ok "240-1 Cursor is told to deny an unreadable input" || bad "240-1 Cursor is told to deny an unreadable input (rc=$RC out=$OUTJ)"
+for p in '{"tool_name":"Read","tool_input":{"file_path":"/x"}}' '{"tool_name":"Bash","tool_input":{}}'; do
+  OUT="$(printf '%s' "$p" | bash "$GUARD" 2>&1)"; RC=$?
+  [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "240-2 control. a readable call with no shell command stays silent" || bad "240-2 control. a readable call with no shell command stays silent (rc=$RC)"
+done
+OUT="$(cd "$D" && printf '%s' '{broken' | bash "$GUARD" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && ok "240-3 control. a folder given by hand is scanned whatever is on stdin" || bad "240-3 control. a folder given by hand is scanned whatever is on stdin (rc=$RC)"
 rm -rf "$D"
 
 echo ""

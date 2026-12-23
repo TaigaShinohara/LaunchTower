@@ -1,6 +1,6 @@
 {
   "version": "2.5.7",
-  "updated": "2026-12-15",
+  "updated": "2026-12-23",
   "description": "Machine readable taxonomy of App Store and Google Play rejection patterns. Drives the pre submission guard. Each pattern carries a platform, the cited guideline or policy, a severity, an automatable detection signal, and the fix.",
   "sources": [
     "https://developer.apple.com/app-store/review/guidelines/",
@@ -1009,12 +1009,30 @@
       "fix": "Keep each metadata field within its limit and remove emoji, all caps, and ranking or price claims from the title and icon."
     },
     {
+      "id": "BOTH-PLACEHOLDER",
+      "platform": "both",
+      "guideline": "Apple 2.1(a), Google Metadata",
+      "title": "Placeholder text left in the sources or the listing",
+      "severity": "high",
+      "detection": "Automated in two places. The guard flags markers a reviewer would see in the app's sources (lorem ipsum, example.com, YOUR_..._KEY, INSERT_..._HERE, dummy text). scripts/metadata-audit.py flags placeholder words in listing fields and names the field. The words placeholder, TODO and FIXME alone are not flagged in sources, because they are ordinary code.",
+      "signals": [
+        "lorem ipsum",
+        "example.com",
+        "example.org",
+        "dummy text"
+      ],
+      "fix": "Replace the placeholder text and assets with the real content. In sources, a documentation address used only in a test or a comment can stay; confirm it never reaches a screen.",
+      "source_url": "https://developer.apple.com/app-store/review/guidelines/",
+      "verified_on": "2026-12-23",
+      "source_note": "Read on 2026-12-23. Guideline 2.1(a) says placeholder text, empty websites and other temporary content should be scrubbed before submission. For Google, the Metadata section of the Developer Program Policy (https://support.google.com/googleplay/android-developer/answer/18977446) does not allow misleading, improperly formatted or non-descriptive metadata; it does not name placeholder text, so the Google side is this playbook's reading for listings only."
+    },
+    {
       "id": "BOTH-SDK-SUPPLY-CHAIN",
       "platform": "both",
       "guideline": "SDK responsibility",
       "title": "Third party SDK violates policy on the developer's behalf",
       "severity": "high",
-      "detection": "A bundled SDK requests permissions, tracks users, or behaves in ways the app does not declare. The developer is responsible for SDK behavior.",
+      "detection": "Manual check. A bundled SDK requests permissions, tracks users, or behaves in ways the app does not declare. The developer is responsible for SDK behavior.",
       "signals": [],
       "fix": "Vet every SDK, keep them current, and remove any that collect or share data the app does not declare."
     },
@@ -1961,7 +1979,7 @@
       "guideline": "2.3.14",
       "title": "Creative asset with pricing, unverifiable claims, or misleading references",
       "severity": "medium",
-      "detection": "A creative asset (the App Store product page header or search result artwork, new in guideline 2.3.14 on 16 October 2026) shows specific or discounted pricing, an unverifiable product claim, a reference to another app meant to mislead, content not suitable for all audiences, or art unrelated to the app's content, functionality, or brand. Checked by hand, creative assets live in App Store Connect, not in the project.",
+      "detection": "Manual check. A creative asset (the App Store product page header or search result artwork, new in guideline 2.3.14 on 16 October 2026) shows specific or discounted pricing, an unverifiable product claim, a reference to another app meant to mislead, content not suitable for all audiences, or art unrelated to the app's content, functionality, or brand. Checked by hand, creative assets live in App Store Connect, not in the project.",
       "fix": "Keep creative assets about the app or its brand, appropriate for all audiences, with no prices, discounts, ranking or unverifiable claims, and no references to other apps. Follow Apple's asset guidelines. Source. https://developer.apple.com/news/?id=92th7e5i"
     },
     {
@@ -1970,7 +1988,7 @@
       "guideline": "2.5.19",
       "title": "Hidden, dormant, or undocumented feature, or bait-and-switch after review",
       "severity": "critical",
-      "detection": "The binary carries functionality App Review cannot see or that the user is not told about, such as a server flag that turns on a different app after approval, a secret gesture or menu, or code obfuscated to hide a feature. Guideline 2.5.19, added 16 October 2026, moves this policy out of 2.3.1 and names bait-and-switch (misrepresenting functionality during review, then adding features after approval). Checked by hand, a remote flag alone is not a violation.",
+      "detection": "Manual check. The binary carries functionality App Review cannot see or that the user is not told about, such as a server flag that turns on a different app after approval, a secret gesture or menu, or code obfuscated to hide a feature. Guideline 2.5.19, added 16 October 2026, moves this policy out of 2.3.1 and names bait-and-switch (misrepresenting functionality during review, then adding features after approval). Checked by hand, a remote flag alone is not a violation.",
       "fix": "Ship every feature visible to review, describe each one in Notes for Review, keep remote configuration to tuning and staged rollout of reviewed features, and never obfuscate code to hide functionality. A violation is grounds for removal from the App Store and termination of the developer account. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul"
     },
     {
@@ -1979,7 +1997,7 @@
       "guideline": "5",
       "title": "App that facilitates human trafficking or the exploitation of children",
       "severity": "critical",
-      "detection": "Since 16 October 2026 the Legal section states that apps found to facilitate human trafficking or the exploitation of children are reported to the authorities, removed from the App Store, and blocked from alternative distribution. The risk sits with marketplaces, classifieds, escort or companion listings, anonymous contact, and any surface where adults reach minors. Checked by hand.",
+      "detection": "Manual check. Since 16 October 2026 the Legal section states that apps found to facilitate human trafficking or the exploitation of children are reported to the authorities, removed from the App Store, and blocked from alternative distribution. The risk sits with marketplaces, classifieds, escort or companion listings, anonymous contact, and any surface where adults reach minors. Checked by hand.",
       "fix": "Moderate listings and messaging for trafficking and child exploitation signals, verify ages where adults can reach minors, report CSAM to NCMEC as US law requires, and keep the reporting path from guideline 1.2. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul"
     },
     {

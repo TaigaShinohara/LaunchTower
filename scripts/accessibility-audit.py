@@ -7,7 +7,7 @@ import argparse
 
 # List of directory names to ignore during scan
 IGNORE_DIRS = {
-    "node_modules", "Pods", ".git", "build", "DerivedData", "vendor",
+    "node_modules", "Pods", ".git", ".gradle", ".build", "build", "DerivedData", "vendor",
     ".dart_tool", ".toolchains", ".fvm", "Carthage", "androidTest", "__tests__"
 }
 

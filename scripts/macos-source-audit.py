@@ -11,7 +11,7 @@ import plistlib
 import re
 from urllib.parse import urlsplit
 
-EXCLUDED = {".git", ".build", ".local", "build", "DerivedData", "node_modules", "Pods",
+EXCLUDED = {".git", ".build", ".local", "build", "DerivedData", ".gradle", "node_modules", "Pods",
             "vendor", "Carthage", ".venv", "venv", "Tests", "tests", "test", "__tests__"}
 EXTENSIONS = {".swift", ".m", ".mm", ".h", ".plist", ".pbxproj", ".xcproj", ".entitlements", ".xcprivacy", ".xcconfig", ".strings", ".xcstrings", ".stringsdict"}
 PLATFORM_FILES = {"AndroidManifest.xml", "build.gradle", "build.gradle.kts", "pubspec.yaml", "package.json", "config.xml"}

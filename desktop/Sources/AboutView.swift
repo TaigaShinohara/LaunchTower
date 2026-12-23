@@ -9,6 +9,15 @@ struct AboutView: View {
         return story.split(separator: "\n").map(String.init)
     }()
 
+    /// アプリに同梱した NOTICE（原作者、著作権、ライセンス）。desktop/build.sh が LaunchTowerTools に入れる。
+    private static let notice: String = {
+        guard let url = Bundle.main.url(forResource: "NOTICE", withExtension: nil, subdirectory: "LaunchTowerTools"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return "同梱の著作権表示を読み込めませんでした。"
+        }
+        return text
+    }()
+
     var body: some View {
         ScrollViewReader { proxy in
         ScrollView {
@@ -24,6 +33,16 @@ struct AboutView: View {
                     }
                 }
                 Text(TrademarkNotice.text).font(.callout).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? "")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if let license = URL(string: "https://openroots.org/licenses/ora/2.3/legalcode.txt") {
+                        Link("ライセンスの全文を開く（英語）", destination: license).font(.callout)
+                    }
+                    DisclosureGroup("著作権とライセンスの表示（NOTICE、英語）") {
+                        Text(Self.notice).font(.callout)
+                    }
+                }
                 Divider()
                 Text("今できること").font(.title2.bold())
                 Text("iOS・iPadOS、Android、macOS の配信準備を、このMacで管理します。照会や下書きの対応範囲はストアによって異なります。")
@@ -45,7 +64,7 @@ struct AboutView: View {
                 }
             }
             .frame(maxWidth: 590, alignment: .leading)
-            .font(.system(size: 16))
+            .font(.title3)
             .lineSpacing(5)
             .textSelection(.enabled)
             .padding(32)

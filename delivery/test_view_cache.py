@@ -36,6 +36,16 @@ class ArtifactRecordTests(unittest.TestCase):
         self.release = {"id": "view/ios/1.0/1/production", "app": "view", "platform": "ios", "track": "production",
                         "artifact": str(self.artifact), "version": "1.0", "build": "1"}
         self.calls = []
+        # These artifacts were written a moment ago. A record is kept only for a file that has settled, so call them settled.
+        self.settle = patch.object(launchtower, "DIGEST_SETTLED_NS", 0)
+        self.settle.start()
+        self.addCleanup(self.settle.stop)
+
+    def test_an_artifact_written_a_moment_ago_is_not_recorded(self):
+        with patch.object(launchtower, "DIGEST_SETTLED_NS", 3 * 10**9):
+            self.status(memo={})
+            self.status(memo={})
+        self.assertEqual(len(self.calls), 2)
 
     def identity(self, path, target, jdk=None):
         self.calls.append((Path(path), jdk))

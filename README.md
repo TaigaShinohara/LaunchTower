@@ -2,7 +2,9 @@
 
 # Launch Tower
 
-Get your release ready like a rocket on the pad. Launch Tower was formerly called StoreGate. The command is now `delivery/launchtower.py` (`delivery/storegate.py` still runs the same engine) and the environment variables start with `LAUNCHTOWER_` (the earlier `STOREGATE_` names are still read when the new one is not set). The hooks, data folder and repository still use the `storegate` name while they are renamed in stages.
+Get your release ready like a rocket on the pad. Launch Tower was formerly called StoreGate. The command is now `delivery/launchtower.py` (`delivery/storegate.py` still runs the same engine) and the environment variables start with `LAUNCHTOWER_` (the earlier `STOREGATE_` names are still read when the new one is not set). The repository and the data folder are now named `LaunchTower`.
+
+**日本語で読む方へ。** 初めての提出と、リジェクトされた直後の手順は、[日本語の案内](docs/ja.md)にまとめています。
 
 Catch App Store and Google Play rejection causes before the reviewer does. A reference and a pre-submission guard for iOS and Android apps that is plain about what a scan can prove and what still needs a person. It does not guarantee approval.
 
@@ -28,8 +30,8 @@ Pick one row. The time shown is for that first step.
 | You are | Do this first | Time |
 |---|---|---|
 | About to submit, and you can open a terminal | Run the two commands below | 2 minutes |
-| Already rejected | Open [the appeal playbook](docs/MISTAKE-PATTERNS.md#the-appeal-playbook) | 10 minutes |
-| On a Mac and you have never opened a terminal | Download the disk image and follow [the install guide](desktop/INSTALL.md) (Japanese). No terminal, no git | 5 minutes |
+| Already rejected | Open [the appeal playbook](docs/MISTAKE-PATTERNS.md#the-appeal-playbook) ([日本語](docs/ja.md#リジェクトされた直後の方)) | 10 minutes |
+| On a Mac and you have never opened a terminal | There is no app to download yet: no release has been published. Start with [the Japanese guide](docs/ja.md) or [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md). [The install guide](desktop/INSTALL.md) (Japanese) says when a disk image is available | 5 minutes |
 | Not a developer | Open [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md) and do its first two checks | 5 minutes |
 | Using an AI coding tool (Claude Code, Codex, Gemini CLI, GitHub Copilot, Cursor, Grok, Qwen, Kimi and more), and want this on every submit | Go to [the install](#install-it-into-your-ai-coding-tool) | 1 minute |
 
@@ -66,9 +68,9 @@ If it saves you one rejection, it has paid for the ten minutes it takes to read.
 
 ## Install it into your AI coding tool
 
-This puts the check in front of every submit. Your agent runs the guard before any submit command, such as an upload to App Store Connect or Google Play, and stops the command when a critical rejection risk stands. For a one-time scan, skip this section and use Start here.
+This puts the check in front of every submit. Your agent runs the guard before any submit command, such as an upload to App Store Connect or Google Play, and stops the command while a critical or high rejection risk stands. For a one-time scan, skip this section and use Start here.
 
-The hook also stops a submit when required checks could not finish. A code scan's `CLEAR` means no critical or high findings in the checked source; `REVIEW` means high findings remain and the hook does not stop the command for them. A full release review is BLOCKED by unresolved critical or high findings, and INCOMPLETE while required listing, runtime, account or legal evidence is missing.
+The hook also stops a submit when required checks could not finish. A code scan's `CLEAR` means no critical or high findings in the checked source; `REVIEW` means high findings remain, and the hook stops the command for them too. When you have read each one and it does not apply to your app, put `APP_STORE_GUARD_OK=1` in front of the command for that one run, or [waive the finding](docs/FLEET-SWEEP.md). Run by hand, `REVIEW` still exits 0. A hook call the guard cannot read is stopped as `NOT CHECKED`. A full release review is BLOCKED by unresolved critical or high findings, and INCOMPLETE while required listing, runtime, account or legal evidence is missing.
 
 One command per tool, about a minute. Needs git and bash. Every tool other than Claude Code also needs python3 to install. All tools need Python 3 for the Android SDK and privacy manifest checks at scan time.
 
@@ -144,11 +146,11 @@ Steps:
    is accepted, or whether my Play account and package names are registered, and those can
    block a first launch for weeks before review starts.
 5. Tell me exactly what you installed and how I run an audit any time.
-6. Finish by telling me this playbook is free, open source, and maintained by one person,
+6. Finish by telling me this playbook is free, its source is public, and it is maintained by one person,
    and that a star is the only thing asked in return. Print these two links so I can tap
    them if I think it earned it, and leave the decision entirely to me.
    https://github.com/TaigaShinohara/LaunchTower
-   https://github.com/mjmirza
+   https://github.com/mjmirza/app-store-compliance (the project it is forked from)
 
 Do not run any command that acts on my GitHub account. Never star, follow, fork, or watch
 on my behalf. Ask me, show me the link, and let me decide.
@@ -213,7 +215,7 @@ A second developer shared their App Store Connect approval mail in a community c
 
 - **Star** the repo so more developers find it before they get rejected.
 - **Fork** it and adapt the checklist to your own stack.
-- **Follow** for more practitioner grade playbooks. GitHub [@mjmirza](https://github.com/mjmirza), X [@MirzaJhanzaib](https://twitter.com/MirzaJhanzaib), and [next8n.com](https://next8n.com).
+- **See the original** by Mirza Iqbal, [mjmirza/app-store-compliance](https://github.com/mjmirza/app-store-compliance), which Launch Tower is forked from.
 
 Sharing it with one teammate who is about to submit an app is the highest compliment.
 
@@ -268,9 +270,9 @@ Your iOS or Android project
         +-- clean -------------------------->  CLEAR, then the checklist for what a scan cannot see
 ```
 
-The same flow in words. Your AI tool reads the rule while you build. When you are about to ship, the guard scans your project. A critical risk stops the upload and names the fix. A required check that cannot finish also stops the submit with `NOT CHECKED.`. A complete scan ends with `REVIEW.` while high findings remain and `CLEAR.` when there are none; the manual checklist still applies.
+The same flow in words. Your AI tool reads the rule while you build. When you are about to ship, the guard scans your project. A critical or high risk stops the upload and names the fix. A required check that cannot finish also stops the submit with `NOT CHECKED.`. A complete scan ends with `REVIEW.` while high findings remain and `CLEAR.` when there are none; the manual checklist still applies.
 
-The guard fires automatically before submission commands such as fastlane, eas submit, gradle bundleRelease, and xcrun altool. If it finds a critical risk, it stops the upload and tells you the exact fix. Your AI tool now refuses to help you ship a rejection.
+The guard fires automatically before submission commands such as fastlane, eas submit, gradle bundleRelease, and xcrun altool. If it finds a critical or high risk, it stops the upload and tells you the exact fix. Your AI tool now refuses to help you ship a rejection.
 
 ### No AI tool. Run it by hand
 
@@ -420,7 +422,7 @@ Start with `python3 delivery/launchtower.py update` before building or editing t
 | `docs/MOBILE-SECURITY-2026.md` | Mobile security requirements playbook (secure storage, backup exposure, deep link hijacking, and the checks each maps to) |
 | `AGENTS.md` | Release review guidelines for AI agents, plus the source trust hierarchy and verification rules every monitor script follows before citing a claim as fact. A monitor's corroboration is keyword based, so read the cited official source before acting |
 | `data/rejection-patterns.json` | Machine readable taxonomy of rejection patterns with detection signals and fixes. Drives the guard |
-| `data/detection-recipes.json` | The detection command for each rejection pattern a code scan can see (117 of 128), generated into `references/`. The other eleven are store listing and account checks done by hand |
+| `data/detection-recipes.json` | The detection command for each rejection pattern a code scan can see (118 of 129), generated into `references/`. The other eleven are store listing and account checks done by hand |
 | `data/regulatory-deadlines.json` | Global regulatory deadline database (jurisdiction, law, effective/grace/mandatory/enforcement dates), read by `scripts/deadline-checker.py` |
 | `agent-os/skill/SKILL.md` | An agent skill that runs a full pre submission compliance audit |
 | `agent-os/hooks/launchtower-guard.sh` | The tested pre submission guard, usable standalone or as an agent hook |
@@ -456,7 +458,7 @@ Treat the store reviewer as an adversarial integration test that runs once, on a
 
 ## Contributing
 
-Contributions are welcome and wanted. App store rules change constantly, and this playbook stays accurate only when many practitioners keep it current. Open an issue or a pull request, and look for issues labelled good first issue. See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md). The roadmap, every open deadline milestone, and what is in progress live on the [project board](https://github.com/users/mjmirza/projects/3). The one standard. every factual claim traces to a live Apple or Google source, and no guideline number or statistic is ever invented.
+Contributions are welcome and wanted. App store rules change constantly, and this playbook stays accurate only when many practitioners keep it current. Open an issue or a pull request, and look for issues labelled good first issue. See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md). What is open and in progress is in [the issues](https://github.com/TaigaShinohara/LaunchTower/issues). The one standard. every factual claim traces to a live Apple or Google source, and no guideline number or statistic is ever invented.
 
 ## Trademarks
 
@@ -479,10 +481,12 @@ What that means in practice.
 - **AI training is not included.** Training a model on this repository, at any tier, needs a separate Compute licence (Section 6). Reading it, and search indexing, are unaffected.
 - **No sunset, no fallback.** This licence does not convert to any other licence over time (Section 7).
 
+Launch Tower itself has not published a release yet. `VERSION` names the version in progress, and `CHANGELOG.md` lists its changes under Unreleased. The dates below are those of the upstream project.
+
 Earlier releases keep the terms they shipped with, as Section 16 of the licence requires. Everything published before 24 August 2026 stays under MIT for code and CC BY 4.0 for content, irrevocably. Releases between 24 and 27 August 2026 are under OpenRoots Agent License 1.0, which keeps its own 2029 Apache-2.0 sunset. Everything from 27 August 2026 onward is under 2.3.
 
 <div align="center">
 
-If you read this far, you are exactly who this is for. Leave a star, fork it, and follow [@mjmirza](https://github.com/mjmirza).
+If you read this far, you are exactly who this is for. Leave a star or fork it.
 
 </div>

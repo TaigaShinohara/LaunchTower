@@ -110,7 +110,9 @@ cursor_reply() {  # $1 exit code about to be returned. Prints the permission JSO
   CURSOR_SENT=1
   if [ "$1" -eq 2 ]; then
     local why="with ${CRIT:-0} critical rejection risk(s)"
-    [ "${CRIT:-0}" -eq 0 ] && why="because the scan did not finish"
+    if [ "${CRIT:-0}" -eq 0 ]; then
+      if [ "${HIGH_HELD:-0}" -eq 1 ]; then why="with ${HIGH:-0} high rejection risk(s)"; else why="${NOT_READ:-because the scan did not finish}"; fi
+    fi
     printf '{"permission":"deny","user_message":"App Store Compliance Guard blocked this submit %s.","agent_message":"Blocked by app-store-compliance-guard %s. Findings or incomplete coverage. %s Fix the findings or restore required checks using the report on stderr, then rerun."}\n' "$why" "$why" "${CURSOR_IDS:-none listed.}"
   else
     printf '{"permission":"allow"}\n'
@@ -118,7 +120,7 @@ cursor_reply() {  # $1 exit code about to be returned. Prints the permission JSO
 }
 
 # Read .tool_input.command as JSON (issue #610). The best installed parser decides. jq, else python3,
-# else a backslash-aware regex. A payload the chosen parser rejects yields no command, so the guard stays silent.
+# else a backslash-aware regex. A payload the chosen parser rejects yields no command, and payload_readable then says why.
 tool_ok() { command -v "$1" >/dev/null 2>&1 && "$@" >/dev/null 2>&1; }   # present AND able to run
 payload_command() {
   local out
@@ -176,6 +178,24 @@ sys.stdout.buffer.write((c or "").encode("utf-8"))' 2>/dev/null)"; rc=$?
   [ -z "$body" ] && return 0
   printf '%s' "$body" | sed -E 's/.*"command"[[:space:]]*:[[:space:]]*"//; s/"$//' | json_unescape
 }
+# No command was found. 0 when the payload is one JSON object (a tool that is not a shell, a call with no command), so
+# there is nothing to judge. 1 when it could not be read: the command is unknown, and unknown is never a pass.
+payload_readable() {
+  local parsed=0
+  if tool_ok jq -n true; then
+    printf '%s' "$STDIN_JSON" | jq -es 'length == 1 and (.[0] | type) == "object"' >/dev/null 2>&1 && return 0
+    parsed=1
+  fi
+  if tool_ok python3 -c pass; then
+    printf '%s' "$STDIN_JSON" | python3 -c '
+import json, sys
+sys.exit(0 if isinstance(json.loads(sys.stdin.buffer.read().decode("utf-8-sig")), dict) else 4)' 2>/dev/null && return 0
+    parsed=1
+  fi
+  [ "$parsed" -eq 0 ] || return 1
+  # Without a parser only the outline can be checked.
+  printf '%s' "$STDIN_JSON" | tr -d '\n\r' | sees -E '^[[:space:]]*[{].*[}][[:space:]]*$'
+}
 # Decodes JSON string escapes on stdin (newline, tab, quote, ASCII \u), for the no-tools tier.
 json_unescape() {
   awk 'BEGIN { hx="0123456789abcdef" }
@@ -230,7 +250,12 @@ if [ -n "$STDIN_JSON" ]; then
       n=length(l); k=0; while (k<n && substr(l,n-k,1)=="\\") k++
       if (k%2==1) { acc=acc substr(l,1,n-1) " "; cont=1 } else { printf "%s%s\n", acc, l; acc="" } }
     END { if (cont) printf "%s\n", acc }' 2>/dev/null)"
-  [ -z "$CMD" ] && exit 0
+  if [ -z "$CMD" ]; then
+    payload_readable && exit 0
+    NOT_READ="because the hook input could not be read"
+    echo "app-store-compliance-guard. NOT CHECKED. The hook input is not one JSON object, so the command in it is unknown and was not allowed. The AI tool may have changed its hook format: update Launch Tower, or remove this hook from the tool's settings to go on without the check." >&2
+    cursor_reply 2; exit 2
+  fi
   # A commit, tag, note, or gh PR or issue message is text. Its quoted -m, --body, or --title value is blanked,
   # Only inside that git or gh segment, never a later command's, and never when the segment holds any substitution.
   IFS= read -r -d '' INERT_AWK <<'INERT'
@@ -1117,6 +1142,43 @@ impl_has() {  # comment-stripped source and HTML only. a .strings, plist or json
   grep_has "$1"
 }
 
+# A file with its comments dropped and its line numbers kept. The findings that stop a release on a name alone (a payment
+# SDK, UIWebView) read this, so a name that only a comment mentions is not taken for a use of it. The comment rules are
+# STRIP_AWK's: where it is not sure that something is a comment, the line stays and is read.
+live_text() {  # $1 file
+  case "$1" in
+    *.swift|*.m|*.mm|*.h|*.kt|*.kts|*.java|*.js|*.jsx|*.ts|*.tsx|*.dart|*.cs|*.rs|*.gradle) awk -v tc=1 "$STRIP_AWK" "$1" 2>/dev/null ;;
+    *.yaml|*.yml|*.toml) awk '{ if ($0 ~ /^[ \t]*#/) print ""; else { if ($0 !~ /["\047]/) sub(/[ \t]#.*$/, ""); print } }' "$1" 2>/dev/null ;;
+    *) cat "$1" 2>/dev/null ;;
+  esac
+}
+live_location() {  # $1 regex. The first file and line that matches outside a comment, or nothing
+  [ -s "$FILELIST" ] || return 0
+  local file n
+  while IFS= read -r file; do
+    n="$(live_text "$file" | grep -En -e "$1" | sed -n '1s/:.*//p')"
+    [ -n "$n" ] && { printf '%s:%s' "$(rel_path "$file")" "$n"; return 0; }
+  done < <(tr '\n' '\0' < "$FILELIST" | xargs -0 grep -EIls -e "$1" 2>/dev/null)
+  return 0
+}
+
+ALLOW_WORDS='"Allow([[:space:]][^"]*)?"'
+ALLOW_BUTTON_RE="(Button[[:space:]]*[(][[:space:]]*|[sS]etTitle[[:space:]]*[(:][[:space:]]*@?)$ALLOW_WORDS|<Button[[:space:]]([^/]|/[^>])*title=[{]?[\"'\`]Allow([[:space:]][^\"'\`]*)?[\"'\`]"
+PERMISSION_CALL_RE='request(Access|WhenInUseAuthorization|AlwaysAuthorization|Authorization|TrackingAuthorization|RecordPermission|Permissions?)[[:space:]]*[(:]|request[A-Za-z]*Permissions?(Async)?[[:space:]]*[(:]|use(Camera|Microphone|MediaLibrary|Foreground|Background|Location)Permissions?[[:space:]]*[(]|PERMISSIONS[.]IOS'
+allow_button_location() {  # the first source file that both titles a button Allow and requests a permission
+  [ -s "$FILELIST" ] || return 0
+  local file text n
+  while IFS= read -r file; do
+    text="$(live_text "$file")"
+    printf '%s\n' "$text" | sees -E "$PERMISSION_CALL_RE" || continue
+    printf '%s\n' "$text" | tr '\n' ' ' | sees -E "$ALLOW_BUTTON_RE" || continue
+    n="$(printf '%s\n' "$text" | grep -En "[\"'\`]Allow([[:space:]][^\"'\`]*)?[\"'\`]" | sed -n '1s/:.*//p')"
+    printf '%s%s' "$(rel_path "$file")" "${n:+:$n}"
+    return 0
+  done < <(grep -E '[.](swift|m|mm|js|jsx|ts|tsx)$' "$FILELIST" | tr '\n' '\0' | xargs -0 grep -EIls -e "[\"'\`]Allow([[:space:]\"'\`])" 2>/dev/null)
+  return 0
+}
+
 # The app's own privacy manifest. A copy under Pods, Carthage, node_modules, SwiftPM or Flutter symlinks is the SDK's,
 # and one under a test folder (AppTests/Fixtures, test/fixtures) is a fixture: the same folders the source scan skips.
 own_privacy_manifest() {
@@ -1383,6 +1445,9 @@ flush_findings() {
 
 # Cross-platform apps reach StoreKit and Play Billing through a plugin, so the native symbols never
 # appear in their source. These are the plugins' own package names.
+# Payment SDKs that are not a store's own billing. Dependencies and imports name Stripe and PayPal in lower case
+# (com.stripe:stripe-android, com.paypal.android). A bare lower-case "stripe" is also a pattern of lines, so it is not read.
+EXT_PAY_RE='Stripe|com\.stripe([.:]|$)|[Ss]tripe-(android|ios|react-native)|flutter_stripe|PayPal|com\.paypal\.|braintree|razorpay'
 XPLAT_IAP='in_app_purchase|purchases_flutter|flutter_inapp_purchase|react-native-iap|react-native-purchases|expo-iap|cordova-plugin-purchase|@revenuecat/purchases-capacitor|UnityEngine\.Purchasing|com\.unity\.purchasing|Plugin\.InAppBilling|tauri-plugin-iap'
 
 # Vendored trees never decide the platform, and the prune applies only below the project root, so a project
@@ -1391,20 +1456,17 @@ find_app() {  # find_app <maxdepth> <find name expression...>
   local depth="$1"; shift
   find "$DIR" -mindepth 1 -maxdepth "$depth" \
     \( -type d \( -path '*/.github/hooks/launchtower' -o -path '*/.github/hooks/storegate' -o -name node_modules -o -name Pods -o -name .git -o -name .build -o -name .local -o -name build -o \( -name dist -not -path '*/src/dist' \) \
-      -o -name DerivedData -o -name vendor -o -name .dart_tool -o -name .toolchains -o -name .fvm -o -name Carthage -o -name .pub-cache \
+      -o -name DerivedData -o -name .gradle -o -name vendor -o -name .dart_tool -o -name .toolchains -o -name .fvm -o -name Carthage -o -name .pub-cache \
       -o -path '*/.claude/worktrees' ${NESTED_PRUNE[@]+"${NESTED_PRUNE[@]}"} ${PLATFORM_PRUNE[@]+"${PLATFORM_PRUNE[@]}"} \) -prune \) \
     -o \( "$@" \) -print 2>/dev/null
 }
 # An agent's git worktree under .claude/worktrees is a copy of this same project, not another app. It is never
 # scanned as its own app root or as part of this one, so a stale copy cannot add or hide findings.
 NESTED_PRUNE=(); PLATFORM_PRUNE=()
-find_tree() {  # find "$DIR" <expr>, the whole tree as before, minus the nested app roots when the root is itself an app
-  find "$DIR" \( -type d \( -path '*/.github/hooks/launchtower' -o -path '*/.github/hooks/storegate' -o -path '*/.claude/worktrees' ${NESTED_PRUNE[@]+"${NESTED_PRUNE[@]}"} ${PLATFORM_PRUNE[@]+"${PLATFORM_PRUNE[@]}"} \) -prune \) -o "$@" 2>/dev/null
-}
 # The files the source scan reads, and the folders it never enters. Shared by the walk of the tree and the walk of a
 # linked folder, so a link reads exactly what a real folder in its place would.
 SRC_PRUNE=( -path '*/.github/hooks/launchtower' -o -path '*/.github/hooks/storegate' -o -name node_modules -o -name Pods -o -name .git -o -name .build -o -name .local -o -name build -o \( -name dist -not -path '*/src/dist' \)
-  -o -name DerivedData -o -name vendor -o -name .dart_tool -o -name .toolchains -o -name .fvm -o -name Carthage
+  -o -name DerivedData -o -name .gradle -o -name vendor -o -name .dart_tool -o -name .toolchains -o -name .fvm -o -name Carthage
   -o -name '*Tests' -o -name androidTest -o -name __tests__ -o -name test -o -name tests
   -o -name integration_test -o -name .venv -o -name venv -o -name site-packages -o -name .pub-cache
   -o -path '*/.claude/worktrees' )
@@ -1446,7 +1508,7 @@ add_linked_sources() {
         if [ -d "$l" ]; then
           # A link named like a folder the scan never enters stays out, as that folder would (issue #657, 657-8)
           case "${l##*/}" in
-            node_modules|Pods|.git|.build|.local|build|DerivedData|vendor|.dart_tool|.toolchains|.fvm|Carthage|androidTest|__tests__|test|tests|integration_test|.venv|venv|site-packages|.pub-cache|*Tests) continue ;;
+            node_modules|Pods|.git|.build|.local|build|DerivedData|.gradle|vendor|.dart_tool|.toolchains|.fvm|Carthage|androidTest|__tests__|test|tests|integration_test|.venv|venv|site-packages|.pub-cache|*Tests) continue ;;
             dist) case "/$rel" in */src/dist) ;; *) continue ;; esac ;;
             ios|android) nofollow=$((nofollow+1)); continue ;;
           esac
@@ -1687,7 +1749,7 @@ fi
 # The rule is about random rewards that can be bought. A word in sample data or a fortune-style display, in an app with
 # no purchase mechanism, is not a loot box, so the finding needs a billing or purchase symbol as well.
 LOOTBOX_RE='loot ?box|gacha|mystery box|random reward'
-if grep_has "$LOOTBOX_RE" && grep_has "StoreKit|SKProduct|Product\.purchase|BillingClient|com\.android\.billingclient|$XPLAT_IAP|Stripe|PayPal|braintree|razorpay"; then
+if grep_has "$LOOTBOX_RE" && grep_has "StoreKit|SKProduct|Product\.purchase|BillingClient|com\.android\.billingclient|$XPLAT_IAP|$EXT_PAY_RE"; then
   finding high "BOTH-LOOTBOX-ODDS" "Random reward mechanic present" "Disclose the odds for every random reward before purchase (Apple 3.1.1, Google gambling)." src "$LOOTBOX_RE"
 fi
 
@@ -1777,8 +1839,9 @@ if [ "$IS_IONIC" -eq 1 ] && [ "$IOS_TARGET_ACTIVE" -eq 1 ]; then
   if [ "${WRAPPER_COUNT:-0}" -gt 0 ] && [ "${NATIVE_PLUGIN_COUNT:-0}" -lt 2 ]; then
     finding high "IONIC-4.2-THIN-WRAPPER" "WebView/Capacitor/Cordova present with fewer than 2 recognized native-feel plugins (status bar, splash screen, push, haptics)" "This is a heuristic proxy, not the actual Apple 4.2 test (features/content/UI beyond a repackaged website); review manually before treating it as a hard blocker. Add native Capacitor/Cordova plugins for status bar, splash transition, push, and haptics, or ship as an installable PWA to skip App Review entirely."
   fi
-  if grep_has 'UIWebView'; then
-    finding critical "IONIC-UIWEBVIEW-DEPRECATED" "Deprecated UIWebView symbol referenced (directly or via a stale plugin)" "Apple auto-rejects (ITMS-90809) any binary statically linking UIWebView. Update every Capacitor/Cordova plugin to a version using WKWebView; a stale plugin can pull this in even when app code never references it." src 'UIWebView'
+  UIWEBVIEW_LOCATION="$(live_location 'UIWebView')"
+  if [ -n "$UIWEBVIEW_LOCATION" ]; then
+    finding critical "IONIC-UIWEBVIEW-DEPRECATED" "Deprecated UIWebView symbol referenced (directly or via a stale plugin)" "Apple auto-rejects (ITMS-90809) any binary statically linking UIWebView. Update every Capacitor/Cordova plugin to a version using WKWebView; a stale plugin can pull this in even when app code never references it." path "$UIWEBVIEW_LOCATION"
   fi
   if grep_has '@capacitor/|Capacitor\.'; then
     if ! own_privacy_manifest; then
@@ -1972,8 +2035,9 @@ PBXPY
     impl_has 'requestTrackingAuthorization|requestTrackingPermission' || ATT_MISS="${ATT_MISS:+$ATT_MISS and }the ATTrackingManager.requestTrackingAuthorization call"
     [ -z "$ATT_MISS" ] || finding high "APPLE-5.1.2-MISSING-ATT" "Tracking SDK without App Tracking Transparency, missing $ATT_MISS" "Call the ATT prompt and add NSUserTrackingUsageDescription, both are required (Apple 5.1.2)." src 'AppsFlyerLib|import AppsFlyer|AdjustConfig|AdjustEvent|import Adjust[^A-Za-z]|BranchEvent|BranchUniversalObject|import Branch[^A-Za-z]|FBSDKCoreKit|FBSDKLogin|ASIdentifierManager|advertisingIdentifier'
   fi
-  if grep_has 'Stripe|PayPalCheckout|braintree|razorpay'; then
-    grep_has "StoreKit|SKProduct|Product\.purchase|$XPLAT_IAP" || finding critical "APPLE-3.1.1-EXTERNAL-PAYMENT" "External payment SDK without StoreKit" "Route digital goods through in app purchase unless the app is a documented exempt category (Apple 3.1.1)." src 'Stripe|PayPalCheckout|braintree|razorpay'
+  EXT_PAY_LOCATION="$(live_location "$EXT_PAY_RE")"
+  if [ -n "$EXT_PAY_LOCATION" ]; then
+    grep_has "StoreKit|SKProduct|Product\.purchase|$XPLAT_IAP" || finding critical "APPLE-3.1.1-EXTERNAL-PAYMENT" "External payment SDK without StoreKit" "Route digital goods through in app purchase unless the app is a documented exempt category (Apple 3.1.1)." path "$EXT_PAY_LOCATION"
   fi
   if grep_has 'api\.openai\.com|anthropic|generativelanguage|chat/completions'; then
     finding medium "APPLE-5.1.2-AI-NO-CONSENT-MODAL" "Third party AI integration detected" "If personal data is sent, show a consent modal naming the AI provider and data types (Apple 5.1.2)." src 'api\.openai\.com|anthropic|generativelanguage|chat/completions'
@@ -2079,7 +2143,13 @@ MANIFEST_RESULTS
       finding medium "APPLE-ACCESSIBILITY-KEYBOARD" "Focusable controls declared without focus state tracking" "Support physical keyboards with FocusState tracking (Apple Design - Accessibility)." src 'focusable'
     fi
   fi
-  finding medium "APPLE-2.3-AGE-RATING-2026" "Verify the 2026 age rating questionnaire" "Answer the updated age rating questions (13 plus, 16 plus, 18 plus) in App Store Connect."
+  # A pre-permission screen whose own button says Allow (Apple 5.1.1(iv)). The button and the request in one file are
+  # evidence, not proof. A request made from another file, and a SwiftUI label that is a separate Text, are not seen.
+  ALLOW_BUTTON_LOCATION="$(allow_button_location)"
+  if [ -n "$ALLOW_BUTTON_LOCATION" ]; then
+    finding medium "APPLE-5.1.1-PRE-PROMPT-ALLOW-BUTTON" "Possible pre-permission screen with a button titled Allow" "Title the button Continue or Next and let it open the system alert. A Settings toggle or a plain label that says Allow is fine (Apple 5.1.1(iv))." path "$ALLOW_BUTTON_LOCATION"
+  fi
+  finding medium "APPLE-2.3-AGE-RATING-2026" "Manual check, listed on every run. The scan cannot see the 2026 age rating answers" "Confirm in App Store Connect, or answer the updated age rating questions (13 plus, 16 plus, 18 plus) in App Store Connect."
   if ! grep_has 'NSPrivacyCollectedDataTypes|privacyNutritionLabels|privacy-nutrition-labels'; then
     PERSONAL_DATA="$(personal_data_location)"
     if [ -n "$PERSONAL_DATA" ]; then
@@ -2114,8 +2184,9 @@ if [ "$IS_AND" -eq 1 ]; then
   if grep_has 'BIND_ACCESSIBILITY_SERVICE|AccessibilityService'; then
     finding critical "GOOGLE-PERM-ACCESSIBILITY-MISUSE" "AccessibilityService present" "Use it only for genuine accessibility and declare the use, or remove it." src 'BIND_ACCESSIBILITY_SERVICE|AccessibilityService'
   fi
-  if grep_has 'Stripe|PayPal|braintree|razorpay'; then
-    grep_has "BillingClient|com\.android\.billingclient|$XPLAT_IAP" || finding critical "GOOGLE-PLAY-BILLING" "External payment without Play Billing" "Use Play Billing for in app digital goods." src 'Stripe|PayPal|braintree|razorpay'
+  EXT_PAY_LOCATION="$(live_location "$EXT_PAY_RE")"
+  if [ -n "$EXT_PAY_LOCATION" ]; then
+    grep_has "BillingClient|com\.android\.billingclient|$XPLAT_IAP" || finding critical "GOOGLE-PLAY-BILLING" "External payment without Play Billing" "Use Play Billing for in app digital goods." path "$EXT_PAY_LOCATION"
   fi
   # Payments policy exception is literal. only a tax-exempt charity may take donations outside Play
   # billing (AnkiDroid, August 2026). A donate link to a funding platform is a Payments violation.
@@ -2154,9 +2225,15 @@ if [ "$IS_AND" -eq 1 ]; then
   fi
   # From February 2027 release builds must be R8-optimized (25 percent minimum coverage, Play Console Help 17492799).
   R8_ON=0
+  # Read from the scanned sources, so a Gradle cache or a dependency's own build file never answers for the app. A
+  # library module's setting shrinks that library alone, and a commented line sets nothing.
   while IFS= read -r g; do
-    grep -qE '(isMinifyEnabled|minifyEnabled)[[:space:]=]+true' "$g" 2>/dev/null && { R8_ON=1; break; }
-  done < <(find_tree -type f \( -name '*.gradle' -o -name '*.kts' \) -print)
+    LIVE_TEXT="$(live_text "$g")"
+    printf '%s\n' "$LIVE_TEXT" | sees -E '(isMinifyEnabled|minifyEnabled)[[:space:]=]+true' || continue
+    printf '%s\n' "$LIVE_TEXT" | sees -E 'com\.android\.library|plugins\.android\.library' \
+      && ! printf '%s\n' "$LIVE_TEXT" | sees -E 'com\.android\.application|plugins\.android\.application' && continue
+    R8_ON=1; break
+  done < <(grep -E '[.](gradle|kts)$' "$FILELIST")
   if [ "$R8_ON" -eq 0 ] && [ "$IS_UNITY" -eq 0 ] && [ "$IS_MAUI" -eq 0 ]; then
     # Google applies it from 15 February 2027, and only to apps with more than 10 MB of DEX code (Play Console Help
     # 18852573, read 2026-12-12). The guard cannot see the DEX size, so this is medium and a reminder, not a blocker.
@@ -2471,7 +2548,7 @@ ABIPY
       finding medium "ANDROID-ACCESSIBILITY-SCANNER" "Interactive controls with hardcoded dimensions" "Verify touch target sizes are at least 48dp (Google User Experience - Accessibility)." src 'clickable|onClick'
     fi
   fi
-  finding medium "GOOGLE-12-TESTER-RULE" "Verify the closed testing requirement" "A new personal account needs 12 testers over 14 consecutive days before production."
+  finding medium "GOOGLE-12-TESTER-RULE" "Manual check, listed on every run. The scan cannot see the account type or the closed test" "A new personal account needs 12 testers over 14 consecutive days before production."
   # Play only allows READ_MEDIA_IMAGES and READ_MEDIA_VIDEO on API 33+ when the system picker cannot serve the core
   # feature, and a Play Console declaration is required either way (Photo and Video Permissions policy).
   if manifest_has 'android\.permission\.READ_MEDIA_(IMAGES|VIDEO)'; then
@@ -2583,7 +2660,7 @@ linked_app_dir() {  # $1 a symlink below the root (issue #657). 0 when it points
   # One level only. the target is read with plain find, which never follows a further link, so a cycle cannot loop.
   local t f
   case "${1##*/}" in ios|android) return 1 ;; esac   # a linked platform folder is not followed, see the documented limits
-  case "${1##*/}" in node_modules|Pods|.git|build|dist|DerivedData|vendor|.dart_tool|.toolchains|.fvm|Carthage|.pub-cache) return 1 ;; esac   # same names find_app prunes
+  case "${1##*/}" in node_modules|Pods|.git|build|dist|DerivedData|.gradle|vendor|.dart_tool|.toolchains|.fvm|Carthage|.pub-cache) return 1 ;; esac   # same names find_app prunes
   [ -d "$1" ] || return 1
   t="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
   case "$t/" in "$ROOT_REAL"/*) return 1 ;; esac   # back into the tree, or the tree itself
@@ -2696,7 +2773,7 @@ app_roots() {  # prints the roots, one per line, only when two or more distinct 
 emit_report() {  # $1 is the exit code about to be returned
   if [ -n "$REPORT" ]; then
     exec 1>&3 3>&-
-    CURSOR_IDS="$(grep -oE '\[CRITICAL\] [A-Za-z0-9._-]+' "$REPORT" 2>/dev/null | sed 's/^\[CRITICAL\] //' | sort -u | tr '\n' ' ')"
+    CURSOR_IDS="$(grep -oE "\\[$([ "${HIGH_HELD:-0}" -eq 1 ] && echo HIGH || echo CRITICAL)\\] +[A-Za-z0-9._-]+" "$REPORT" 2>/dev/null | sed 's/^.* //' | sort -u | tr '\n' ' ')"
     if [ "$1" -eq 2 ] || [ "$IS_CURSOR" -eq 1 ]; then cat "$REPORT" >&2; else cat "$REPORT"; fi
     rm -f "$REPORT" 2>/dev/null; REPORT=""
   elif [ "$CURSOR_FD" -eq 1 ]; then
@@ -2875,6 +2952,18 @@ CHECKLIST="then walk docs/PRE-SUBMISSION-CHECKLIST.md for the account and listin
 if [ "$HIGH" -gt 0 ]; then
   [ "$ANY_NATIVE" -eq 0 ] && echo "Web project only. No iOS or Android project was found here, so only the web checks ran."
   echo "REVIEW. 0 critical, but $HIGH high rejection risk(s) above. Do not submit until each is fixed or confirmed not to apply, $CHECKLIST"
+  # A submit hook is asked whether the command may run, and exit 0 answers yes. A high risk nobody has looked at is not
+  # a yes, as in the delivery engine. Run by hand the exit code stays 0: read the verdict line, not the code.
+  if [ -n "$STDIN_JSON" ]; then
+    if [ "${APP_STORE_GUARD_OK:-0}" = "1" ]; then
+      echo "APP_STORE_GUARD_OK set. High findings present but the submission is allowed."
+      log_err "override used with $HIGH high findings"
+    else
+      HIGH_HELD=1
+      echo "Next. Fix each [HIGH] line, hold a reviewed one with a waiver (docs/FLEET-SWEEP.md), or set APP_STORE_GUARD_OK=1 to override. The submit command was not allowed."
+      emit_report 2; exit 2
+    fi
+  fi
 elif [ "$ANY_NATIVE" -eq 0 ]; then
   echo "WEB ONLY. No iOS or Android project was found here, so no store check ran. Only the web checks ran, with 0 critical risks."
 else

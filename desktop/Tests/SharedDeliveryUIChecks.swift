@@ -349,6 +349,11 @@ struct SharedDeliveryUIChecks {
                 submit.scrollToVisible(submit.bounds)
                 try await capture(window, workspace: workspace, name: "review-actions")
             }
+            if button == "submit" {
+                try await click("simple-review-submit", in: window)
+                guard try calls() == expected else { throw Failure(description: "確かめたことのチェックの前に提出しました") }
+                try await click("send-confirm", in: window)
+            }
             try await click("simple-review-\(button)", in: window)
             expected.append(["submit", ios, flag, digest])
             _ = try await anchor("simple-review-open")

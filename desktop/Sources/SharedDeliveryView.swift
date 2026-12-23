@@ -1122,19 +1122,22 @@ struct SharedDeliveryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .launchTowerCheckID("approval-content")
-                HStack {
-                    Spacer()
-                    Button("戻る", role: .cancel) { pending = nil }.keyboardShortcut(.cancelAction)
-                        .launchTowerCheckID("release-sheet-close")
-                    Button("承認だけ保存") {
-                        pending = nil
-                        perform(item.arguments + ["--save-approval", item.digest])
+                SendConfirmation(publishing: item.arguments[0] == "publish", target: item.arguments.dropFirst().first ?? "") { confirmed in
+                    HStack {
+                        Spacer()
+                        Button("戻る", role: .cancel) { pending = nil }.keyboardShortcut(.cancelAction)
+                            .launchTowerCheckID("release-sheet-close")
+                        Button("承認だけ保存") {
+                            pending = nil
+                            perform(item.arguments + ["--save-approval", item.digest])
+                        }
+                        Button(item.arguments[0] == "submit" ? "承認して審査に提出" : "承認して公開する") {
+                            pending = nil
+                            perform(item.arguments + ["--approve", item.digest])
+                        }.buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(!confirmed)
                     }
-                    Button(item.arguments[0] == "submit" ? "承認して審査に提出" : "承認して公開する") {
-                        pending = nil
-                        perform(item.arguments + ["--approve", item.digest])
-                    }.buttonStyle(.borderedProminent).tint(.launchTowerFill)
                 }
+                .id(item.digest)
             }
             .padding(22)
             .frame(width: 690, height: 520)
@@ -1480,13 +1483,17 @@ struct SharedDeliveryView: View {
                             Text("Play Console の「公開の概要」で、この版と一緒に送られる変更、公開の管理がオンかを確認してください。オフの場合は審査通過後に自動公開されることがあります。確認してから審査に提出してください。")
                             if let url = release.console { Link("Play Consoleを開く", destination: url) }
                         } else if let confirmed {
-                            FittingRow {
-                                Button("承認だけ保存") { submitReviewed(confirmed, saveOnly: true) }
-                                    .launchTowerCheckID("simple-review-save")
-                                Button("承認して審査に提出") { submitReviewed(confirmed, saveOnly: false) }
-                                    .modifier(NextButtonLook(quiet: false))
-                                    .launchTowerCheckID("simple-review-submit")
+                            SendConfirmation(publishing: false, target: release.id) { ready in
+                                FittingRow {
+                                    Button("承認だけ保存") { submitReviewed(confirmed, saveOnly: true) }
+                                        .launchTowerCheckID("simple-review-save")
+                                    Button("承認して審査に提出") { submitReviewed(confirmed, saveOnly: false) }
+                                        .modifier(NextButtonLook(quiet: false))
+                                        .disabled(!ready)
+                                        .launchTowerCheckID("simple-review-submit")
+                                }
                             }
+                            .id(confirmed.digest)
                         }
                     } else if let summary = current.local.review_summary {
                         ReviewSummaryView(summary: summary)
@@ -2973,6 +2980,25 @@ final class ReleaseMonitor: ObservableObject {
             parts += [step.id, step.state, step.reason, step.resume_when]
         }
         return Self.hash(parts.joined(separator: "\n"))
+    }
+}
+
+/// 審査への提出と公開の前に、対象を示して、もう一度確かめてもらう。チェックを入れるまで、実行のボタンは押せない。
+/// チェックは保存しない。内容が変わると（別の確認値になると）外れる。
+private struct SendConfirmation<Buttons: View>: View {
+    let publishing: Bool
+    let target: String
+    @ViewBuilder let buttons: (Bool) -> Buttons
+    @State private var confirmed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(publishing ? "上の内容を読み、\(target) を一般に公開することを確かめました"
+                              : "上の内容を読み、\(target) を実際に審査へ提出することを確かめました", isOn: $confirmed)
+                .toggleStyle(.checkbox)
+                .launchTowerCheckID("send-confirm")
+            buttons(confirmed)
+        }
     }
 }
 

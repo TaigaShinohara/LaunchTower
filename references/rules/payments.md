@@ -16,7 +16,7 @@
 How to detect.
 
 ```bash
-grep -rn 'Stripe\|PayPalCheckout\|braintree\|razorpay' --include='*.swift' --include='pubspec.yaml' --include='package.json' . && ! grep -rnE 'StoreKit|SKProduct|Product.purchase|in_app_purchase|purchases_flutter|flutter_inapp_purchase|react-native-iap|react-native-purchases|expo-iap|cordova-plugin-purchase|@revenuecat/purchases-capacitor' --include='*.swift' --include='pubspec.yaml' --include='package.json' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'Stripe\|PayPalCheckout\|braintree\|razorpay' --include='*.swift' --include='pubspec.yaml' --include='package.json' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'StoreKit|SKProduct|Product.purchase|in_app_purchase|purchases_flutter|flutter_inapp_purchase|react-native-iap|react-native-purchases|expo-iap|cordova-plugin-purchase|@revenuecat/purchases-capacitor' --include='*.swift' --include='pubspec.yaml' --include='package.json' .
 ```
 
 ## APPLE-GAMBLING-BRAZIL-LICENSE
@@ -32,7 +32,7 @@ grep -rn 'Stripe\|PayPalCheckout\|braintree\|razorpay' --include='*.swift' --inc
 How to detect.
 
 ```bash
-grep -rni 'gambling\|fixed-odds\|betting' --include='*.swift' .   # then verify the SPA license is provided in App Review Information for Brazil storefront
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'gambling\|fixed-odds\|betting' --include='*.swift' .   # then verify the SPA license is provided in App Review Information for Brazil storefront
 ```
 
 ## GOOGLE-PLAY-BILLING
@@ -49,7 +49,7 @@ grep -rni 'gambling\|fixed-odds\|betting' --include='*.swift' .   # then verify 
 How to detect.
 
 ```bash
-grep -rn 'Stripe\|PayPal\|razorpay' --include='*.kt' --include='*.java' --include='pubspec.yaml' --include='package.json' . && ! grep -rnE 'BillingClient|com.android.billingclient|in_app_purchase|purchases_flutter|flutter_inapp_purchase|react-native-iap|react-native-purchases|expo-iap|cordova-plugin-purchase|@revenuecat/purchases-capacitor' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'Stripe\|PayPal\|razorpay' --include='*.kt' --include='*.java' --include='pubspec.yaml' --include='package.json' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'BillingClient|com.android.billingclient|in_app_purchase|purchases_flutter|flutter_inapp_purchase|react-native-iap|react-native-purchases|expo-iap|cordova-plugin-purchase|@revenuecat/purchases-capacitor' .
 ```
 
 ## GOOGLE-PLAY-BILLING-V8-REQUIRED
@@ -65,7 +65,7 @@ grep -rn 'Stripe\|PayPal\|razorpay' --include='*.kt' --include='*.java' --includ
 How to detect.
 
 ```bash
-grep -rnoE 'com\.android\.billingclient:billing(-ktx)?:[0-9]+' --include='*.gradle' --include='*.kts' .   # major must be 8 or higher from 31 Aug 2026
+grep -rnoE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'com\.android\.billingclient:billing(-ktx)?:[0-9]+' --include='*.gradle' --include='*.kts' .   # major must be 8 or higher from 31 Aug 2026
 ```
 
 ## APPLE-3.1.2-MISLEADING-PRICING
@@ -97,7 +97,7 @@ python3 scripts/metadata-audit.py ./metadata
 How to detect.
 
 ```bash
-grep -rn 'SKProduct\|Product.purchase\|StoreKit' --include='*.swift' . && ! grep -rn 'restorePurchases\|restoreCompletedTransactions\|AppStore.sync' --include='*.swift' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'SKProduct\|Product.purchase\|StoreKit' --include='*.swift' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'restorePurchases\|restoreCompletedTransactions\|AppStore.sync' --include='*.swift' .
 ```
 
 ## BOTH-LOOTBOX-ODDS
@@ -113,7 +113,7 @@ grep -rn 'SKProduct\|Product.purchase\|StoreKit' --include='*.swift' . && ! grep
 How to detect.
 
 ```bash
-grep -rni 'lootbox\|loot box\|gacha\|mystery box\|random reward' . && grep -rn 'BillingClient\|StoreKit\|SKProduct' .
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'lootbox\|loot box\|gacha\|mystery box\|random reward' . && grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'BillingClient\|StoreKit\|SKProduct' .
 ```
 
 ## BOTH-SUBSCRIPTION-HARD-CANCEL
@@ -129,7 +129,7 @@ grep -rni 'lootbox\|loot box\|gacha\|mystery box\|random reward' . && grep -rn '
 How to detect.
 
 ```bash
-grep -rniE 'subscri(be|ption)|auto.renew|membership' --include='*.swift' --include='*.kt' --include='*.java' --include='*.html' --include='*.md' . 2>/dev/null | grep -iE '(^|[^a-z])call[^a-z].{0,24}cancel|cancel.{0,25}[^a-z]call([^a-z]|$)|mail.{0,25}cancel|(^|[^a-z])write[^a-z].{0,24}cancel|cancel.{0,15}(in.person|by.phone|by.mail)'
+grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'subscri(be|ption)|auto.renew|membership' --include='*.swift' --include='*.kt' --include='*.java' --include='*.html' --include='*.md' . 2>/dev/null | grep -iE '(^|[^a-z])call[^a-z].{0,24}cancel|cancel.{0,25}[^a-z]call([^a-z]|$)|mail.{0,25}cancel|(^|[^a-z])write[^a-z].{0,24}cancel|cancel.{0,15}(in.person|by.phone|by.mail)'
 ```
 
 ## BOTH-WITHDRAWAL-BUTTON-MISSING
@@ -145,7 +145,7 @@ grep -rniE 'subscri(be|ption)|auto.renew|membership' --include='*.swift' --inclu
 How to detect.
 
 ```bash
-grep -rniE 'withdrawal button|withdrawal function|withdraw from contract|distance contract' . 2>/dev/null
+grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'withdrawal button|withdrawal function|withdraw from contract|distance contract' . 2>/dev/null
 ```
 
 ## APPLE-3.1.1-EXTERNAL-LINK-REGION-GATING
@@ -162,7 +162,7 @@ grep -rniE 'withdrawal button|withdrawal function|withdraw from contract|distanc
 How to detect.
 
 ```bash
-grep -rqn 'ExternalPurchaseLink\|external-purchase-link\|openExternalPurchaseLink' . && ! grep -rqn 'Storefront\|storefront\|countryCode' .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ExternalPurchaseLink\|external-purchase-link\|openExternalPurchaseLink' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'Storefront\|storefront\|countryCode' .
 ```
 
 ## APPLE-3.1.2-SUBSCRIPTION-TERMS-LINKS
@@ -179,7 +179,7 @@ grep -rqn 'ExternalPurchaseLink\|external-purchase-link\|openExternalPurchaseLin
 How to detect.
 
 ```bash
-grep -rnE 'subscriptionPeriod|\.autoRenewable|getSubscriptions\(|requestSubscription\(' . && ! grep -rniE --include='*.swift' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.html' --include='*.strings' --include='*.xcstrings' --include='*.arb' --include='strings.xml' --include='*.json' '["`>/.][^"`<]*(terms|legal|eula|tos|tou|agb|t ?& ?cs?|stdeula|end.user licen|nutzungsbedingungen|regulamin|warunki|villkor|ketentuan|syarat|conditions|condiciones|condizioni|termini|voorwaarden|利用規約|条款|이용약관)' . && ! grep -rnE --include='*.swift' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.html' --include='*.strings' --include='*.xcstrings' --include='*.arb' --include='strings.xml' --include='*.json' '(Link|Button|Text|Label|open|openURL|openUrl|launchUrl|URL|parse)\([^)]*(terms|Terms|tos|Tos|eula|Eula|legal|Legal|agb)' . && ! grep -rnE --include='*.swift' 'SubscriptionStoreView' . && ! grep -rnE --include='*.swift' --include='*.m' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' 'import RevenueCatUI|react-native-purchases-ui|purchases_ui_flutter|@revenuecat/purchases-capacitor-ui' .   # Schedule 2 section 3.8(b). Best-effort and leans toward silence, any terms-like label, URL, identifier or localized word clears it. The guard also drops comments and log calls, caps a lowercase label at four words, and ignores SubscriptionStoreView when storeButton hides .policies. A RevenueCatUI paywall (PaywallView, presentPaywallIfNeeded, paywallFooter, the Objective-C RCPaywallViewController, or the React Native, Flutter and Capacitor RevenueCatUI.presentPaywall) counts as terms evidence only in a file that imports RevenueCatUI, react-native-purchases-ui, purchases_ui_flutter or @revenuecat/purchases-capacitor-ui, or anywhere after an @_exported import of RevenueCatUI, because it shows the terms links set in the RevenueCat dashboard
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'subscriptionPeriod|\.autoRenewable|getSubscriptions\(|requestSubscription\(' . && ! grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} --include='*.swift' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.html' --include='*.strings' --include='*.xcstrings' --include='*.arb' --include='strings.xml' --include='*.json' '["`>/.][^"`<]*(terms|legal|eula|tos|tou|agb|t ?& ?cs?|stdeula|end.user licen|nutzungsbedingungen|regulamin|warunki|villkor|ketentuan|syarat|conditions|condiciones|condizioni|termini|voorwaarden|利用規約|条款|이용약관)' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} --include='*.swift' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.html' --include='*.strings' --include='*.xcstrings' --include='*.arb' --include='strings.xml' --include='*.json' '(Link|Button|Text|Label|open|openURL|openUrl|launchUrl|URL|parse)\([^)]*(terms|Terms|tos|Tos|eula|Eula|legal|Legal|agb)' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} --include='*.swift' 'SubscriptionStoreView' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} --include='*.swift' --include='*.m' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' 'import RevenueCatUI|react-native-purchases-ui|purchases_ui_flutter|@revenuecat/purchases-capacitor-ui' .   # Schedule 2 section 3.8(b). Best-effort and leans toward silence, any terms-like label, URL, identifier or localized word clears it. The guard also drops comments and log calls, caps a lowercase label at four words, and ignores SubscriptionStoreView when storeButton hides .policies. A RevenueCatUI paywall (PaywallView, presentPaywallIfNeeded, paywallFooter, the Objective-C RCPaywallViewController, or the React Native, Flutter and Capacitor RevenueCatUI.presentPaywall) counts as terms evidence only in a file that imports RevenueCatUI, react-native-purchases-ui, purchases_ui_flutter or @revenuecat/purchases-capacitor-ui, or anywhere after an @_exported import of RevenueCatUI, because it shows the terms links set in the RevenueCat dashboard
 ```
 
 ## ANDROID-RESTORE-CREDENTIALS-REQUIRED
@@ -196,5 +196,5 @@ grep -rnE 'subscriptionPeriod|\.autoRenewable|getSubscriptions\(|requestSubscrip
 How to detect.
 
 ```bash
-grep -rqn 'signInWith\|CredentialManager\|FirebaseAuth\|LoginActivity' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && ! grep -rqn 'RestoreCredential' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'signInWith\|CredentialManager\|FirebaseAuth\|LoginActivity' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'RestoreCredential' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' .
 ```

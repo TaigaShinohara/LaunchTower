@@ -22,6 +22,7 @@ struct BridgeAndThumbnailChecks {
         try checkNoHandshakeFallsBackToOneShot(fakes, root)
         try checkClosedInputDoesNotKillTheApp(fakes, root)
         try checkEmptyOneShotAnswer(fakes, root)
+        try checkErrorOutputIsShown(fakes, root)
         try checkLargeAndUnusualAnswers(fakes, root)
         try checkShutdownAndIdleLifetime(fakes, root)
         try checkTimeLimitStopsTheWorker(fakes, root)
@@ -68,6 +69,8 @@ struct BridgeAndThumbnailChecks {
         record("oneshot", rest)
         nap(rest)
         if mode == "empty":
+            if rest == ["trace"]:
+                print("ModuleNotFoundError: No module named 'x'", file=sys.stderr)
             sys.exit(3)
         print(json.dumps({"ok": True, "mode": "oneshot", "args": rest}, ensure_ascii=False))
         sys.exit(0)
@@ -93,6 +96,12 @@ struct BridgeAndThumbnailChecks {
         args = request["args"]
         record("worker", args)
         if args == ["crash"]:
+            os._exit(1)
+        if args[:1] == ["warn"]:
+            print("an earlier warning", file=sys.stderr, flush=True)
+        if args == ["trace"]:
+            print("Traceback (most recent call last):", file=sys.stderr)
+            print("ValueError: broken ledger api_token=abcd1234 for person@example.com", file=sys.stderr, flush=True)
             os._exit(1)
         if args == ["stop"]:
             os.close(0)
@@ -257,6 +266,42 @@ struct BridgeAndThumbnailChecks {
         expect(message.contains("読み取れません") && !message.contains("Python") && !message.contains("保存先"),
                "empty: no unchecked cause is named (\(message))")
         expect(answer["outcome"] as? String == "unknown", "empty: reported as unknown (\(answer))")
+    }
+
+    /// 応答を返せなかったときは、標準エラーの末尾が失敗の表示に残る。秘密は伏せ、前の要求の文言は混ざらない。
+    static func checkErrorOutputIsShown(_ fakes: Fakes, _ root: URL) throws {
+        let workspace = try temporaryFolder("errors", in: root)
+        let bridge = LaunchTowerBridge()
+        defer { bridge.shutdownAll() }
+        let fine = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["warn"]))
+        expect(fine["ok"] as? Bool == true && fine["error"] == nil, "errors: a warning beside an answer changes nothing (\(fine))")
+        let failed = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["trace"]))
+        let message = failed["error"] as? String ?? ""
+        expect(message.hasPrefix(LaunchTowerBridge.interruptedMessage) && message.contains("ValueError: broken ledger"),
+               "errors: the engine's own words are kept (\(message))")
+        expect(!message.contains("abcd1234") && !message.contains("person@example.com"), "errors: secrets are masked (\(message))")
+        expect(!message.contains("an earlier warning"), "errors: an earlier request's words are not mixed in (\(message))")
+        expect(failed["outcome"] as? String == "unknown", "errors: still reported as unknown (\(failed))")
+
+        var settings = LaunchTowerBridge.Settings()
+        settings.handshakeTimeout = 2
+        let single = LaunchTowerBridge(settings: settings)
+        defer { single.shutdownAll() }
+        let ended = try object(single.call(script: fakes.empty, workspace: workspace.path, arguments: ["trace"]))
+        expect((ended["error"] as? String ?? "").contains("ModuleNotFoundError"), "errors: a one-shot run keeps them too (\(ended))")
+
+        typealias Errors = LaunchTowerBridge.ErrorOutput
+        expect(Errors.note(from: " \n", environment: [:]).isEmpty, "errors: nothing is added when nothing was printed")
+        let masked = Errors.masked("""
+            {"password": "p w", 'secret': 'x1'} Authorization: Bearer abc.def https://user:pw1@host/x eyJhbGciOiJFUzI1NiJ9.e30.sig
+            value hunter22 at /Users/me/app.py line 3
+            """, environment: ["MY_STORE_PASSWORD": "hunter22", "HOME": "/Users/me"])
+        for secret in ["p w", "x1", "abc.def", "pw1", "eyJ", "hunter22"] {
+            expect(!masked.contains(secret), "errors: \(secret) is masked (\(masked))")
+        }
+        expect(masked.contains("/Users/me/app.py line 3"), "errors: the place of the failure is kept (\(masked))")
+        let long = Errors.note(from: (1...50).map { "line \($0)" }.joined(separator: "\n"), environment: [:])
+        expect(long.contains("line 50") && !long.contains("line 40"), "errors: only the last lines are shown (\(long))")
     }
 
     static func checkLargeAndUnusualAnswers(_ fakes: Fakes, _ root: URL) throws {

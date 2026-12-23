@@ -16,7 +16,7 @@
 How to detect.
 
 ```bash
-grep -rn 'privaterelay\.appleid\.com' . && ! grep -rqn 'private\.icloud\.com' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'privaterelay\.appleid\.com' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'private\.icloud\.com' .
 ```
 
 ## APPLE-ASCAPI-AGERATING-ENDPOINT-REMOVED
@@ -33,7 +33,7 @@ grep -rn 'privaterelay\.appleid\.com' . && ! grep -rqn 'private\.icloud\.com' .
 How to detect.
 
 ```bash
-grep -rn 'appStoreVersions/[^ ]*/ageRatingDeclaration\|relationships/ageRatingDeclaration' --include='*.rb' --include='*.sh' --include='*.py' --include='*.js' --include='*.ts' --include='*.yml' --include='*.yaml' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'appStoreVersions/[^ ]*/ageRatingDeclaration\|relationships/ageRatingDeclaration' --include='*.rb' --include='*.sh' --include='*.py' --include='*.js' --include='*.ts' --include='*.yml' --include='*.yaml' .
 ```
 
 ## APPLE-4.0-SIWA-UX
@@ -50,7 +50,7 @@ grep -rn 'appStoreVersions/[^ ]*/ageRatingDeclaration\|relationships/ageRatingDe
 How to detect.
 
 ```bash
-grep -rn 'ASAuthorizationAppleIDProvider' --include='*.swift' . && grep -rn 'completeProfile\|askForName\|nameTextField\|emailTextField' --include='*.swift' .   # asking for name or email after SIWA is a violation
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ASAuthorizationAppleIDProvider' --include='*.swift' . && grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'completeProfile\|askForName\|nameTextField\|emailTextField' --include='*.swift' .   # asking for name or email after SIWA is a violation
 ```
 
 ## APPLE-4.2-WEB-WRAPPER
@@ -66,7 +66,7 @@ grep -rn 'ASAuthorizationAppleIDProvider' --include='*.swift' . && grep -rn 'com
 How to detect.
 
 ```bash
-grep -rn 'WKWebView\|loadRequest\|Capacitor\|Cordova' --include='*.swift' . | wc -l   # a high count with little native code is a thin wrapper
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'WKWebView\|loadRequest\|Capacitor\|Cordova' --include='*.swift' . | wc -l   # a high count with little native code is a thin wrapper
 ```
 
 ## APPLE-4.8-SOCIAL-LOGIN-ONLY
@@ -83,7 +83,7 @@ grep -rn 'WKWebView\|loadRequest\|Capacitor\|Cordova' --include='*.swift' . | wc
 How to detect.
 
 ```bash
-grep -rn 'FacebookLogin\|GoogleSignIn\|GIDSignIn' --include='*.swift' . && ! grep -rn 'SignInWithApple\|ASAuthorizationAppleIDProvider' --include='*.swift' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'FacebookLogin\|GoogleSignIn\|GIDSignIn' --include='*.swift' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'SignInWithApple\|ASAuthorizationAppleIDProvider' --include='*.swift' .
 ```
 
 ## IONIC-4.2-THIN-WRAPPER
@@ -99,5 +99,5 @@ grep -rn 'FacebookLogin\|GoogleSignIn\|GIDSignIn' --include='*.swift' . && ! gre
 How to detect.
 
 ```bash
-grep -rlE 'WKWebView|loadRequest|Capacitor|Cordova' --include='*.ts' --include='*.js' --include='*.swift' . 2>/dev/null | wc -l   # then count distinct @capacitor/(status-bar|splash-screen|push-notifications|haptics) markers, fewer than 2 is a thin wrapper
+grep -rlE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'WKWebView|loadRequest|Capacitor|Cordova' --include='*.ts' --include='*.js' --include='*.swift' . 2>/dev/null | wc -l   # then count distinct @capacitor/(status-bar|splash-screen|push-notifications|haptics) markers, fewer than 2 is a thin wrapper
 ```

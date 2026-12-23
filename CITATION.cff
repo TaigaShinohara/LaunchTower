@@ -8,7 +8,7 @@ authors:
   - alias: mjmirza
     name: Mirza Iqbal
 version: 2.5.7
-date-released: '2026-12-03'
+# No release has been published yet. Add date-released on the day of the first one.
 repository-code: https://github.com/TaigaShinohara/LaunchTower
 url: https://github.com/TaigaShinohara/LaunchTower
 abstract: >-
