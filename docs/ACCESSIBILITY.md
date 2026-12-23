@@ -244,12 +244,13 @@ Known gaps, read from the code.
 
 GitHub reads an `ACCESSIBILITY.md` file from `.github`, the repository root, or `docs`, in that order, and shows it as an Accessibility tab on the repository. GitHub describes the file as a place for a project's "accessibility priorities, supported environments, known barriers", and the reporting process. This section is that page for this repository.
 
-**What is published.** Markdown documents, a GitHub Pages site built from `docs/` with the Jekyll Primer theme, and command-line scripts in Python and Bash that print plain text.
+**What is published.** Markdown documents, a GitHub Pages site built from `docs/` with the Jekyll Primer theme, command-line scripts in Python and Bash that print plain text, and the source of a Mac app, Launch Tower Desktop (`desktop/`).
 
 **Priorities.** Every document reads in order as plain Markdown, with real headings, text links, and tables with header rows. Script output is line-based text with no color codes needed to understand a result.
 
 **Known barriers.**
 
+- Launch Tower Desktop has not been tested with VoiceOver, Full Keyboard Access, larger text or Increase Contrast on a real Mac. Its main controls carry labels in the source; whether they read well is unverified. The app's interface is in Japanese only.
 - Several documents use wide tables, which are slow to read with a screen reader and scroll sideways on a narrow screen.
 - The Pages site and the script output have not been tested with VoiceOver, NVDA, or JAWS, and no WCAG conformance claim is made for either.
 

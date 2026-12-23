@@ -76,6 +76,21 @@ OUT="$(run)"; RC=$?
 [ "$RC" -eq 0 ] && ok "a copy of the docs in a .build folder is not checked" || bad "a copy of the docs in a .build folder is not checked (rc=$RC)"
 rm -rf "$T/desktop"
 
+# The front pages state counts, the meaning of CLEAR and the maintainer. Each has to match the data.
+mkdir -p "$T/data"
+printf '{"patterns":[{},{}]}\n' > "$T/data/rejection-patterns.json"
+printf '{"deadlines":[{}]}\n' > "$T/data/regulatory-deadlines.json"
+printf '{"recipes":{"A":"x"}}\n' > "$T/data/detection-recipes.json"
+printf 'authors:\n  - alias: Owner\n  - alias: Upstream\n' > "$T/CITATION.cff"
+expect_fail "a stale pattern count fails" '**3 rejection patterns** here.' "says 3 patterns, the data has 2"
+expect_fail "a stale deadline count fails" '9 tracked deadlines.' "says 9 deadlines, the data has 1"
+expect_fail "a stale recipe count fails" 'Commands (2 of 2), generated into `x`.' "says 2 recipes, the data has 1"
+expect_fail "CLEAR explained without high findings fails" '`CLEAR` means this scan found no critical findings. High ones follow.' "explains CLEAR without high"
+expect_fail "another maintainer fails" 'Maintained by [Upstream](https://example.org). Forked from Owner.' "names a maintainer other than Owner"
+printf '%s\n' '**2 rejection patterns**, 1 tracked deadlines, (1 of 2), generated into `x`.' '' '`CLEAR` means no critical or high findings.' '' 'Maintained by [Owner](https://example.org). Forked from Upstream.' > "$T/README.md"
+OUT="$(run)"; RC=$?
+[ "$RC" -eq 0 ] && ok "matching counts, meaning and maintainer pass" || bad "matching counts, meaning and maintainer pass (rc=$RC)"
+
 OUT="$(python3 "$CHECK" 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && ok "the real repository passes" || bad "the real repository passes (rc=$RC)"
 

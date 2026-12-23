@@ -77,11 +77,37 @@ python3 scripts/check-docs.py
 1. Add the human facing entry to the matching doc in `docs/`.
 2. Add a machine readable entry to `data/rejection-patterns.json` with an id, platform, guideline, severity, a concrete detection signal, and the fix.
 3. If the pattern is automatable, add a check to `agent-os/hooks/launchtower-guard.sh` and a case to `agent-os/hooks/launchtower-guard-test.sh`.
-4. Run the test suite and confirm it passes.
+4. Run the test suite and confirm it passes (see below).
+
+## Run the checks CI runs
+
+These are the main checks of `.github/workflows/ci.yml`, from the root of the repository. Run the ones your change touches, and all of them before a large change. They need Python 3.12, bash, git, jq and Node.js.
 
 ```
-bash agent-os/hooks/launchtower-guard-test.sh
+npm install --global @babel/parser@7.29.15        # once, for the guard's JS and TS cases
+python3 scripts/validate.py
+bash agent-os/hooks/launchtower-guard-test.sh     # about ten minutes
+bash agent-os/hooks/launchtower-verdicts-test.sh
+bash scripts/install-test.sh
+bash scripts/install-harness-test.sh
+bash scripts/check-docs-test.sh
+python3 scripts/check-docs.py
+bash scripts/metadata-audit-test.sh
+bash scripts/accessibility-audit-test.sh
+bash scripts/release-audit-test.sh
+bash scripts/run-monitor-tests.sh
+python3 -m unittest discover -s delivery          # about five minutes
+python3 scripts/test-validate.py
+python3 scripts/generate-references.py            # then commit references/ if it changed
 ```
+
+Linux and macOS differ in these ways:
+
+- `/bin/bash` on macOS is 3.2, and CI runs the guard, the installer and the delivery tests with it. Bash 4 syntax passes on Linux and fails there.
+- The Mac app needs Xcode: `bash desktop/build.sh`, then `bash desktop/build.sh --test`. On Linux, only the CI's macOS job can check a change to Swift.
+- Run the tests as an ordinary user. As root, the tests that expect a file to be refused fail (an adb owned by someone else, a read-only settings file).
+
+A macOS job marked cancelled with no steps got no runner from GitHub. That run counts as failed; run the job again. The Swift source of the app is built and tested in CI, but no audit reads it there yet.
 
 ## Style
 
@@ -99,7 +125,7 @@ bash agent-os/hooks/launchtower-guard-test.sh
 
 ## Cutting a release
 
-1. Set the new version in `VERSION`, in the `version` field of `data/rejection-patterns.json` and `data/regulatory-deadlines.json`, and in `version` and `date-released` of `CITATION.cff`. `python3 scripts/validate.py` fails until all four agree.
+1. Set the new version in `VERSION`, in the `version` field of `data/rejection-patterns.json` and `data/regulatory-deadlines.json`, and in `version` of `CITATION.cff`, and add the day of the release there as `date-released`. `python3 scripts/validate.py` fails until all four agree.
 2. Rename `## Unreleased` in `CHANGELOG.md` to the version and date, and start a new empty `## Unreleased` above it.
 3. After the pull request is merged, tag the merge commit `v<version>` and publish a GitHub release whose notes are that changelog section.
 

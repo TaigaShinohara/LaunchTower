@@ -2,7 +2,13 @@
 
 ## What this repository is, and what it is not
 
-This is a documentation and tooling playbook. It ships Markdown references, JSON data files, shell and Python scripts that read a project and report findings. It does not run a service, hold user data, or handle credentials.
+Launch Tower is a set of tools that run on your own computer. There is no server, and nothing is sent to the maintainer.
+
+- **The guard, the audits and the monitors** read a project and report findings. They ask for no credentials.
+- **The delivery engine (`delivery/`) and the Mac app (`desktop/`)** keep a local ledger of your apps, releases and check results. On the operations you start, they talk to Apple, Google and the addresses in your listing, and send what the operation needs: the app's identifiers, credentials, builds and listing material.
+- **Credentials** (store API keys, the Play service account, the reviewer's sign-in, contact details) are handed over at run time. They are not meant to be written to the ledger, a log, a report or the screen. Signing identities stay in your keychain.
+
+What the Mac app stores and sends is in its [privacy policy](../docs/desktop-privacy.md).
 
 That shapes what counts as a security issue here.
 
@@ -25,6 +31,9 @@ Expect a first response within 7 days. If a fix is warranted, the advisory stays
 - Any way a scanned project can make the guard exfiltrate data or reach the network unexpectedly
 - A supply-chain problem in something the repository tells you to install or run
 - Credentials or tokens committed anywhere in the tree or its history
+- A credential, a reviewer's sign-in or contact details that is saved, logged, shown on screen, or sent anywhere other than the store it is for
+- A store operation (upload, draft, submission, publication) that runs without the approval it asks for, or acts on another app
+- A ledger, log or backup that another account on the same computer can read
 
 ## Open a normal public issue
 
@@ -38,6 +47,6 @@ Accuracy problems are the most valuable reports this project receives, and they 
 
 ## Running the tooling safely
 
-The guard and the monitors read files and make outbound requests to official Apple, Google, and EU sources. Review any script before running it against a private codebase, as you would with any third-party tooling.
+The guard and the monitors read files, and the monitors make outbound requests to official Apple, Google, and EU sources. The delivery engine also signs in to the stores with the credentials you give it. Review any script before running it against a private codebase, as you would with any third-party tooling.
 
 Reports produced in `--simulate` mode contain illustrative sample data, not live announcements. Never treat simulate output as a real requirement.

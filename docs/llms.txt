@@ -1,8 +1,11 @@
-# App Store Compliance Playbook
+# Launch Tower
 
 > Open playbook and pre-submission guard that stops App Store and Google Play rejections. Maps each common rejection to its guideline and fix, tracks app regulation deadlines, and runs inside AI coding tools.
 
+Forked from App Store Compliance Playbook by Mirza Iqbal (https://github.com/mjmirza/app-store-compliance).
+
 ## Core
+- [日本語の案内](https://taigashinohara.github.io/LaunchTower/ja.html): first submission and what to do after a rejection, in Japanese
 - [Pre-submission checklist](https://taigashinohara.github.io/LaunchTower/PRE-SUBMISSION-CHECKLIST.html): every check before you submit
 - [Go/No-Go criteria](https://taigashinohara.github.io/LaunchTower/GO-NO-GO.html): when to start and when an app may go to review
 - [Apple rejection map](https://taigashinohara.github.io/LaunchTower/APPLE.html): guideline, trigger and fix

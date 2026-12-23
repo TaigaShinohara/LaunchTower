@@ -38,7 +38,7 @@ All gates must pass for the same build and version you intend to submit. A resul
 | A3 | Metadata | `scripts/metadata-audit.py --check-urls` reports no blocking finding on the listing you will submit, and the support and privacy URLs are reachable. | `scripts/metadata-audit.py` |
 | A4 | Mac apps | The macOS source audit and the archive check both pass on the archive you will upload. | `scripts/macos-source-audit.py`, desktop app |
 
-`CLEAR.` means the static scan found no critical or high risk in the code. It is not approval. `REVIEW.` passes A1 only when each `[HIGH]` line is recorded as not applying to the app.
+`CLEAR.` means the static scan found no critical or high risk in the code. It is not approval. `REVIEW.` passes A1 only when each `[HIGH]` line is recorded as not applying to the app. The submit hook stops the command for `REVIEW.` as well, until it is overridden for that run or the finding is waived.
 
 ### Gate B. Checklist
 

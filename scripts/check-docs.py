@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Checks that what the docs tell a reader to do can be done. Every relative link,
-heading anchor, image, repo path, script and flag named in a Markdown file must exist."""
+heading anchor, image, repo path, script and flag named in a Markdown file must exist. On the
+pages read first, the counts, the meaning of CLEAR and the maintainer must match the data."""
 
+import json
 import os
 import re
 import shutil
@@ -131,8 +133,72 @@ def check_file(path):
     return problems
 
 
-def main():
+# The pages a reader meets first. A number or a verdict stated there has to be the one the tools use.
+FRONT_PAGES = ("README.md", "docs/index.md", "docs/llms.txt", "docs/GO-NO-GO.md", "docs/ja.md")
+COUNT_RES = (
+    (re.compile(r"\b(\d+)\s+(?:documented\s+|common\s+)?rejection patterns"), "patterns"),
+    (re.compile(r"\b(\d+)\s+(?:tracked|regulatory)\s+deadlines"), "deadlines"),
+    (re.compile(r"\((\d+) of \d+\), generated into"), "recipes"),
+    (re.compile(r"\(\d+ of (\d+)\), generated into"), "patterns"),
+)
+
+
+def data_counts():
+    """How many entries each data file holds, for the files that are there."""
+    counts = {}
+    for name, file, key in (
+        ("patterns", "rejection-patterns.json", "patterns"),
+        ("deadlines", "regulatory-deadlines.json", "deadlines"),
+        ("recipes", "detection-recipes.json", "recipes"),
+    ):
+        path = os.path.join(ROOT, "data", file)
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                counts[name] = len(json.load(f)[key])
+    return counts
+
+
+def maintainer():
+    """The first author of CITATION.cff, who the site has to name as its maintainer."""
+    path = os.path.join(ROOT, "CITATION.cff")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        found = re.search(r"^\s*- alias:\s*(\S+)", f.read(), re.M)
+    return found.group(1) if found else None
+
+
+def check_front_pages():
     problems = []
+    counts, owner = data_counts(), maintainer()
+    for rel in FRONT_PAGES:
+        path = os.path.join(ROOT, *rel.split("/"))
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        for number, line in enumerate(lines, 1):
+            where = f"{rel}:{number}"
+            for pattern, name in COUNT_RES:
+                for match in pattern.finditer(line):
+                    if name in counts and int(match.group(1)) != counts[name]:
+                        problems.append(
+                            f"{where} says {match.group(1)} {name}, the data has {counts[name]}"
+                        )
+            # What CLEAR stands for, up to the end of its sentence or cell.
+            for match in re.finditer(r"`CLEAR\.?`(?: means| \|)([^.|]*)", line):
+                meaning = match.group(1).lower()
+                if "critical" in meaning and "high" not in meaning:
+                    problems.append(
+                        f"{where} explains CLEAR without high findings, which the guard counts too"
+                    )
+            if owner and line.startswith("Maintained by") and owner not in line.split(". ")[0]:
+                problems.append(f"{where} names a maintainer other than {owner} (CITATION.cff)")
+    return problems
+
+
+def main():
+    problems = check_front_pages()
     files = markdown_files()
     for path in files:
         problems.extend(check_file(path))

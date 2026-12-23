@@ -26,5 +26,7 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (c) 2026 Mirza Iqbal (mjmirza). Modifications Copyright (c) 2026 Taiga Shinohara. Licensed under the OpenRoots Agent License 2.3 (LicenseRef-OpenRoots-ORA-2.3), https://openroots.org/licenses/ora/2.3</string>
 </dict>
 </plist>

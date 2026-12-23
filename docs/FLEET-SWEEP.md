@@ -39,7 +39,7 @@ Each waiver copies the `app` name from the fleet file and the `finding_id`, `sev
 
 ## Use the same ledger with the guard alone
 
-The guard hook stops a submit command on every run while a critical finding stands. One app can hold a reviewed finding with the same ledger:
+The guard hook stops a submit command on every run while a critical or high finding stands. One app can hold a reviewed finding with the same ledger:
 
 ```bash
 LAUNCHTOWER_WAIVERS=waivers.json LAUNCHTOWER_WAIVER_APP=my-app bash agent-os/hooks/launchtower-guard.sh .

@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build the disk image
         id: package
@@ -32,6 +32,8 @@ jobs:
           echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
 
       - name: Keep it as an artifact
+        # Not pinned to a commit yet: this workflow has never run, so no commit of it has been seen to work here.
+        # Pin it to the SHA that the log of the first run prints.
         uses: actions/upload-artifact@v4
         with:
           name: launch-tower-dmg
