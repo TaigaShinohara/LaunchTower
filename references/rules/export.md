@@ -15,5 +15,5 @@
 How to detect.
 
 ```bash
-grep -rn 'ITSAppUsesNonExemptEncryption' */Info.plist || echo 'MISSING ITSAppUsesNonExemptEncryption, build will stall in Missing Compliance'
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ITSAppUsesNonExemptEncryption' */Info.plist || echo 'MISSING ITSAppUsesNonExemptEncryption, build will stall in Missing Compliance'
 ```

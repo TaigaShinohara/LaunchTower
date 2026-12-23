@@ -21,7 +21,7 @@ NAMES = {
     "APPLE-MISSING-SUPPORT-URL": "掲載情報にサポートURLがありません",
     "BOTH-INVALID-METADATA-URL": "掲載情報のURLの形が正しくありません",
     "BOTH-UNREACHABLE-METADATA-URL": "掲載情報のURLが開けません",
-    "BOTH-PLACEHOLDER": "掲載文に仮の文言が残っています",
+    "BOTH-PLACEHOLDER": "ソースに仮の文言が残っています",
     "BOTH-METADATA-DECORATION": "掲載文が文字数を超えているか、使えない装飾があります",
     "BOTH-LISTING-COUNT-CLAIM": "掲載文の数字を、アプリの実際の数と照らしてください",
     "BOTH-LISTING-WEAK": "掲載文に、見つけてもらいにくい点があります（審査には関わりません）",
@@ -50,7 +50,7 @@ NAMES = {
     "APPLE-2.1-MISSING-DEMO-ACCOUNT": "アカウントが要るアプリなのに、審査用のデモアカウントがありません",
     "APPLE-2.1-PLACEHOLDER-CONTENT": "ビルドに仮の内容が残っています",
     "APPLE-2.1-STAGING-BACKEND": "接続先が、ステージング環境かlocalhostになっています",
-    "APPLE-2.3-AGE-RATING-2026": "2026年の新しい年齢制限の質問に答えていません",
+    "APPLE-2.3-AGE-RATING-2026": "2026年の新しい年齢制限の質問に答えたかを、App Store Connectで確かめてください",
     "APPLE-2.3.4-DEVICE-FRAMES-PREVIEW": "プレビュー動画で、アプリの周りに端末の枠があります",
     "APPLE-2.3.6-SOCIAL-MEDIA-DECLARATION": "ソーシャルメディアの機能を、提出の前に申告していません",
     "APPLE-2.3.14-CREATIVE-ASSET-CONTENT": "クリエイティブ素材に、価格、確かめられない主張、誤解を招く言及のどれかがあります",
@@ -175,7 +175,7 @@ NAMES = {
     "RN-PRIVACY-MANIFEST-MISSING": "React Nativeのネイティブモジュールが理由の申告が要るAPIを使うのに、PrivacyInfo.xcprivacyがありません",
     "RN-OTA-UNDECLARED": "JSバンドルを配信後に更新する仕組みを、開示していません",
     "IONIC-4.2-THIN-WRAPPER": "WebViewを包んだだけで、ネイティブの機能が足りません",
-    "IONIC-UIWEBVIEW-DEPRECATED": "非推奨のUIWebViewのシンボルが、静的にリンクされています",
+    "IONIC-UIWEBVIEW-DEPRECATED": "ソースに、廃止されたUIWebViewという語があります",
     "IONIC-PRIVACY-MANIFEST-MISSING": "CapacitorやCordovaのプラグインがネイティブSDKを包んでいるのに、PrivacyInfo.xcprivacyがありません",
     # Web
     "WEB-COOKIE-CONSENT": "同意を得る前に、必須でないCookieを設定しています",
@@ -184,6 +184,11 @@ NAMES = {
     "WEB-LOCAL-STORAGE": "機密性の高い個人データを、暗号化せずにlocalStorageへ保存しています",
     "WEB-SESSION-STORAGE": "セッションの機密情報を、保護なしでsessionStorageへ保存しています",
     "WEB-INDEXEDDB": "構造化した個人データを、保護の仕組みなしでIndexedDBへ保存しています",
+}
+
+# The same ID, reported by the listing audit. Its line names the field in brackets, so the place to fix is the listing.
+LISTING_NAMES = {
+    "BOTH-PLACEHOLDER": "掲載文に仮の文言が残っています",
 }
 
 
@@ -208,7 +213,7 @@ def summary(output):
     for row in ordered[:SHOWN]:
         # 監査の行に続く語は、対象の欄や言語（かっこ書き）か、英語の題。日本語の名前があれば、題は繰り返さない。
         scope = row["text"] if row["text"].startswith("(") else ""
-        name = NAMES.get(row["id"]) or (row["text"] if not scope else "")
+        name = (LISTING_NAMES.get(row["id"]) if scope else None) or NAMES.get(row["id"]) or (row["text"] if not scope else "")
         lines.append(f"・［{LEVEL[row['severity']]}］" + "　".join(part for part in (name, scope, row["id"]) if part))
     if len(ordered) > SHOWN:
         lines.append(f"・ほか{len(ordered) - SHOWN}件")

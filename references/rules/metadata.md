@@ -1,6 +1,6 @@
 # Rules. Metadata and store listing
 
-11 rules in this category. Generated from data/rejection-patterns.json. Each rule names the guideline, the severity, what triggers it, and the fix.
+12 rules in this category. Generated from data/rejection-patterns.json. Each rule names the guideline, the severity, what triggers it, and the fix.
 
 ## APPLE-2.3.6-SOCIAL-MEDIA-DECLARATION
 
@@ -16,7 +16,7 @@
 How to detect.
 
 ```bash
-grep -rn 'newsFeed\|NewsFeed\|followers\|chatRoom\|ChatRoom\|DirectMessage\|liveStream\|LiveStream' --include='*.swift' --include='*.m' --include='*.plist' --include='*.entitlements' --include='*.pbxproj' .   # then confirm the social media capability question is answered in App Store Connect
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'newsFeed\|NewsFeed\|followers\|chatRoom\|ChatRoom\|DirectMessage\|liveStream\|LiveStream' --include='*.swift' --include='*.m' --include='*.plist' --include='*.entitlements' --include='*.pbxproj' .   # then confirm the social media capability question is answered in App Store Connect
 ```
 
 ## APPLE-2.3-AGE-RATING-2026
@@ -36,6 +36,23 @@ grep -rn 'newsFeed\|NewsFeed\|followers\|chatRoom\|ChatRoom\|DirectMessage\|live
 - Severity. high
 - What triggers it. Manual metadata check. The app icon or screenshots show an Apple device, the Apple logo, or imply Apple endorsement.
 - How to fix it. Remove Apple device images and Apple marks from the icon and screenshots. Source. truongduy2611 apple_trademark rule.
+
+## BOTH-PLACEHOLDER
+
+- Title. Placeholder text left in the sources or the listing
+- Platform. both
+- Guideline or policy. Apple 2.1(a), Google Metadata
+- Severity. high
+- What triggers it. Automated in two places. The guard flags markers a reviewer would see in the app's sources (lorem ipsum, example.com, YOUR_..._KEY, INSERT_..._HERE, dummy text). scripts/metadata-audit.py flags placeholder words in listing fields and names the field. The words placeholder, TODO and FIXME alone are not flagged in sources, because they are ordinary code.
+- How to fix it. Replace the placeholder text and assets with the real content. In sources, a documentation address used only in a test or a comment can stay; confirm it never reaches a screen.
+- Detection signals. lorem ipsum, example.com, example.org, dummy text
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-23. Read on 2026-12-23. Guideline 2.1(a) says placeholder text, empty websites and other temporary content should be scrubbed before submission. For Google, the Metadata section of the Developer Program Policy (https://support.google.com/googleplay/android-developer/answer/18977446) does not allow misleading, improperly formatted or non-descriptive metadata; it does not name placeholder text, so the Google side is this playbook's reading for listings only.
+
+How to detect.
+
+```bash
+grep -rnEi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'lorem ipsum|example\.(com|org)|YOUR_[A-Z_]+_(KEY|HERE)|INSERT_[A-Z_]+_HERE|dummy (text|content|data)' --include='*.swift' --include='*.kt' --include='*.java' --include='*.dart' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.xml' --include='*.strings' .   # sources. the listing: python3 scripts/metadata-audit.py ./metadata
+```
 
 ## BOTH-UNREACHABLE-METADATA-URL
 
@@ -139,5 +156,5 @@ python3 scripts/metadata-audit.py ./metadata
 - Platform. apple
 - Guideline or policy. 2.3.14
 - Severity. medium
-- What triggers it. A creative asset (the App Store product page header or search result artwork, new in guideline 2.3.14 on 16 October 2026) shows specific or discounted pricing, an unverifiable product claim, a reference to another app meant to mislead, content not suitable for all audiences, or art unrelated to the app's content, functionality, or brand. Checked by hand, creative assets live in App Store Connect, not in the project.
+- What triggers it. Manual check. A creative asset (the App Store product page header or search result artwork, new in guideline 2.3.14 on 16 October 2026) shows specific or discounted pricing, an unverifiable product claim, a reference to another app meant to mislead, content not suitable for all audiences, or art unrelated to the app's content, functionality, or brand. Checked by hand, creative assets live in App Store Connect, not in the project.
 - How to fix it. Keep creative assets about the app or its brand, appropriate for all audiences, with no prices, discounts, ranking or unverifiable claims, and no references to other apps. Follow Apple's asset guidelines. Source. https://developer.apple.com/news/?id=92th7e5i

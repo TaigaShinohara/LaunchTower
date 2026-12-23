@@ -16,7 +16,7 @@
 How to detect.
 
 ```bash
-grep -rni 'post\|comment\|upload\|feed\|community' --include='*.swift' . && ! grep -rni 'report\|block user\|EULA\|moderation' --include='*.swift' .
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'post\|comment\|upload\|feed\|community' --include='*.swift' . && ! grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'report\|block user\|EULA\|moderation' --include='*.swift' .
 ```
 
 ## APPLE-5-TRAFFICKING-CHILD-EXPLOITATION
@@ -25,7 +25,7 @@ grep -rni 'post\|comment\|upload\|feed\|community' --include='*.swift' . && ! gr
 - Platform. apple
 - Guideline or policy. 5
 - Severity. critical
-- What triggers it. Since 16 October 2026 the Legal section states that apps found to facilitate human trafficking or the exploitation of children are reported to the authorities, removed from the App Store, and blocked from alternative distribution. The risk sits with marketplaces, classifieds, escort or companion listings, anonymous contact, and any surface where adults reach minors. Checked by hand.
+- What triggers it. Manual check. Since 16 October 2026 the Legal section states that apps found to facilitate human trafficking or the exploitation of children are reported to the authorities, removed from the App Store, and blocked from alternative distribution. The risk sits with marketplaces, classifieds, escort or companion listings, anonymous contact, and any surface where adults reach minors. Checked by hand.
 - How to fix it. Moderate listings and messaging for trafficking and child exploitation signals, verify ages where adults can reach minors, report CSAM to NCMEC as US law requires, and keep the reporting path from guideline 1.2. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul
 
 ## BOTH-AI-GENERATED-CONTENT
@@ -42,7 +42,7 @@ grep -rni 'post\|comment\|upload\|feed\|community' --include='*.swift' . && ! gr
 How to detect.
 
 ```bash
-grep -rni 'api.openai.com\|anthropic\|generativelanguage\|stable diffusion\|text-to-image' . && ! grep -rni 'moderation\|report\|block user\|content filter' .
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'api.openai.com\|anthropic\|generativelanguage\|stable diffusion\|text-to-image' . && ! grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'moderation\|report\|block user\|content filter' .
 ```
 
 ## BOTH-GPSR-COMPLIANCE-MISSING
@@ -59,5 +59,5 @@ grep -rni 'api.openai.com\|anthropic\|generativelanguage\|stable diffusion\|text
 How to detect.
 
 ```bash
-grep -rniE 'gpsr|general product safety|product safety|manufacturerInfo|safetyWarning' . 2>/dev/null
+grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'gpsr|general product safety|product safety|manufacturerInfo|safetyWarning' . 2>/dev/null
 ```

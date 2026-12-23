@@ -15,7 +15,7 @@
 How to detect.
 
 ```bash
-grep -rn 'CKContainer\|CloudKit\|NSUbiquitousKeyValueStore' --include='*.swift' .   # then confirm the CloudKit schema is deployed to production in the CloudKit console
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'CKContainer\|CloudKit\|NSUbiquitousKeyValueStore' --include='*.swift' .   # then confirm the CloudKit schema is deployed to production in the CloudKit console
 ```
 
 ## APPLE-2.1-MISSING-DEMO-ACCOUNT
@@ -31,7 +31,7 @@ grep -rn 'CKContainer\|CloudKit\|NSUbiquitousKeyValueStore' --include='*.swift' 
 How to detect.
 
 ```bash
-grep -rn 'signIn\|LoginView\|OAuth\|FirebaseAuth' --include='*.swift' .   # then confirm a demo account is in the review notes
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'signIn\|LoginView\|OAuth\|FirebaseAuth' --include='*.swift' .   # then confirm a demo account is in the review notes
 ```
 
 ## APPLE-2.1-STAGING-BACKEND
@@ -47,7 +47,7 @@ grep -rn 'signIn\|LoginView\|OAuth\|FirebaseAuth' --include='*.swift' .   # then
 How to detect.
 
 ```bash
-grep -rn 'localhost\|127.0.0.1\|staging\.\|ngrok\|http://' --include='*.swift' --include='*.plist' . | grep -v https
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'localhost\|127.0.0.1\|staging\.\|ngrok\|http://' --include='*.swift' --include='*.plist' . | grep -v https
 ```
 
 ## IONIC-UIWEBVIEW-DEPRECATED
@@ -63,7 +63,7 @@ grep -rn 'localhost\|127.0.0.1\|staging\.\|ngrok\|http://' --include='*.swift' -
 How to detect.
 
 ```bash
-grep -rn 'UIWebView' --include='*.swift' --include='*.m' . 2>/dev/null
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'UIWebView' --include='*.swift' --include='*.m' . 2>/dev/null
 ```
 
 ## WEB-GDPR-COMPLIANCE
@@ -80,7 +80,7 @@ grep -rn 'UIWebView' --include='*.swift' --include='*.m' . 2>/dev/null
 How to detect.
 
 ```bash
-grep -rn 'processData\|personalData\|submitForm\|registerWeb\|webForm' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn 'GDPR\|opt-in\|privacyConsent\|deletePersonalData\|exportData' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'processData\|personalData\|submitForm\|registerWeb\|webForm' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'GDPR\|opt-in\|privacyConsent\|deletePersonalData\|exportData' .
 ```
 
 ## APPLE-2.5.19-HIDDEN-OR-DORMANT-FEATURE
@@ -89,7 +89,7 @@ grep -rn 'processData\|personalData\|submitForm\|registerWeb\|webForm' --include
 - Platform. apple
 - Guideline or policy. 2.5.19
 - Severity. critical
-- What triggers it. The binary carries functionality App Review cannot see or that the user is not told about, such as a server flag that turns on a different app after approval, a secret gesture or menu, or code obfuscated to hide a feature. Guideline 2.5.19, added 16 October 2026, moves this policy out of 2.3.1 and names bait-and-switch (misrepresenting functionality during review, then adding features after approval). Checked by hand, a remote flag alone is not a violation.
+- What triggers it. Manual check. The binary carries functionality App Review cannot see or that the user is not told about, such as a server flag that turns on a different app after approval, a secret gesture or menu, or code obfuscated to hide a feature. Guideline 2.5.19, added 16 October 2026, moves this policy out of 2.3.1 and names bait-and-switch (misrepresenting functionality during review, then adding features after approval). Checked by hand, a remote flag alone is not a violation.
 - How to fix it. Ship every feature visible to review, describe each one in Notes for Review, keep remote configuration to tuning and staged rollout of reviewed features, and never obfuscate code to hide functionality. A violation is grounds for removal from the App Store and termination of the developer account. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul
 
 ## ANDROID-DEBUGGABLE-RELEASE
@@ -105,7 +105,7 @@ grep -rn 'processData\|personalData\|submitForm\|registerWeb\|webForm' --include
 How to detect.
 
 ```bash
-grep -rnE "android:debuggable *= *[\"']true" --include='AndroidManifest.xml' . | grep -vE '/src/(debug|test|androidTest)'
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} "android:debuggable *= *[\"']true" --include='AndroidManifest.xml' . | grep -vE '/src/(debug|test|androidTest)'
 ```
 
 ## APPLE-2.1-DEBUG-FEATURES
@@ -121,7 +121,7 @@ grep -rnE "android:debuggable *= *[\"']true" --include='AndroidManifest.xml' . |
 How to detect.
 
 ```bash
-grep -rni 'debug menu\|debugMenu\|skip login\|bypass auth\|DEBUG_BYPASS' --include='*.swift' .
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'debug menu\|debugMenu\|skip login\|bypass auth\|DEBUG_BYPASS' --include='*.swift' .
 ```
 
 ## APPLE-2.1-PLACEHOLDER-CONTENT
@@ -137,7 +137,7 @@ grep -rni 'debug menu\|debugMenu\|skip login\|bypass auth\|DEBUG_BYPASS' --inclu
 How to detect.
 
 ```bash
-grep -rni 'lorem ipsum\|placeholder\|TODO\|FIXME\|example.com' --include='*.swift' --include='*.strings' .
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'lorem ipsum\|placeholder\|TODO\|FIXME\|example.com' --include='*.swift' --include='*.strings' .
 ```
 
 ## APPLE-2.1-REVIEW-NOTES-INCOMPLETE
@@ -168,7 +168,7 @@ use templates/REVIEW-NOTES-TEMPLATE.md and fill all six sections
 How to detect.
 
 ```bash
-grep -rn 'UIWebView\|performSelector\|valueForKey' --include='*.swift' --include='*.m' .   # review any reflection or deprecated framework use
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'UIWebView\|performSelector\|valueForKey' --include='*.swift' --include='*.m' .   # review any reflection or deprecated framework use
 ```
 
 ## BOTH-E-EVIDENCE-COMPLIANCE-MISSING
@@ -184,7 +184,7 @@ grep -rn 'UIWebView\|performSelector\|valueForKey' --include='*.swift' --include
 How to detect.
 
 ```bash
-grep -rniE 'e-evidence|european production order|european preservation order|emergency data production' . 2>/dev/null
+grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'e-evidence|european production order|european preservation order|emergency data production' . 2>/dev/null
 ```
 
 ## BOTH-SDK-SUPPLY-CHAIN
@@ -193,7 +193,7 @@ grep -rniE 'e-evidence|european production order|european preservation order|eme
 - Platform. both
 - Guideline or policy. SDK responsibility
 - Severity. high
-- What triggers it. A bundled SDK requests permissions, tracks users, or behaves in ways the app does not declare. The developer is responsible for SDK behavior.
+- What triggers it. Manual check. A bundled SDK requests permissions, tracks users, or behaves in ways the app does not declare. The developer is responsible for SDK behavior.
 - How to fix it. Vet every SDK, keep them current, and remove any that collect or share data the app does not declare.
 
 ## BOTH-SECURE-STORAGE
@@ -209,7 +209,7 @@ grep -rniE 'e-evidence|european production order|european preservation order|eme
 How to detect.
 
 ```bash
-grep -rnE 'getSharedPreferences *\(|put(String|StringSet) *\(|\.set(Value)? *\(.*forKey *:|@AppStorage *\(' . | grep -i 'token\|password\|credential\|secret\|jwt' && ! grep -rn 'Keychain\|SecItemAdd\|SecItemUpdate\|EncryptedSharedPreferences\|KeyStore\|SQLCipher' .   # approximates the guard: a sensitive word on the line that writes to the plain store or names it, and no secure-storage API. the guard also needs getSharedPreferences or UserDefaults.standard in the project and reads the source with its comments removed
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'getSharedPreferences *\(|put(String|StringSet) *\(|\.set(Value)? *\(.*forKey *:|@AppStorage *\(' . | grep -i 'token\|password\|credential\|secret\|jwt' && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'Keychain\|SecItemAdd\|SecItemUpdate\|EncryptedSharedPreferences\|KeyStore\|SQLCipher' .   # approximates the guard: a sensitive word on the line that writes to the plain store or names it, and no secure-storage API. the guard also needs getSharedPreferences or UserDefaults.standard in the project and reads the source with its comments removed
 ```
 
 ## BOTH-UNSAFE-DEEPLINK
@@ -226,7 +226,7 @@ grep -rnE 'getSharedPreferences *\(|put(String|StringSet) *\(|\.set(Value)? *\(.
 How to detect.
 
 ```bash
-{ grep -rln 'CFBundleURLSchemes' . && ! grep -rlq 'apple-app-site-association' . && ! { find . -name project.pbxproj -not -path '*/Pods/*' | while IFS= read -r p; do r="$(dirname "$(dirname "$p")")"; { cat "$p"; find "$r" -name '*.xcconfig' -not -path '*/Pods/*' -exec cat {} +; } | grep -oE '"?CODE_SIGN_ENTITLEMENTS(\[sdk=iphoneos\*\])?"? *= *[^;]+' | grep -iv debug | sed -E 's/^"?CODE_SIGN_ENTITLEMENTS(\[[^]]*\])?"? *= *"?//; s/ *\/\/.*$//; s/"? *$//; s/^\$.(PROJECT_DIR|SRCROOT|SOURCE_ROOT).\///' | while IFS= read -r e; do case "$e" in /*) echo "$e" ;; *) echo "$r/$e" ;; esac; done; done | sort -u | while IFS= read -r e; do /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains' "$e" 2>/dev/null; done | grep -E '^ *applinks:' | grep -qv 'mode=developer'; }; } || { grep -rln 'android:scheme' . && ! grep -rlq 'assetlinks.json' .; }   # approximates the guard. paths resolve against the folder holding each .xcodeproj (SRCROOT). the guard also matches the app target that owns the scheme Info.plist, follows the xcconfig chain, and requires every Release-like configuration
+{ grep -rln --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'CFBundleURLSchemes' . && ! grep -rlq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'apple-app-site-association' . && ! { find . -name project.pbxproj -not -path '*/Pods/*' -not -path '*/node_modules/*' | while IFS= read -r p; do r="$(dirname "$(dirname "$p")")"; { cat "$p"; find "$r" -name '*.xcconfig' -not -path '*/Pods/*' -exec cat {} +; } | grep -oE '"?CODE_SIGN_ENTITLEMENTS(\[sdk=iphoneos\*\])?"? *= *[^;]+' | grep -iv debug | sed -E 's/^"?CODE_SIGN_ENTITLEMENTS(\[[^]]*\])?"? *= *"?//; s/ *\/\/.*$//; s/"? *$//; s/^\$.(PROJECT_DIR|SRCROOT|SOURCE_ROOT).\///' | while IFS= read -r e; do case "$e" in /*) echo "$e" ;; *) echo "$r/$e" ;; esac; done; done | sort -u | while IFS= read -r e; do /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains' "$e" 2>/dev/null; done | grep -E '^ *applinks:' | grep -qv 'mode=developer'; }; } || { grep -rln --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'android:scheme' . && ! grep -rlq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'assetlinks.json' .; }   # approximates the guard. paths resolve against the folder holding each .xcodeproj (SRCROOT). the guard also matches the app target that owns the scheme Info.plist, follows the xcconfig chain, and requires every Release-like configuration
 ```
 
 ## RN-OTA-UNDECLARED
@@ -242,7 +242,7 @@ How to detect.
 How to detect.
 
 ```bash
-grep -rn 'react-native-code-push\|CodePush\.\|expo-updates' --include='*.ts' --include='*.tsx' --include='*.js' . 2>/dev/null
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'react-native-code-push\|CodePush\.\|expo-updates' --include='*.ts' --include='*.tsx' --include='*.js' . 2>/dev/null
 ```
 
 ## WEB-INDEXEDDB
@@ -259,7 +259,7 @@ grep -rn 'react-native-code-push\|CodePush\.\|expo-updates' --include='*.ts' --i
 How to detect.
 
 ```bash
-grep -rn 'indexedDB.open\|indexedDB\|createObjectStore' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn 'encryptDatabase\|deleteDatabase\|consentIndexedDB' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'indexedDB.open\|indexedDB\|createObjectStore' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'encryptDatabase\|deleteDatabase\|consentIndexedDB' .
 ```
 
 ## WEB-LOCAL-STORAGE
@@ -276,7 +276,7 @@ grep -rn 'indexedDB.open\|indexedDB\|createObjectStore' --include='*.js' --inclu
 How to detect.
 
 ```bash
-grep -rn 'localStorage.setItem\|localStorage' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn 'encryptedStorage\|encryptToken\|consentLocalStorage\|clearLocalStorage' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'localStorage.setItem\|localStorage' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'encryptedStorage\|encryptToken\|consentLocalStorage\|clearLocalStorage' .
 ```
 
 ## WEB-SESSION-STORAGE
@@ -293,7 +293,7 @@ grep -rn 'localStorage.setItem\|localStorage' --include='*.js' --include='*.ts' 
 How to detect.
 
 ```bash
-grep -rn 'sessionStorage.setItem\|sessionStorage' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn 'encryptedSession\|clearSessionStorage' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'sessionStorage.setItem\|sessionStorage' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'encryptedSession\|clearSessionStorage' .
 ```
 
 ## WEB-TRACKING-TECHNOLOGIES
@@ -310,7 +310,7 @@ grep -rn 'sessionStorage.setItem\|sessionStorage' --include='*.js' --include='*.
 How to detect.
 
 ```bash
-grep -rn 'gtag\|fbq\|google-analytics\|trackingPixel\|analytics.js\|hotjar' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn 'consentTracking\|disableTracking\|optOutTracking\|trackingPreferences' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'gtag\|fbq\|google-analytics\|trackingPixel\|analytics.js\|hotjar' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'consentTracking\|disableTracking\|optOutTracking\|trackingPreferences' .
 ```
 
 ## BOTH-US-ASAA-AGE-SIGNALS-MISSING
@@ -327,7 +327,7 @@ grep -rn 'gtag\|fbq\|google-analytics\|trackingPixel\|analytics.js\|hotjar' --in
 How to detect.
 
 ```bash
-grep -rnE 'ageCategory|minorUser|parentalConsent|DeclaredAgeRange|age-signals' . && ! grep -rqE 'verifyParentalConsent|handleAgeCategorySignal|rescindConsent|deleteAgeVerificationData' .
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ageCategory|minorUser|parentalConsent|DeclaredAgeRange|age-signals' . && ! grep -rqE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'verifyParentalConsent|handleAgeCategorySignal|rescindConsent|deleteAgeVerificationData' .
 ```
 
 ## APPLE-4.5.3-LIVE-ACTIVITY-SPAM
@@ -343,7 +343,7 @@ grep -rnE 'ageCategory|minorUser|parentalConsent|DeclaredAgeRange|age-signals' .
 How to detect.
 
 ```bash
-grep -rn 'ActivityKit\|Activity\.request\|LiveActivity' {S} .   # then review every Live Activity for promotional content
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ActivityKit\|Activity\.request\|LiveActivity' --include='*.swift' .   # then review every Live Activity for promotional content
 ```
 
 ## APPLE-ODR-DEPRECATED-27
@@ -360,7 +360,7 @@ grep -rn 'ActivityKit\|Activity\.request\|LiveActivity' {S} .   # then review ev
 How to detect.
 
 ```bash
-grep -rn 'NSBundleResourceRequest\|OnDemandResources\|on-demand-resource' --include='*.swift' --include='*.m' --include='*.plist' --include='*.entitlements' --include='*.pbxproj' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'NSBundleResourceRequest\|OnDemandResources\|on-demand-resource' --include='*.swift' --include='*.m' --include='*.plist' --include='*.entitlements' --include='*.pbxproj' .
 ```
 
 ## APPLE-IMAGEPLAYGROUND-IMAGECREATOR-DISCONTINUED
@@ -376,7 +376,7 @@ grep -rn 'NSBundleResourceRequest\|OnDemandResources\|on-demand-resource' --incl
 How to detect.
 
 ```bash
-grep -rlE '(^|;)[[:space:]]*((@[A-Za-z_]+|public|internal|package|private|fileprivate)[[:space:]]+)*import[[:space:]]+ImagePlayground' --include='*.swift' --null . | xargs -0 grep -HnE '(^|[^A-Za-z0-9_])ImageCreator[[:space:]]*[(.]'   # ImageCreator is Swift-only, so only a Swift file that imports ImagePlayground can call it. The guard also skips comments, strings, app types of the same name, code that only runs below version 27, and the DEBUG branch of an #if. A branch under a custom build flag it cannot evaluate, such as #if PRO, is reported
+grep -rlE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} '(^|;)[[:space:]]*((@[A-Za-z_]+|public|internal|package|private|fileprivate)[[:space:]]+)*import[[:space:]]+ImagePlayground' --include='*.swift' --null . | xargs -0 grep -HnE '(^|[^A-Za-z0-9_])ImageCreator[[:space:]]*[(.]'   # ImageCreator is Swift-only, so only a Swift file that imports ImagePlayground can call it. The guard also skips comments, strings, app types of the same name, code that only runs below version 27, and the DEBUG branch of an #if. A branch under a custom build flag it cannot evaluate, such as #if PRO, is reported
 ```
 
 ## APPLE-MACOS-ROSETTA-SUNSET
@@ -393,7 +393,7 @@ grep -rlE '(^|;)[[:space:]]*((@[A-Za-z_]+|public|internal|package|private|filepr
 How to detect.
 
 ```bash
-grep -rn 'VALID_ARCHS\|ONLY_ACTIVE_ARCH\|x86_64' --include='*.pbxproj' --include='*.xcconfig' . && ! grep -rqn 'arm64' --include='*.pbxproj' --include='*.xcconfig' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'VALID_ARCHS\|ONLY_ACTIVE_ARCH\|x86_64' --include='*.pbxproj' --include='*.xcconfig' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'arm64' --include='*.pbxproj' --include='*.xcconfig' .
 ```
 
 ## APPLE-ENROLLMENT-VERIFICATION-PENDING
@@ -426,7 +426,7 @@ echo 'manual. open developer.apple.com/account, confirm Membership is Active, ev
 How to detect.
 
 ```bash
-grep -rnE 'IPHONEOS_DEPLOYMENT_TARGET *= *"?(8|9|10|11|12)[.;]|platform :ios, .(8|9|10|11|12)[.\x27]' --include='*.pbxproj' --include='*.xcconfig' --include='Podfile' .
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'IPHONEOS_DEPLOYMENT_TARGET *= *"?(8|9|10|11|12)[.;]|platform :ios, .(8|9|10|11|12)[.\x27]' --include='*.pbxproj' --include='*.xcconfig' --include='Podfile' .
 ```
 
 ## APPLE-ACCESSIBILITY-COLORCONTRAST
@@ -523,7 +523,7 @@ python3 scripts/accessibility-audit.py . --rule APPLE-ACCESSIBILITY-VOICEOVER
 How to detect.
 
 ```bash
-grep -rnE '(inet_addr|inet_aton|gethostbyname)[[:space:]]*\(' --include='*.swift' --include='*.m' --include='*.mm' --include='*.c' --include='*.h' .
+grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} '(inet_addr|inet_aton|gethostbyname)[[:space:]]*\(' --include='*.swift' --include='*.m' --include='*.mm' --include='*.c' --include='*.h' .
 ```
 
 ## APPLE-5.1.3-HEALTH-DATA-ICLOUD
@@ -539,7 +539,7 @@ grep -rnE '(inet_addr|inet_aton|gethostbyname)[[:space:]]*\(' --include='*.swift
 How to detect.
 
 ```bash
-grep -rqE 'HKHealthStore' --include='*.swift' --include='*.m' . && grep -rnE 'CKContainer|CKDatabase|NSUbiquitousKeyValueStore|NSPersistentCloudKitContainer' --include='*.swift' --include='*.m' .
+grep -rqE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'HKHealthStore' --include='*.swift' --include='*.m' . && grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'CKContainer|CKDatabase|NSUbiquitousKeyValueStore|NSPersistentCloudKitContainer' --include='*.swift' --include='*.m' .
 ```
 
 ## APPLE-ACCESSIBILITY-HAPTICS

@@ -78,6 +78,24 @@ class AuditTextTests(unittest.TestCase):
             named |= found
         self.assertEqual([], sorted(named - set(audit_text.NAMES)))
 
+    def test_every_finding_of_the_guard_is_in_the_ledger(self):
+        # 台帳にないIDは、アプリの問題ではなく、検査そのものの状態を知らせるものだけ。
+        states = {"APPLE-MANIFEST-VALIDATOR-UNAVAILABLE", "FLUTTER-NO-IOS-RUNNER-FOUND", "GOOGLE-TARGET-API-UNCHECKED"}
+        guard = (ROOT / "agent-os" / "hooks" / "launchtower-guard.sh").read_text(encoding="utf-8")
+        named = set(re.findall(r'\bfinding\s+(?:critical|high|medium|low)\s+"(' + ID + ')"', guard))
+        patterns = json.loads((ROOT / "data" / "rejection-patterns.json").read_text(encoding="utf-8"))["patterns"]
+        self.assertEqual(states, named - {row["id"] for row in patterns})
+
+    def test_a_placeholder_is_named_after_the_place_it_was_found(self):
+        source = audit_text.summary("  [HIGH]     BOTH-PLACEHOLDER  Placeholder content (lorem ipsum) found in sources\n")
+        self.assertIn("ソースに仮の文言が残っています　BOTH-PLACEHOLDER", source)
+        listing = audit_text.summary("  [HIGH] BOTH-PLACEHOLDER  (description, ja)\n")
+        self.assertIn("掲載文に仮の文言が残っています　(description, ja)　BOTH-PLACEHOLDER", listing)
+
+    def test_a_name_does_not_claim_what_the_scan_cannot_see(self):
+        self.assertIn("確かめてください", audit_text.NAMES["APPLE-2.3-AGE-RATING-2026"])
+        self.assertNotIn("リンク", audit_text.NAMES["IONIC-UIWEBVIEW-DEPRECATED"])
+
     def test_a_name_is_one_japanese_line(self):
         for key, name in audit_text.NAMES.items():
             self.assertRegex(name, "[ぁ-んァ-ヶ一-龠]", key)

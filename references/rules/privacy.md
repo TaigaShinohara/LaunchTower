@@ -15,7 +15,7 @@
 How to detect.
 
 ```bash
-grep -rn 'privacyPolicy\|privacy-policy\|PrivacyPolicy' --include='*.swift' . || echo 'no privacy policy reference found'
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'privacyPolicy\|privacy-policy\|PrivacyPolicy' --include='*.swift' . || echo 'no privacy policy reference found'
 ```
 
 ## APPLE-5.1.1-MISSING-USAGE-DESCRIPTION
@@ -31,7 +31,7 @@ grep -rn 'privacyPolicy\|privacy-policy\|PrivacyPolicy' --include='*.swift' . ||
 How to detect.
 
 ```bash
-for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLibraryUsageDescription NSContactsUsageDescription NSMicrophoneUsageDescription; do echo "$k"; plutil -extract "$k" raw */Info.plist 2>/dev/null || echo '  MISSING or empty'; done
+for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLibraryUsageDescription NSContactsUsageDescription NSMicrophoneUsageDescription; do echo "$k"; plutil -extract "$k" raw */Info.plist 2>/dev/null || echo '  MISSING or empty'; done   # plutil is macOS only. elsewhere, read each value with grep -A1 "<key>$k</key>" */Info.plist
 ```
 
 ## APPLE-5.1.1-NO-ACCOUNT-DELETION
@@ -48,7 +48,7 @@ for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLib
 How to detect.
 
 ```bash
-grep -rn 'createAccount\|signUp\|register' --include='*.swift' . && ! grep -rn 'deleteAccount\|delete_account\|account deletion' --include='*.swift' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'createAccount\|signUp\|register' --include='*.swift' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'deleteAccount\|delete_account\|account deletion' --include='*.swift' .
 ```
 
 ## APPLE-PRIVACY-MANIFEST-MISSING
@@ -65,7 +65,7 @@ grep -rn 'createAccount\|signUp\|register' --include='*.swift' . && ! grep -rn '
 How to detect.
 
 ```bash
-find . -name 'PrivacyInfo.xcprivacy' | grep -q . || echo 'MISSING PrivacyInfo.xcprivacy'; find . -path '*/*.framework/*' -name 'PrivacyInfo.xcprivacy'   # each bundled SDK should ship one
+find . -not -path '*/node_modules/*' -not -path '*/Pods/*' -not -path '*/build/*' -name 'PrivacyInfo.xcprivacy' | grep -q . || echo 'MISSING PrivacyInfo.xcprivacy'; find . -path '*/*.framework/*' -name 'PrivacyInfo.xcprivacy'   # each bundled SDK should ship one
 ```
 
 ## FLUTTER-PRIVACY-MANIFEST-MISSING
@@ -81,7 +81,7 @@ find . -name 'PrivacyInfo.xcprivacy' | grep -q . || echo 'MISSING PrivacyInfo.xc
 How to detect.
 
 ```bash
-grep -q 'permission_handler\|image_picker\|geolocator\|firebase_' pubspec.yaml 2>/dev/null && ! find . -name 'PrivacyInfo.xcprivacy' | grep -q .
+grep -q 'permission_handler\|image_picker\|geolocator\|firebase_' pubspec.yaml 2>/dev/null && ! find . -not -path '*/node_modules/*' -not -path '*/Pods/*' -not -path '*/build/*' -name 'PrivacyInfo.xcprivacy' | grep -q .
 ```
 
 ## GOOGLE-MISSING-PRIVACY-POLICY
@@ -97,7 +97,7 @@ grep -q 'permission_handler\|image_picker\|geolocator\|firebase_' pubspec.yaml 2
 How to detect.
 
 ```bash
-grep -rniE 'privacy[_ -]?policy|https?://[^"\x27 ]*privacy' . || echo 'add an in-app policy link (rebuild needed) and set the URL in the Play listing'
+grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'privacy[_ -]?policy|https?://[^"\x27 ]*privacy' . || echo 'add an in-app policy link (rebuild needed) and set the URL in the Play listing'
 ```
 
 ## RN-PRIVACY-MANIFEST-MISSING
@@ -113,7 +113,7 @@ grep -rniE 'privacy[_ -]?policy|https?://[^"\x27 ]*privacy' . || echo 'add an in
 How to detect.
 
 ```bash
-grep -qE '"react-native"|"expo"' package.json 2>/dev/null && grep -rn 'Firebase\|AsyncStorage\|expo-file-system' --include='*.ts' --include='*.tsx' . 2>/dev/null && ! find . -name 'PrivacyInfo.xcprivacy' | grep -q .
+grep -qE '"react-native"|"expo"' package.json 2>/dev/null && grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'Firebase\|AsyncStorage\|expo-file-system' --include='*.ts' --include='*.tsx' . 2>/dev/null && ! find . -not -path '*/node_modules/*' -not -path '*/Pods/*' -not -path '*/build/*' -name 'PrivacyInfo.xcprivacy' | grep -q .
 ```
 
 ## WEB-COOKIE-CONSENT
@@ -130,7 +130,7 @@ grep -qE '"react-native"|"expo"' package.json 2>/dev/null && grep -rn 'Firebase\
 How to detect.
 
 ```bash
-grep -rn 'document.cookie\|setCookie\|cookieStore\|js-cookie\|cookieConsent' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn 'cookieBanner\|cookieConsentBanner\|acceptCookies\|cookiePreferences' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'document.cookie\|setCookie\|cookieStore\|js-cookie\|cookieConsent' --include='*.js' --include='*.ts' --include='*.html' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'cookieBanner\|cookieConsentBanner\|acceptCookies\|cookiePreferences' .
 ```
 
 ## ANDROID-ACCOUNT-DELETION-URL
@@ -147,7 +147,7 @@ grep -rn 'document.cookie\|setCookie\|cookieStore\|js-cookie\|cookieConsent' --i
 How to detect.
 
 ```bash
-grep -rn 'createAccount\|signUp\|register' --include='*.kt' --include='*.java' . && ! grep -rn 'deleteAccount\|delete_account' .   # also set a data deletion URL in the Play listing
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'createAccount\|signUp\|register' --include='*.kt' --include='*.java' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'deleteAccount\|delete_account' .   # also set a data deletion URL in the Play listing
 ```
 
 ## APPLE-5.1.1-UNNECESSARY-DATA
@@ -163,7 +163,7 @@ grep -rn 'createAccount\|signUp\|register' --include='*.kt' --include='*.java' .
 How to detect.
 
 ```bash
-grep -rni 'phone\|gender\|marital\|date.of.birth\|birthdate\|address' --include='*.swift' . | grep -i 'required\|validator\|isRequired'
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'phone\|gender\|marital\|date.of.birth\|birthdate\|address' --include='*.swift' . | grep -i 'required\|validator\|isRequired'
 ```
 
 ## APPLE-5.1.1-VAGUE-PURPOSE-STRING
@@ -179,7 +179,7 @@ grep -rni 'phone\|gender\|marital\|date.of.birth\|birthdate\|address' --include=
 How to detect.
 
 ```bash
-for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLibraryUsageDescription NSContactsUsageDescription; do v=$(plutil -extract "$k" raw */Info.plist 2>/dev/null); echo "$k = $v"; done   # flag empty or generic values like 'required'
+for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLibraryUsageDescription NSContactsUsageDescription; do v=$(plutil -extract "$k" raw */Info.plist 2>/dev/null); echo "$k = $v"; done   # flag empty or generic values like 'required'. plutil is macOS only. elsewhere, read each value with grep -A1 "<key>$k</key>" */Info.plist
 ```
 
 ## APPLE-5.1.2-AI-NO-CONSENT-MODAL
@@ -196,7 +196,7 @@ for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLib
 How to detect.
 
 ```bash
-grep -rni 'api.openai.com\|anthropic\|generativelanguage\|chat/completions' . && ! grep -rni 'consent' .
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'api.openai.com\|anthropic\|generativelanguage\|chat/completions' . && ! grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'consent' .
 ```
 
 ## APPLE-5.1.2-MISSING-ATT
@@ -213,7 +213,7 @@ grep -rni 'api.openai.com\|anthropic\|generativelanguage\|chat/completions' . &&
 How to detect.
 
 ```bash
-grep -rn 'AppsFlyer\|Adjust\|FBSDK\|advertisingIdentifier\|ASIdentifierManager' --include='*.swift' . && ! grep -rn 'ATTrackingManager\|NSUserTrackingUsageDescription' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'AppsFlyer\|Adjust\|FBSDK\|advertisingIdentifier\|ASIdentifierManager' --include='*.swift' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'ATTrackingManager\|NSUserTrackingUsageDescription' .
 ```
 
 ## APPLE-ACCOUNT-DELETION-WEAK
@@ -229,7 +229,7 @@ grep -rn 'AppsFlyer\|Adjust\|FBSDK\|advertisingIdentifier\|ASIdentifierManager' 
 How to detect.
 
 ```bash
-grep -rl --null 'deleteAccount\|delete account' --include='*.swift' . | xargs -0 grep -n 'mailto:\|deactivate' ; grep -rlq 'deleteAccount\|delete account' --include='*.swift' . && grep -rnE '(accounts?|users?|me|profile|self|members?)/deactivate|"/?(api/)?(v[0-9]+/)?deactivate["?/]|deactivate(Account|User|Me|Profile)|([Dd]elet|[Rr]emov|[Aa]ccount).*mailto:|mailto:[^"]*([Dd]elet|[Rr]emov|[Aa]ccount)' --include='*.swift' .   # deletion must truly delete. The guard also follows the deleting function into the code it calls across files. It narrows the finding only when the deleting function is called, or handed to a call, outside its own definition and tests in code a Release build can reach (not under #if DEBUG, a simulator check, a preview or __DEV__, and inside a type, component, widget or named function, each needing a chain of references from an app entry point or top level code, where a member counts through its type only when the framework calls it; any #if naming DEBUG or the simulator, and any statement naming __DEV__ or kDebugMode, does not count; a use whose reachability cannot be shown gives no clearance), that code makes a real account deletion call outside debug only code and outside a nested function nothing calls, in a definition something calls (a method found by name counts only when a call to it names its own type or a value not typed as another type), such as an HTTP DELETE that a send call in the same code actually sends, on the signed in account itself (/me, /users/me, /account, users/{id} only when the argument in the id position, at a call a Release build reaches, is the id of the signed in user or a local or parameter of its caller that carries it, never /devices/me or /users/{friendId}), a Firebase user delete, an admin delete whose first argument is the signed in user, or a POST to an account delete path, and nothing weak is reachable. Every file holding a use of the deletion, and the file defining it, is read in full, so any weak path in them is followed. A constant whose value cannot be found is never vouched for. A keychain, cache, file, photo, device or token delete, a POST that deletes a sub resource of the user, a call inside a comment, a string or a template literal, a local set to the user id only in debug code or later reassigned, a DELETE method set on a request nothing sends afterwards (a send of some other request, a send before the method is set, a later method change, or an app helper handed the method does not count), a url literal or string that does not build the sent request, a request replaced or given a new url after its method is set, code after a return or throw in the same block, a call reached only from dead code, a deleteAccount defined on more than one type, a delete path under another user, code or a use that may never run (any #if naming false or 0, any line holding if false, and text between triple quotes count as never running), a deleteAccount variant nothing uses, and an admin delete of some other user are not evidence. A function counts as used only when it is called, handed to a call, or rendered as a JSX tag, never through a bare stored reference, and a call that proves a definition must itself run in Release. An account deactivate endpoint (a users, accounts or me path, a bare /deactivate, or deactivateAccount) anywhere still counts, a device or sensor one does not. Clean needs positive proof: every file holding the reached code, a type it names, or a JS, TS or Dart file it imports is scanned whole, so a weak token in a one line declaration is weak; a call that may land in Objective-C, C, C++, Java in an iOS app or a native bridge, a definition present but not understood, or a use inside an object literal or stored closure gives no clearance; units are bounded by brace position, not by line. Otherwise any mailto: or deactivate in the app counts
+grep -rl --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} --null 'deleteAccount\|delete account' --include='*.swift' . | xargs -0 grep -n 'mailto:\|deactivate' ; grep -rlq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'deleteAccount\|delete account' --include='*.swift' . && grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} '(accounts?|users?|me|profile|self|members?)/deactivate|"/?(api/)?(v[0-9]+/)?deactivate["?/]|deactivate(Account|User|Me|Profile)|([Dd]elet|[Rr]emov|[Aa]ccount).*mailto:|mailto:[^"]*([Dd]elet|[Rr]emov|[Aa]ccount)' --include='*.swift' .   # deletion must truly delete. The guard also follows the deleting function into the code it calls across files. It narrows the finding only when the deleting function is called, or handed to a call, outside its own definition and tests in code a Release build can reach (not under #if DEBUG, a simulator check, a preview or __DEV__, and inside a type, component, widget or named function, each needing a chain of references from an app entry point or top level code, where a member counts through its type only when the framework calls it; any #if naming DEBUG or the simulator, and any statement naming __DEV__ or kDebugMode, does not count; a use whose reachability cannot be shown gives no clearance), that code makes a real account deletion call outside debug only code and outside a nested function nothing calls, in a definition something calls (a method found by name counts only when a call to it names its own type or a value not typed as another type), such as an HTTP DELETE that a send call in the same code actually sends, on the signed in account itself (/me, /users/me, /account, users/{id} only when the argument in the id position, at a call a Release build reaches, is the id of the signed in user or a local or parameter of its caller that carries it, never /devices/me or /users/{friendId}), a Firebase user delete, an admin delete whose first argument is the signed in user, or a POST to an account delete path, and nothing weak is reachable. Every file holding a use of the deletion, and the file defining it, is read in full, so any weak path in them is followed. A constant whose value cannot be found is never vouched for. A keychain, cache, file, photo, device or token delete, a POST that deletes a sub resource of the user, a call inside a comment, a string or a template literal, a local set to the user id only in debug code or later reassigned, a DELETE method set on a request nothing sends afterwards (a send of some other request, a send before the method is set, a later method change, or an app helper handed the method does not count), a url literal or string that does not build the sent request, a request replaced or given a new url after its method is set, code after a return or throw in the same block, a call reached only from dead code, a deleteAccount defined on more than one type, a delete path under another user, code or a use that may never run (any #if naming false or 0, any line holding if false, and text between triple quotes count as never running), a deleteAccount variant nothing uses, and an admin delete of some other user are not evidence. A function counts as used only when it is called, handed to a call, or rendered as a JSX tag, never through a bare stored reference, and a call that proves a definition must itself run in Release. An account deactivate endpoint (a users, accounts or me path, a bare /deactivate, or deactivateAccount) anywhere still counts, a device or sensor one does not. Clean needs positive proof: every file holding the reached code, a type it names, or a JS, TS or Dart file it imports is scanned whole, so a weak token in a one line declaration is weak; a call that may land in Objective-C, C, C++, Java in an iOS app or a native bridge, a definition present but not understood, or a use inside an object literal or stored closure gives no clearance; units are bounded by brace position, not by line. Otherwise any mailto: or deactivate in the app counts
 ```
 
 ## APPLE-PRIVACY-NUTRITION-LABELS
@@ -246,7 +246,7 @@ grep -rl --null 'deleteAccount\|delete account' --include='*.swift' . | xargs -0
 How to detect.
 
 ```bash
-grep -rn 'email\|phoneNumber\|userName\|location\|coordinates' --include='*.swift' . && ! grep -rn 'NSPrivacyCollectedDataTypes\|privacyNutritionLabels\|privacy-nutrition-labels' .
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'email\|phoneNumber\|userName\|location\|coordinates' --include='*.swift' . && ! grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'NSPrivacyCollectedDataTypes\|privacyNutritionLabels\|privacy-nutrition-labels' .
 ```
 
 ## BOTH-FINGERPRINTING
@@ -262,7 +262,7 @@ grep -rn 'email\|phoneNumber\|userName\|location\|coordinates' --include='*.swif
 How to detect.
 
 ```bash
-grep -rni 'fingerprint\|deviceFingerprint\|canvas fingerprint' .
+grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'fingerprint\|deviceFingerprint\|canvas fingerprint' .
 ```
 
 ## IONIC-PRIVACY-MANIFEST-MISSING
@@ -278,7 +278,7 @@ grep -rni 'fingerprint\|deviceFingerprint\|canvas fingerprint' .
 How to detect.
 
 ```bash
-grep -rq '@capacitor/\|Capacitor\.' --include='*.ts' . 2>/dev/null && ! find . -name 'PrivacyInfo.xcprivacy' | grep -q .
+grep -rq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} '@capacitor/\|Capacitor\.' --include='*.ts' . 2>/dev/null && ! find . -not -path '*/node_modules/*' -not -path '*/Pods/*' -not -path '*/build/*' -name 'PrivacyInfo.xcprivacy' | grep -q .
 ```
 
 ## APPLE-5.1.1-RESCIND-CONSENT-UNHANDLED
@@ -295,7 +295,7 @@ grep -rq '@capacitor/\|Capacitor\.' --include='*.ts' . 2>/dev/null && ! find . -
 How to detect.
 
 ```bash
-grep -rqn 'DeclaredAgeRange\|AgeRangeService' . && ! grep -rqn 'RESCIND_CONSENT\|rescindConsent' .
+grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'DeclaredAgeRange\|AgeRangeService' . && ! grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'RESCIND_CONSENT\|rescindConsent' .
 ```
 
 ## APPLE-5.1.1-PRE-PROMPT-ALLOW-BUTTON
