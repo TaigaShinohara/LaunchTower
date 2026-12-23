@@ -297,6 +297,29 @@ class PagesTests(unittest.TestCase):
         self.assertEqual("rejected", result["pages_check"]["urls"][0]["state"])
 
 
+    def test_github_remotes_are_read_in_every_usual_form(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            def remote(url):
+                subprocess.run(["git", "-C", folder, "config", "remote.origin.url", url], check=True)
+                return pages.remote_slug(Path(folder))
+            for url in ("https://github.com/acme/app.git", "https://github.com/acme/app", "https://someone@github.com/acme/app.git",
+                        "https://GitHub.com/acme/app/", "git@github.com:acme/app.git", "github.com:acme/app",
+                        "ssh://git@github.com/acme/app.git", "ssh://git@github.com:22/acme/app", "ssh://git@ssh.github.com:443/acme/app.git"):
+                with self.subTest(url=url):
+                    self.assertEqual(remote(url), "acme/app")
+            for url in ("https://gitlab.com/acme/app.git", "https://github.com.example.com/acme/app", "git@example.com:github.com/acme",
+                        "https://github.com/acme", "/srv/github.com/acme/app"):
+                with self.subTest(url=url):
+                    self.assertIsNone(remote(url))
+            subprocess.run(["git", "-C", folder, "config", "url.https://mirror.example/.insteadOf", "https://github.com/"], check=True)
+            self.assertEqual(remote("https://github.com/acme/app.git"), "acme/app")
+            subprocess.run(["git", "-C", folder, "config", "url.git@github.com:.insteadOf", "gh:"], check=True)
+            self.assertEqual(remote("gh:acme/app"), "acme/app")
+
+
 class ResumeShowsPagesTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

@@ -3,6 +3,7 @@
 `start` keeps only the kind of place and whether it is live, never a URL or a contact address, and never uses the network.
 `inspect` reads local files and git metadata only. `check` is the one place that touches the network, and only when the
 person runs `pages-check` and passes the URLs for that run. Nothing it reads is saved."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -41,16 +42,28 @@ def git(repo, *argv):
     return result.returncode, result.stdout.strip()
 
 
+GITHUB_REMOTE = re.compile(r"(?:https://(?:[^/@\s]+@)?(?:www\.)?github\.com(?::443)?/"
+                           r"|(?:ssh|git\+ssh)://(?:[^/@\s]+@)?(?:github\.com(?::22)?|ssh\.github\.com:443)/"
+                           r"|(?:[^/@:\s]+@)?github\.com:/?)"
+                           r"([\w.-]+)/([\w.-]+?)(?:\.git)?/?", re.IGNORECASE)
+
+
 def remote_slug(repo):
-    """owner/name of the GitHub remote, or None. Read from git config only. The address is not kept anywhere."""
-    try:
-        code, url = git(repo, "remote", "get-url", "origin")
-    except (OSError, subprocess.SubprocessError):
-        return None
-    found = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+)/([\w.-]+?)(?:\.git)?/?", url) if not code else None
-    return f"{found.group(1)}/{found.group(2)}" if found else None
+    """owner/name of the GitHub remote, or None. Read from git config only. The address is not kept anywhere.
+    The address as written comes first: a url.*.insteadOf rule (a mirror, a proxy) rewrites what `remote get-url` prints.
+    The rewritten one is the second try, for an address written with a short name of the person's own."""
+    for argv in (("config", "--get", "remote.origin.url"), ("remote", "get-url", "origin")):
+        try:
+            code, url = git(repo, *argv)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        found = GITHUB_REMOTE.fullmatch(url) if not code else None
+        if found:
+            return f"{found.group(1)}/{found.group(2)}"
+    return None
 
 
+NOT_PUBLIC = "not_public"
 SUPPORT_NAME = re.compile(r"support|サポート|contact|お問い合わせ", re.IGNORECASE)
 PAGE_SUFFIX = (".html", ".htm", ".md")
 
@@ -334,16 +347,27 @@ def connection_check(repo, runner=run_read):
     return result
 
 
+def public_url():
+    """scripts/public_url.py, shared with the listing audit."""
+    spec = importlib.util.spec_from_file_location("launchtower_public_url", Path(__file__).resolve().parents[1] / "scripts/public_url.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def probe(url, timeout=8):
-    opener = urllib.request.build_opener()
+    """The status of a public URL, NOT_PUBLIC when it or a redirect points inside the machine or its network, or None."""
+    guard = public_url()
     for method in ("HEAD", "GET"):
-        request = urllib.request.Request(url, method=method, headers={"User-Agent": "storegate-pages-check"})
+        request = urllib.request.Request(url, method=method, headers={"User-Agent": "launchtower-pages-check"})
         try:
-            with opener.open(request, timeout=timeout) as response:
+            with guard.open_public(request, timeout=timeout) as response:
                 return response.status
         except urllib.error.HTTPError as exc:
             if method == "GET" or exc.code not in (403, 405, 501):
                 return exc.code
+        except guard.NotPublic:
+            return NOT_PUBLIC
         except (urllib.error.URLError, OSError, ValueError):
             return None
     return None
@@ -369,6 +393,10 @@ def check(repo, urls, fetch=probe):
             result["urls"].append({"host": parts.hostname or "", "state": "rejected", "note": "https のURLだけ確認できます。"})
             continue
         code = fetch(url)
+        if code == NOT_PUBLIC:
+            result["urls"].append({"host": parts.hostname, "state": "rejected",
+                                   "note": "インターネットに公開されたURLだけ確認できます。この端末や社内のネットワークを指すURL（転送先を含む）は開きません。"})
+            continue
         result["urls"].append({"host": parts.hostname, "state": "open" if code and 200 <= code < 400 else "not_open" if code else "unknown",
                                "status": code})
     return result

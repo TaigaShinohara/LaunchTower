@@ -59,15 +59,27 @@ _DIGEST_CACHE = {}
 _DIGEST_CACHE_LIMIT = 2048
 
 
+# Two writes close together can carry the same times: the clock a file system stamps files with moves in steps (up to
+# a second or two on some). A file changed this recently is read again each time, so a later write always shows.
+DIGEST_SETTLED_NS = 3 * 10**9
+
+
+def _digest_key(path):
+    info = path.stat()
+    return (str(path), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def digest(path, *, cached=True):
+    """The SHA-256 of a file. The value kept for unchanged times is used only for a file that had settled when it was read."""
     key = None
     if cached:
         try:
-            info = path.stat()
-            key = (str(path), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            key = _digest_key(path)
             hit = _DIGEST_CACHE.get(key)
             if hit is not None:
                 return hit
+            if time.time_ns() - max(key[-2:]) < DIGEST_SETTLED_NS:
+                key = None
         except OSError:
             key = None
     result = hashlib.sha256()
@@ -75,7 +87,7 @@ def digest(path, *, cached=True):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             result.update(chunk)
     value = result.hexdigest()
-    if key is not None:
+    if key is not None and key == _digest_key(path):
         if len(_DIGEST_CACHE) >= _DIGEST_CACHE_LIMIT:
             _DIGEST_CACHE.clear()
         _DIGEST_CACHE[key] = value

@@ -22,7 +22,7 @@ import envnames
 from assets import EMPTY_PACK, PLAY_COUNTS, SLOTS, inspect_images
 from approval import approved_sections, changes_since, comparable_sections, packet_sections, section
 from buildlog import BuildLog, secret_values
-from builds import (BuildStopped, aab_certificates, build_commands, build_host, declaration_source, digest, file_identity, git_source, lock, wait_for_host,
+from builds import (DIGEST_SETTLED_NS, BuildStopped, aab_certificates, build_commands, build_host, declaration_source, digest, file_identity, git_source, lock, wait_for_host,
                     manifest_digest, run, tree_digest)
 from intake import (CODE_LISTS, code_list, play_console_script, APP_DECLARATIONS, BASE, DECLARATIONS, REUSABLE, WORLDWIDE, apple_declarations, checklist,
                     declaration_questions, identity as intake_identity, open_questions, prefill, registration_matches, save_answers,
@@ -424,10 +424,26 @@ def schema_key(db, path):
     return (*identity, db.execute("PRAGMA schema_version").fetchone()[0])
 
 
+def owner_only(path):
+    """The ledger is readable by its owner alone, whatever becomes of the folder around it (a backup, a looser parent).
+    SQLite gives the -wal and -shm files it makes the ledger's own mode, so only files left from before are changed."""
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+    except OSError:
+        return  # sqlite3 が、開けない理由を自分の言葉で伝える。
+    for name in (path, *(path.with_name(path.name + end) for end in ("-wal", "-shm", "-journal"))):
+        try:
+            if stat.S_IMODE(name.stat().st_mode) & 0o077:
+                name.chmod(0o600)
+        except OSError:
+            pass  # 他の接続が閉じて消えた、または権限を変えられないボリューム。台帳は使える。
+
+
 @contextmanager
 def database(folder):
     folder.mkdir(parents=True, mode=0o700, exist_ok=True)
     path = folder / "delivery.sqlite3"
+    owner_only(path)
     with closing(sqlite3.connect(path, timeout=10)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
@@ -756,6 +772,14 @@ def artifact_signature(path):
     return [str(real), one(path)]
 
 
+def artifact_settled(path):
+    """False when a file was changed moments ago: a later write could still get the same times (see builds.digest)."""
+    real = path.resolve()
+    times = [value for item in (path, real, *(real.rglob("*") if real.is_dir() else ()))
+             for info in (item.lstat(),) for value in (info.st_mtime_ns, info.st_ctime_ns)]
+    return time.time_ns() - max(times) >= DIGEST_SETTLED_NS
+
+
 def artifact_check_key(path, target, jdk, memo):
     """Everything the verification reads: the artifact, the whole store target, the JDK it uses (details) and Launch Tower's
     own verification code. Any change gives another key."""
@@ -801,7 +825,8 @@ def verified_identity(path, target, db=None, memo=None):
         return file_identity(path, target)
     if memo is None:
         artifact = file_identity(path, target)
-        save_artifact_check(db, artifact_check_key(path, target, artifact.jdk, {}), artifact)
+        if artifact_settled(path):
+            save_artifact_check(db, artifact_check_key(path, target, artifact.jdk, {}), artifact)
         return artifact
     jdk = None
     if target["platform"] == "android" and path.suffix == ".aab":
@@ -815,7 +840,8 @@ def verified_identity(path, target, db=None, memo=None):
     if saved := saved_artifact_check(db, key):
         return saved
     artifact = file_identity(path, target, jdk=jdk) if jdk else file_identity(path, target)
-    save_artifact_check(db, key, artifact)
+    if artifact_settled(path):
+        save_artifact_check(db, key, artifact)
     return artifact
 
 

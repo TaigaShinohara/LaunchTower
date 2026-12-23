@@ -133,8 +133,9 @@ final class LaunchTowerBridge: @unchecked Sendable {
         return lead + "処理が実行されたかどうか分からないため、自動ではやり直していません。一覧を読み直して状態を確かめてから、必要なら実行し直してください。"
     }
 
-    private static func unknownAnswer(_ reason: UnknownReason, _ arguments: [String], _ limit: TimeInterval) -> Data {
-        errorAnswer(unknownOutcomeMessage(reason, arguments: arguments, limit: limit), outcome: "unknown")
+    private static func unknownAnswer(_ reason: UnknownReason, _ arguments: [String], _ limit: TimeInterval,
+                                      errors: ErrorOutput) -> Data {
+        errorAnswer(unknownOutcomeMessage(reason, arguments: arguments, limit: limit) + errors.note(), outcome: "unknown")
     }
 
     private struct Key: Hashable {
@@ -201,6 +202,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
                 startOneShotPeriod(key)
                 return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control)
             }
+            worker.errors.clear()
             guard worker.send(request) else {
                 worker.retire(grace: settings.exitGrace)
                 continue
@@ -220,11 +222,11 @@ final class LaunchTowerBridge: @unchecked Sendable {
             } catch let failure as Failure where failure == .timedOut || failure == .cancelled {
                 // 上限を過ぎた・中止した処理は止める。どこまで実行されたか分からないので、やり直さない。
                 worker.stop()
-                return Self.unknownAnswer(failure == .timedOut ? .timedOut : .cancelled, arguments, limit)
+                return Self.unknownAnswer(failure == .timedOut ? .timedOut : .cancelled, arguments, limit, errors: worker.errors)
             } catch {
                 // 要求は届いている。実行されたかどうか分からないので、二重に実行しないよう、やり直さない。
                 worker.retire(grace: settings.exitGrace)
-                return Self.unknownAnswer(.interrupted, arguments, limit)
+                return Self.unknownAnswer(.interrupted, arguments, limit, errors: worker.errors)
             }
         }
         return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control)
@@ -341,6 +343,85 @@ final class LaunchTowerBridge: @unchecked Sendable {
         lock.unlock()
     }
 
+    // MARK: - 標準エラー
+
+    /// 配信エンジンの標準エラー。失敗したときに末尾の数行だけを、秘密を伏せて表示する。応答を受け取れたときは使わない。
+    /// 名前のないファイル（作った直後に消し、本人だけが読める）に受ける。パイプと違い、たまっても相手を止めず、
+    /// 先に閉じても、残った子の処理をシグナルで終わらせない。
+    final class ErrorOutput: @unchecked Sendable {
+        static let maxBytes = 16 * 1024
+        static let maxLines = 4
+        static let maxLineLength = 240
+        let handle: FileHandle
+        private let descriptor: Int32
+
+        init() {
+            let folder = NSTemporaryDirectory() as NSString
+            var template = Array(folder.appendingPathComponent("launchtower-errors.XXXXXX").utf8CString)
+            descriptor = mkstemp(&template)
+            guard descriptor >= 0 else {
+                handle = FileHandle.nullDevice
+                return
+            }
+            unlink(template)
+            _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
+            _ = fcntl(descriptor, F_SETFL, O_APPEND)
+            handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        }
+
+        func clear() {
+            if descriptor >= 0 { _ = ftruncate(descriptor, 0) }
+        }
+
+        /// 失敗の言葉の後ろに付ける文。標準エラーに何も出ていなければ空。
+        func note() -> String {
+            guard descriptor >= 0 else { return "" }
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, info.st_size > 0 else { return "" }
+            let length = min(Int(info.st_size), Self.maxBytes)
+            var bytes = [UInt8](repeating: 0, count: length)
+            let count = pread(descriptor, &bytes, length, off_t(Int(info.st_size) - length))
+            guard count > 0 else { return "" }
+            return Self.note(from: String(decoding: bytes[0..<count], as: UTF8.self),
+                             environment: ProcessInfo.processInfo.environment)
+        }
+
+        static func note(from text: String, environment: [String: String]) -> String {
+            // 伏せるのは、切り詰める前の全文に対して行う。途中で切れた値が、伏せる対象から外れないようにする。
+            let lines = masked(text, environment: environment).split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard !lines.isEmpty else { return "" }
+            let shown = lines.suffix(maxLines).map { String($0.prefix(maxLineLength)) }
+            return "\n配信エンジンが出したエラー（末尾。秘密は伏せています）:\n" + shown.joined(separator: "\n")
+        }
+
+        private static let secretName = "(?:pass(?:word|wd|phrase|code)?|secret|token|api[_-]?key|private[_-]?key|credential|authorization|cookie|signin|sign_in|contact)"
+        private static let patterns: [(String, String)] = [
+            (#"-----BEGIN [A-Z ]+-----[\s\S]*?(?:-----END [A-Z ]+-----|$)"#, "＊＊＊"),
+            (#"(?i)\bbearer\s+\S+"#, "Bearer ＊＊＊"),
+            (#"\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)*"#, "＊＊＊"),
+            (#"(?i)([A-Za-z0-9_.-]*"# + secretName + #"[A-Za-z0-9_-]*["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}&]+)"#, "$1＊＊＊"),
+            (#"(://)[^/\s:@]+:[^/\s@]+@"#, "$1＊＊＊@"),
+            (#"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"#, "＊＊＊"),
+        ]
+
+        /// 秘密を伏せる。渡した環境変数のうち名前が秘密を示すものの値と、鍵・トークン・メールアドレスの形をしたもの。
+        static func masked(_ text: String, environment: [String: String]) -> String {
+            var result = text
+            let values = environment.filter { name, value in
+                value.count >= 4 && name.range(of: secretName + "|_key$|^key$|^LAUNCHTOWER_(REVIEW|PLAY|PAGES)_",
+                                               options: [.regularExpression, .caseInsensitive]) != nil
+            }.values.flatMap { [$0] + $0.split(whereSeparator: \.isNewline).map(String.init).filter { $0.count >= 4 } }
+            for value in Set(values).sorted(by: { $0.count > $1.count }) {
+                result = result.replacingOccurrences(of: value, with: "＊＊＊")
+            }
+            for (pattern, replacement) in patterns {
+                result = result.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+            }
+            return result
+        }
+    }
+
     // MARK: - 単発の起動
 
     private final class OutputBox: @unchecked Sendable {
@@ -361,7 +442,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
         let output = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        let errors = ErrorOutput()
+        process.standardError = errors.handle
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
         try process.run()
@@ -388,14 +470,14 @@ final class LaunchTowerBridge: @unchecked Sendable {
                 _ = kill(process.processIdentifier, SIGKILL)
                 _ = exited.wait(timeout: .now() + 5)
             }
-            return Self.unknownAnswer(stopped, arguments, limit)
+            return Self.unknownAnswer(stopped, arguments, limit, errors: errors)
         }
         _ = exited.wait(timeout: .now() + 30)
         try? reader.close()
         let result = box.data
         if result.allSatisfy({ [0x20, 0x09, 0x0A, 0x0D].contains($0) }) {
             let status = process.isRunning ? "不明" : String(process.terminationStatus)
-            return Self.errorAnswer(Self.unknownOutcomeMessage(.unreadable, arguments: arguments) + "（終了コード \(status)）",
+            return Self.errorAnswer(Self.unknownOutcomeMessage(.unreadable, arguments: arguments) + "（終了コード \(status)）" + errors.note(),
                                     outcome: "unknown")
         }
         return result
@@ -432,6 +514,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
         /// 貸し借りの記録。`served` は借り手だけが、`idleToken` はブリッジの鍵の内側だけが変える。
         var served = 0
         var idleToken = 0
+        /// この処理の標準エラー。要求ごとに空にするので、失敗の表示に前の要求の文言は混ざらない。
+        let errors = ErrorOutput()
         private let process = Process()
         private let input: FileHandle
         private let output: FileHandle
@@ -450,7 +534,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
             process.arguments = Array(launcher.dropFirst()) + [script, "--workspace", workspace, "worker"]
             process.standardInput = requests
             process.standardOutput = answers
-            process.standardError = FileHandle.nullDevice
+            process.standardError = errors.handle
             let exited = self.exited
             process.terminationHandler = { _ in exited.signal() }
             // 読み手が先に閉じても、書き込みはシグナル（アプリの終了）ではなく EPIPE で失敗させる。
