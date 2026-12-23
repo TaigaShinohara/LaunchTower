@@ -6,6 +6,7 @@ Forked from App Store Compliance Playbook by Mirza Iqbal (https://github.com/mjm
 
 ## Core
 - [日本語の案内](https://taigashinohara.github.io/LaunchTower/ja.html): first submission and what to do after a rejection, in Japanese
+- [First steps](https://taigashinohara.github.io/LaunchTower/FIRST-STEPS.html): the order for a first release, accounts and waiting times first
 - [Pre-submission checklist](https://taigashinohara.github.io/LaunchTower/PRE-SUBMISSION-CHECKLIST.html): every check before you submit
 - [Go/No-Go criteria](https://taigashinohara.github.io/LaunchTower/GO-NO-GO.html): when to start and when an app may go to review
 - [Apple rejection map](https://taigashinohara.github.io/LaunchTower/APPLE.html): guideline, trigger and fix
