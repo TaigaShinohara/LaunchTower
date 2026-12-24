@@ -28,7 +28,7 @@ The 2 December 2026 date is the one in Article 111(4) and in Article 113 for Art
 
 ### 1.2 Article 50 transparency (HARD, from 2 Aug 2026)
 
-An app with an AI feature reaching EU users MUST do all of the following.
+An app with an AI feature reaching EU users MUST do each of the following that matches its role. Points (1) and (2) bind the provider and point (4) binds the deployer. Section 1.5 says which one you are.
 
 - AI-interaction disclosure, Article 50(1). If the app has a chatbot or assistant that interacts directly with a person, the person is told they are interacting with an AI system, unless it is obvious to a reasonably informed person. A plain in-app line such as "You are chatting with an AI assistant" satisfies this.
 - Synthetic-content marking, Article 50(2). If the app generates synthetic audio, image, video, or text, the output is marked in a machine-readable format and detectable as artificially generated or manipulated, using state-of-the-art techniques. C2PA content provenance is a common implementation choice, but the Act does not name C2PA. It requires machine-readable and state-of-the-art, not a specific vendor.
@@ -48,7 +48,25 @@ Never ship an AI feature that does any of the following. subliminal, manipulativ
 
 ### 1.5 Provider versus deployer (scope the obligation correctly)
 
-A developer building an AI feature on a third-party model (OpenAI, Anthropic, Google) through an API is a DEPLOYER by default. The heavy GPAI-model obligations (training-data summaries, model documentation, copyright, systemic risk) fall on the model vendor, not the app. The app becomes a PROVIDER under Article 25 only if it puts its own name or trademark on the system, makes a substantial modification, or puts it into service for a new intended purpose. Because a consumer app is usually the provider of its own assistant UI and the deployer of the model, it carries the visible disclosure duties of Article 50 regardless. Do not over-scope the developer into the model-vendor obligations. Source. [Commission GPAI guidance](https://digital-strategy.ec.europa.eu/en/policies/guidelines-gpai-providers).
+The Act defines the roles in Article 3, and one company can hold both.
+
+- Provider, Article 3(3). Whoever develops an AI system or a general-purpose AI model, or has one developed, and places it on the market or puts the AI system into service under its own name or trademark, whether for payment or free of charge.
+- Downstream provider, Article 3(68). The provider of an AI system that integrates an AI model, whether it made the model or another company supplies it.
+- Deployer, Article 3(4). Whoever uses an AI system under its authority, except in a personal non-professional activity.
+
+So an app that calls a third-party model (OpenAI, Anthropic, Google) through an API and offers the assistant or generator to users under its own name reads as the provider of that AI system. Calling someone else's model does not by itself make the developer only a deployer. This is a reading of the definitions, not a ruling on a given app, so take legal advice where the role decides something costly.
+
+| Duty | Who carries it | Typical app case |
+|---|---|---|
+| Tell people they are interacting with an AI system, Article 50(1) | Provider | A chatbot in your app |
+| Mark generated output in a machine-readable format, Article 50(2) | Provider | An image, voice, video or text generator in your app. Check what marking the model vendor already applies and that your app does not strip it |
+| Tell people about emotion recognition or biometric categorisation, Article 50(3) | Deployer | You run such a feature on people |
+| Disclose a deepfake, or AI text published to inform the public on matters of public interest, Article 50(4) | Deployer | You publish that content yourself |
+| Obligations for general-purpose AI models, such as model documentation and the training-content summary | Provider of the model | The model vendor, not an app that only calls the model |
+
+Article 25 is a separate rule about high-risk AI systems. It says when a distributor, importer, deployer or other third party is treated as the provider of a high-risk system. It is not the test for whether an ordinary app is a provider.
+
+Sources, read 24 December 2026. [Article 3](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-3), [Article 25](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-25), [Article 50](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-50), [Commission questions and answers on Article 50](https://digital-strategy.ec.europa.eu/en/faqs/transparency-obligations-under-article-50-ai-act), [Commission GPAI guidance](https://digital-strategy.ec.europa.eu/en/policies/guidelines-gpai-providers).
 
 ### 1.6 Penalties, Article 99
 

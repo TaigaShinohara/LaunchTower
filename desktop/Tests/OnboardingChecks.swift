@@ -11,6 +11,7 @@ struct OnboardingChecks {
         var flow = OnboardingState()
         for choice in OnboardingFocus.allCases {
             var guide = OnboardingState()
+            precondition(guide.progressText == "1 / 11" && guide.progressSpokenText == "11ページ中1ページ目")
             precondition(guide.pages.compactMap(\.step) == [1, 2, 3])
             precondition(!guide.practice() && !guide.finish(.completed) && !guide.choose(choice))
             precondition(guide.advance(from: .welcome) && guide.page == .concern)
@@ -24,9 +25,10 @@ struct OnboardingChecks {
                 precondition(guide.advance(from: page))
             }
             precondition(guide.page == .start && guide.dots.last == guide.index && !guide.advance(from: .start))
+            precondition(guide.progressText == "11 / 11")
             precondition(guide.back() && guide.page == .launch)
         }
-        precondition(flow.restart(at: .practice) && flow.pages == [.practice, .practiceResult])
+        precondition(flow.restart(at: .practice) && flow.pages == [.practice, .practiceResult] && flow.progressText == "1 / 2")
         precondition(!flow.advance(from: .practice) && !flow.finish(.completed))
         precondition(flow.practice() && flow.hasPracticed && flow.practicedThisRun)
         precondition(flow.advance(from: .practice) && flow.page == .practiceResult)

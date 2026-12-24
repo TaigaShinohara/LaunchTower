@@ -14,7 +14,7 @@ preprocess <filelist> <root> <outdir>
 ledger <manifest>
     Prints "declared<TAB>profile<TAB>packaged resource" when a Launch Tower profile on this
     machine registers <manifest> in privacy_manifest_sources (removed at packaging,
-    desktop/README.md), the manifest's NSPrivacyAccessedAPITypes is an empty array, and
+    desktop/INTERNALS.md), the manifest's NSPrivacyAccessedAPITypes is an empty array, and
     removing that key leaves no other validator finding. Read only. Prints nothing when
     there is no workspace, no profile or no such entry.
 

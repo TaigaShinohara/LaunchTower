@@ -117,6 +117,9 @@ struct OnboardingState: Codable, Equatable {
         let first = min(max(0, index - 2), pages.count - count)
         return first..<(first + count)
     }
+    // ドットは最大5個しか出ないので、全体の長さは数字で伝える。
+    var progressText: String { "\(index + 1) / \(pages.count)" }
+    var progressSpokenText: String { "\(pages.count)ページ中\(index + 1)ページ目" }
     mutating func choose(_ choice: OnboardingFocus) -> Bool {
         guard page == .concern else { return false }
         focus = choice
