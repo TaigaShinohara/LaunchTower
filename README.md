@@ -123,6 +123,7 @@ What it writes, so you can check it.
 - The guard, into that tool's own folder, for example `~/.codex/hooks/` or `~/.gemini/hooks/`.
 - The skill. Claude Code reads it from `~/.claude/skills/` and Kiro from `~/.kiro/skills/`. Other user-level installs share `~/.agents/skills/`. The Copilot repository install keeps its required scripts and data under `.github/hooks/launchtower/` in the app repository, with no HOME installation. Commit that payload together with the hook; the scanner excludes its own payload from app source checks.
 - One hook entry in that tool's config (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`, `~/.cursor/hooks.json`, `~/.copilot/hooks/` or `$COPILOT_HOME/hooks/`), or for OpenCode one plugin file in `~/.config/opencode/plugins/`. Every other setting is kept, and a dated backup sits next to a file that already existed. A config that is not valid JSON or repeats a key is never rewritten. You get the exact block to paste instead.
+- If an earlier install put the skill in `skills/app-store-compliance/`, running the installer again moves it to `skills/launchtower/`. In the shared `~/.agents/skills/`, the old folder stays until every tool that uses it has been installed again, and files you added are kept. The hook config files `app-store-compliance.json` and `app-store-compliance.js` keep their names, so an upgrade edits the same file and never leaves two hooks.
 - If an earlier install made under the old StoreGate names is there (`storegate-guard.sh`, `storegate-audit` and, for the Copilot repository install, `.github/hooks/storegate/`), running the installer again replaces it. The new hook entry is written first, then the old entry, guard file, command and registry line are removed, and the old payload files you changed are kept. If the new entry cannot be written, or an entry you wrote yourself still names `storegate-guard.sh`, the old guard file stays so that hook keeps running. `uninstall` and `doctor` know both names. From a checkout, `agent-os/hooks/storegate-guard.sh` still works as a thin entry for `launchtower-guard.sh`.
 - For Gemini CLI it also turns on `tools.enableHooks`, which Gemini needs before version 0.26 to run any hook.
 - For Kimi Code it appends one marked `[[hooks]]` block to `~/.kimi-code/config.toml` (or `$KIMI_CODE_HOME/config.toml`) and never rewrites or prints the rest of that file, which can hold API keys. Uninstall removes exactly that block.
@@ -289,7 +290,7 @@ The playbook installs as an agent skill plus a guard, so your tool carries the r
 Your iOS or Android project
         |
         v
-   Claude Code  -- reads -->  the app-store-compliance rule   (always on for any iOS/Android work)
+   Claude Code  -- reads -->  the launchtower skill   (always on for any iOS/Android work)
         |
         |   when you are about to ship
         v
@@ -408,7 +409,7 @@ Not in this table? [Ask a question](https://github.com/TaigaShinohara/LaunchTowe
 | The install ends with a `FAIL` line | The line names the problem. Fix it, then run `install.sh doctor` |
 | `settings.json` was not changed | It was read-only, not valid JSON, or neither python3 nor jq is installed. The installer printed the block to paste by hand |
 | The guard does not fire in Claude Code | Restart Claude Code once, then run `install.sh doctor` |
-| The guard does not fire in Codex | Run `/hooks` in Codex and approve the app-store-compliance hook. Codex runs no new or changed hook until you approve it. Then run `install.sh --tool codex doctor` |
+| The guard does not fire in Codex | Run `/hooks` in Codex and approve the hook whose command runs `launchtower-guard.sh`. Codex runs no new or changed hook until you approve it. Then run `install.sh --tool codex doctor` |
 | The guard does not fire in Gemini CLI | Restart Gemini CLI. Check that `tools.enableHooks` is true in `~/.gemini/settings.json`. Then run `install.sh --tool gemini doctor` |
 | The install for any tool other than Claude Code says python3 is needed | Install python3, then run the same command again |
 | `verify-citations.py` seems stuck | It checks about 300 links over the network and prints at the end. Give it a few minutes |

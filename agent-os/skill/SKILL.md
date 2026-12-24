@@ -1,5 +1,5 @@
 ---
-name: app-store-compliance
+name: launchtower
 license: LicenseRef-OpenRoots-ORA-2.3
 metadata:
   author: Mirza Iqbal (mjmirza)
@@ -31,7 +31,7 @@ The times are rough estimates for one app, except the scan time. Tell the user w
 - Time. About 5 minutes. Do not read every file below. Load the checklist, the section for the app's type, and a regional document only when the app ships there.
 - Done when you have the project path, the platforms, the app type, the regions, and the list of files you will use.
 
-The compliance reference lives in the `app-store-compliance` repo. The key files are.
+The compliance reference lives in the `LaunchTower` repository. The key files are.
 
 - `data/rejection-patterns.json` the machine readable taxonomy.
 - `docs/APPLE.md` and `docs/GOOGLE-PLAY.md` the full rejection maps.

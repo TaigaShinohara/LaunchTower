@@ -155,7 +155,7 @@ def resolve_guard():
         return None, f"APP_STORE_GUARD_PATH points at {env}, which is not a file"
     candidates = [
         os.path.join(ROOT, "agent-os", "hooks", GUARD_NAME),
-        # installed. <config>/skills/app-store-compliance/scripts -> <config>/hooks
+        # installed. <config>/skills/launchtower/scripts -> <config>/hooks
         os.path.normpath(os.path.join(ROOT, "..", "..", "hooks", GUARD_NAME)),
     ]
     # shared skill in ~/.agents. the installer records each tool's guard path in .guards

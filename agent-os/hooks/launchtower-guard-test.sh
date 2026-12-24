@@ -191,7 +191,7 @@ OUT="$(printf '{"tool_input":{"command":"ls -la"}}' | bash "$GUARD" 2>&1)"; RC=$
 
 # 6 hook mode. Submission command runs the scan
 D="$(mk_ios_bad)"; OUT="$(printf '{"tool_input":{"command":"fastlane deliver --submit"}}' | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "Hook mode runs scan on submission command" || bad "Hook mode runs scan (rc=$RC)"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "Hook mode runs scan on submission command" || bad "Hook mode runs scan (rc=$RC)"
 rm -rf "$D"
 
 # 7 a non-existent dir does not crash and never reads as a clean pass
@@ -337,7 +337,7 @@ rm -rf "$D"
 MISS_CMD=""
 for cmd in "flutter build ipa --release" "npx cap sync ios" "ionic capacitor build ios --prod" "eas build --platform ios" "cordova build ios --release"; do
   OUT="$(printf '{"tool_input":{"command":"%s"}}' "$cmd" | bash "$GUARD" 2>&1)"
-  grep -q 'App Store Compliance Guard' <<<"$OUT" || MISS_CMD="$MISS_CMD [$cmd]"
+  grep -q 'Launch Tower Guard' <<<"$OUT" || MISS_CMD="$MISS_CMD [$cmd]"
 done
 [ -z "$MISS_CMD" ] && ok "Submission regex catches flutter/cap/ionic/eas/cordova build commands" || bad "Submission regex missed:$MISS_CMD"
 
@@ -792,13 +792,13 @@ P_COMMITMSG='{"tool_input":{"command":"git commit -m '"$BS"'"docs: note that eas
 # 63 a quoted path before the submit command must still be scanned
 D="$(mk_ios_bad)"
 OUT="$(printf '%s' "$P_QUOTED" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-1 quoted path before eas submit is scanned" || bad "610-1 quoted path before eas submit is scanned (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-1 quoted path before eas submit is scanned" || bad "610-1 quoted path before eas submit is scanned (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # 64 a backslash-newline continuation must not hide the trigger
 D="$(mk_ios_bad)"
 OUT="$(printf '%s' "$P_CONT" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-2 line continuation before submit is scanned" || bad "610-2 line continuation before submit is scanned (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-2 line continuation before submit is scanned" || bad "610-2 line continuation before submit is scanned (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # 65 a bare newline separates commands. "eas" on one line and "submit" on the next is NOT a submit
@@ -829,27 +829,27 @@ rm -rf "$D"
 # 69 CRLF inside the command and a tab between the words are folded, the trigger still matches
 D="$(mk_ios_bad)"
 OUT="$(printf '%s' "$P_TABCRLF" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-7 tabs and CRLF inside the command still match" || bad "610-7 tabs and CRLF inside the command still match (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-7 tabs and CRLF inside the command still match" || bad "610-7 tabs and CRLF inside the command still match (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # 70 without jq the fallback decoder still handles the quoted path (a vendored copy on a runner without jq)
 D="$(mk_ios_bad)"
 NOJQ="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat rm printf wc sort uniq cut plutil python3 xmllint dirname basename date; do p="$([ "$b" = python3 ] && pyenv which python3 2>/dev/null || command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$NOJQ/$b"; done
 OUT="$(printf '%s' "$P_QUOTED" | PATH="$NOJQ" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-8 quoted path is scanned without jq on PATH" || bad "610-8 quoted path is scanned without jq on PATH (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-8 quoted path is scanned without jq on PATH" || bad "610-8 quoted path is scanned without jq on PATH (rc=$RC bytes=${#OUT})"
 rm -rf "$D" "$NOJQ"
 
 # 71 without jq AND python3 the last-resort decoder still unescapes the quoted path and the continuation
 D="$(mk_ios_bad)"
 NOJQ="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat rm printf wc sort uniq cut plutil xmllint dirname basename date; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$NOJQ/$b"; done
 OUT="$(printf '%s' "$P_QUOTED_CONT" | PATH="$NOJQ" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-9 quoted path plus continuation is scanned with neither jq nor python3" || bad "610-9 quoted path plus continuation is scanned with neither jq nor python3 (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-9 quoted path plus continuation is scanned with neither jq nor python3" || bad "610-9 quoted path plus continuation is scanned with neither jq nor python3 (rc=$RC bytes=${#OUT})"
 rm -rf "$D" "$NOJQ"
 
 # 72 a payload with the command at the top level (older hook shape) is still read
 D="$(mk_ios_bad)"
 OUT="$(printf '{"command":"fastlane pilot upload"}' | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-10 top-level command key is read" || bad "610-10 top-level command key is read (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-10 top-level command key is read" || bad "610-10 top-level command key is read (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # 73 malformed JSON payload is refused with its reason, never passed in silence (#240)
@@ -875,7 +875,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 PAD="$(head -c 200000 /dev/zero | tr '\0' 'x')"
 OUT="$(printf '{"tool_input":{"description":"%s","command":"npx eas submit --platform ios"}}' "$PAD" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-15 large payload is decoded and scanned" || bad "610-15 large payload is decoded and scanned (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-15 large payload is decoded and scanned" || bad "610-15 large payload is decoded and scanned (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # ===== Issue #610, second round. Counterexamples from the adversarial review, pinned =====
@@ -912,7 +912,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 for tier in "$PATH" "$NOJQ"; do
   OUT="$(printf '%s' "$P_META_BROKEN" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  ! grep -q 'App Store Compliance Guard ==' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-19 malformed payload never scans a sibling key (tier=${tier##*/})" || bad "610-19 malformed payload never scans a sibling key (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  ! grep -q 'Launch Tower Guard ==' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-19 malformed payload never scans a sibling key (tier=${tier##*/})" || bad "610-19 malformed payload never scans a sibling key (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 rm -rf "$D"
 
@@ -920,7 +920,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 for tier in "$PATH" "$NOJQ"; do
   OUT="$(printf '%s' "$P_FALSE" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-20 false tool_input.command falls through to top-level (tier=${tier##*/})" || bad "610-20 false tool_input.command falls through to top-level (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-20 false tool_input.command falls through to top-level (tier=${tier##*/})" || bad "610-20 false tool_input.command falls through to top-level (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 rm -rf "$D"
 
@@ -928,7 +928,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 for tier in "$PATH" "$NOJQ" "$NOTOOLS"; do
   OUT="$(printf '%s' "$P_UESC" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-21 unicode-escaped trigger is read (tier=${tier##*/})" || bad "610-21 unicode-escaped trigger is read (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-21 unicode-escaped trigger is read (tier=${tier##*/})" || bad "610-21 unicode-escaped trigger is read (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 rm -rf "$D"
 
@@ -946,7 +946,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 BIG="$(mktemp)"; { printf '{"tool_input":{"command":"npx eas submit --platform ios","description":"'; head -c 34000000 /dev/zero | tr '\0' 'x'; printf '"}}'; } > "$BIG"
 OUT="$(CLAUDE_PROJECT_DIR="$D" bash "$GUARD" < "$BIG" 2>&1)"; RC=$?; rm -f "$BIG"
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-23 34MB valid payload is read and scanned" || bad "610-23 34MB valid payload is read and scanned (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-23 34MB valid payload is read and scanned" || bad "610-23 34MB valid payload is read and scanned (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 rm -rf "$NOTOOLS" "$NOJQ"
 
@@ -993,7 +993,7 @@ rm -rf "$D"
 # 89 a submit wrapped in bash -c "..." is still a submit and is scanned
 D="$(mk_ios_bad)"
 OUT="$(printf '%s' "$P_SHC" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-27 submit inside bash -c is scanned" || bad "610-27 submit inside bash -c is scanned (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-27 submit inside bash -c is scanned" || bad "610-27 submit inside bash -c is scanned (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # 90 a leading cd into an app inside the project scopes the scan to that app, quoted and relative forms
@@ -1016,7 +1016,7 @@ NOTOOLS="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat
 NOJQ="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat rm printf wc sort uniq cut plutil python3 xmllint dirname basename date; do p="$([ "$b" = python3 ] && pyenv which python3 2>/dev/null || command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$NOJQ/$b"; done
 for tier in "$PATH" "$NOJQ" "$NOTOOLS"; do
   OUT="$(printf '%s' "$P_BOM" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-30 BOM payload is read (tier=${tier##*/})" || bad "610-30 BOM payload is read (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-30 BOM payload is read (tier=${tier##*/})" || bad "610-30 BOM payload is read (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 rm -rf "$D" "$NOTOOLS" "$NOJQ"
 
@@ -1037,7 +1037,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 BIG="$(mktemp)"; { printf '{"tool_name":"Bash","tool_input":{"command":"npx eas submit --platform ios","description":"'; head -c 5000000 /dev/zero | tr '\0' 'x'; printf '"}}'; } > "$BIG"
 OUT="$(CLAUDE_PROJECT_DIR="$D" bash "$GUARD" < "$BIG" 2>&1)"; RC=$?; rm -f "$BIG"
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-32 5MB valid payload is scanned" || bad "610-32 5MB valid payload is scanned (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-32 5MB valid payload is scanned" || bad "610-32 5MB valid payload is scanned (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # 95 a NUL byte inside the command never leaks a bash warning to stderr on a pass
@@ -1061,7 +1061,7 @@ NOJQ="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat rm
 D="$(mk_ios_bad)"
 for p in "$P_QSUB" "$P_SEMI_SHC" "$P_PY_OS" "$P_SUBST" "$P_ABS_SH"; do
   OUT="$(printf '%s' "$p" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-34 quoted or wrapped submit is scanned" || bad "610-34 quoted or wrapped submit is scanned (rc=$RC bytes=${#OUT} payload=${p:0:60})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-34 quoted or wrapped submit is scanned" || bad "610-34 quoted or wrapped submit is scanned (rc=$RC bytes=${#OUT} payload=${p:0:60})"
 done
 rm -rf "$D"
 
@@ -1083,7 +1083,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 for tier in "$PATH" "$NOJQ"; do
   OUT="$(printf '%s' "$P_NESTED_TN" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-37 nested tool_name does not mask Bash (tier=${tier##*/})" || bad "610-37 nested tool_name does not mask Bash (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-37 nested tool_name does not mask Bash (tier=${tier##*/})" || bad "610-37 nested tool_name does not mask Bash (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 rm -rf "$D" "$NOJQ"
 
@@ -1093,7 +1093,7 @@ D="$(mk_ios_bad)"
 NOTOOLS="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat rm printf wc sort uniq cut plutil xmllint dirname basename date; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$NOTOOLS/$b"; done
 BIG="$(mktemp)"; { printf '{"tool_input":{"command":"npx eas submit --platform ios && echo '; head -c 300000 /dev/zero | tr '\0' 'x'; printf '"}}'; } > "$BIG"
 T0=$(date +%s); OUT="$(PATH="$NOTOOLS" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" < "$BIG" 2>&1)"; RC=$?; T1=$(date +%s); rm -f "$BIG"
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && [ $((T1-T0)) -lt 20 ] && ok "610-38 300KB command is scanned on the no-tools tier in $((T1-T0))s" || bad "610-38 300KB command is scanned on the no-tools tier (rc=$RC secs=$((T1-T0)) bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && [ $((T1-T0)) -lt 20 ] && ok "610-38 300KB command is scanned on the no-tools tier in $((T1-T0))s" || bad "610-38 300KB command is scanned on the no-tools tier (rc=$RC secs=$((T1-T0)) bytes=${#OUT})"
 rm -rf "$D" "$NOTOOLS"
 
 # ===== Issue #610, seventh round. Fuzz persona. a present but broken parser never disables the guard =====
@@ -1111,7 +1111,7 @@ D="$(mk_ios_bad)"
 for tool in python3 jq; do
   BROKEN="$(mk_broken_tool_path "$tool")"
   OUT="$(printf '%s' "$P_QUOTED" | PATH="$BROKEN" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-39 broken $tool on PATH falls through and the submit is scanned" || bad "610-39 broken $tool on PATH falls through and the submit is scanned (rc=$RC bytes=${#OUT})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-39 broken $tool on PATH falls through and the submit is scanned" || bad "610-39 broken $tool on PATH falls through and the submit is scanned (rc=$RC bytes=${#OUT})"
   rm -rf "$BROKEN"
 done
 rm -rf "$D"
@@ -1121,12 +1121,12 @@ D="$(mk_ios_bad)"
 NOTOOLS="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat rm printf wc sort uniq cut plutil xmllint dirname basename date; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$NOTOOLS/$b"; done
 for tier in "$PATH" "$NOTOOLS"; do
   OUT="$(printf '%s' "$P_FF" | PATH="$tier" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-40 form feed separator is read (tier=${tier##*/})" || bad "610-40 form feed separator is read (tier=${tier##*/} rc=$RC bytes=${#OUT})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-40 form feed separator is read (tier=${tier##*/})" || bad "610-40 form feed separator is read (tier=${tier##*/} rc=$RC bytes=${#OUT})"
 done
 
 # 103 a nested object ahead of the command key inside tool_input does not fool the no-tools tier
 OUT="$(printf '%s' "$P_NESTED_TI" | PATH="$NOTOOLS" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-41 nested object inside tool_input is skipped over" || bad "610-41 nested object inside tool_input is skipped over (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-41 nested object inside tool_input is skipped over" || bad "610-41 nested object inside tool_input is skipped over (rc=$RC bytes=${#OUT})"
 rm -rf "$D" "$NOTOOLS"
 
 # ===== Issue #610, eighth round. Third adversarial review. an inert text command cannot smuggle a submit =====
@@ -1139,7 +1139,7 @@ P_GIT_MSG='{"tool_input":{"command":"git commit -m '"$BS"'"docs: note that eas s
 D="$(mk_ios_bad)"
 for p in "$P_ECHO_SUBST" "$P_ECHO_PIPE" "$P_GIT_ALIAS"; do
   OUT="$(printf '%s' "$p" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-42 smuggled submit behind a text command is scanned" || bad "610-42 smuggled submit behind a text command is scanned (rc=$RC bytes=${#OUT} payload=${p:0:60})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-42 smuggled submit behind a text command is scanned" || bad "610-42 smuggled submit behind a text command is scanned (rc=$RC bytes=${#OUT} payload=${p:0:60})"
 done
 rm -rf "$D"
 
@@ -1171,7 +1171,7 @@ SHIM="$(mk_shim_path jq '#!/bin/sh
 [ "$1" = "-n" ] && exit 0
 echo "jq: error: segfault" >&2; exit 2' python3)"
 OUT="$(printf '%s' "$P_QUOTED" | PATH="$SHIM" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-45 jq that fails on real input falls through" || bad "610-45 jq that fails on real input falls through (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-45 jq that fails on real input falls through" || bad "610-45 jq that fails on real input falls through (rc=$RC bytes=${#OUT})"
 rm -rf "$SHIM"
 
 # 108 a python3 that answers the probe but dies on real input falls through to the regex tier and the submit is scanned
@@ -1179,7 +1179,7 @@ SHIM="$(mk_shim_path python3 '#!/bin/sh
 [ "$2" = "pass" ] && exit 0
 echo "Fatal Python error" >&2; exit 1' none)"
 OUT="$(printf '%s' "$P_QUOTED" | PATH="$SHIM" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-46 python3 that fails on real input falls through" || bad "610-46 python3 that fails on real input falls through (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-46 python3 that fails on real input falls through" || bad "610-46 python3 that fails on real input falls through (rc=$RC bytes=${#OUT})"
 rm -rf "$SHIM"
 
 # 109 a genuinely invalid payload rejected by python3 is refused (rejection is authoritative, not a crash)
@@ -1192,7 +1192,7 @@ rm -rf "$SHIM"
 # 110 PYTHONIOENCODING=ascii never drops a command with a non-ASCII path on the python3 tier
 NOJQ="$(mktemp -d)"; for b in bash grep sed awk find xargs tr head mktemp cat rm printf wc sort uniq cut plutil python3 xmllint dirname basename date; do p="$([ "$b" = python3 ] && pyenv which python3 2>/dev/null || command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$NOJQ/$b"; done
 OUT="$(printf "$P_UNI" | PYTHONIOENCODING=ascii PATH="$NOJQ" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-48 non-ASCII path survives PYTHONIOENCODING=ascii" || bad "610-48 non-ASCII path survives PYTHONIOENCODING=ascii (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-48 non-ASCII path survives PYTHONIOENCODING=ascii" || bad "610-48 non-ASCII path survives PYTHONIOENCODING=ascii (rc=$RC bytes=${#OUT})"
 rm -rf "$NOJQ"
 
 # 111 with no temp file available the pass report stays on stdout and a block still puts its reason on stderr
@@ -1214,7 +1214,7 @@ P_CONT_ESC='{"tool_input":{"command":"eas '"$BS$BS$BS"'n'"$BS$BS"'submit --platf
 D="$(mk_ios_bad)"
 for p in "$P_LETTER_ESC" "$P_CONT_ESC"; do
   OUT="$(printf '%s' "$p" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-51 letter escape inside the verb is scanned" || bad "610-51 letter escape inside the verb is scanned (rc=$RC bytes=${#OUT} payload=${p:0:60})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-51 letter escape inside the verb is scanned" || bad "610-51 letter escape inside the verb is scanned (rc=$RC bytes=${#OUT} payload=${p:0:60})"
 done
 rm -rf "$D"
 
@@ -1236,12 +1236,12 @@ done
 # 114 a heredoc handed to an interpreter, directly, through a pipe, or inside docker exec, is scanned
 for p in "$P_HD_BASH" "$P_HD_PIPE" "$P_HD_DOCKER"; do
   OUT="$(printf '%s' "$p" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-53 heredoc fed to an interpreter is scanned" || bad "610-53 heredoc fed to an interpreter is scanned (rc=$RC bytes=${#OUT} payload=${p:0:50})"
+  grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-53 heredoc fed to an interpreter is scanned" || bad "610-53 heredoc fed to an interpreter is scanned (rc=$RC bytes=${#OUT} payload=${p:0:50})"
 done
 
 # 115 a real submit on the line after a heredoc terminator is still scanned
 OUT="$(printf '%s' "$P_HD_THEN" | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-grep -q 'App Store Compliance Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-54 submit after a heredoc terminator is scanned" || bad "610-54 submit after a heredoc terminator is scanned (rc=$RC bytes=${#OUT})"
+grep -q 'Launch Tower Guard' <<<"$OUT" && [ "$RC" -eq 2 ] && ok "610-54 submit after a heredoc terminator is scanned" || bad "610-54 submit after a heredoc terminator is scanned (rc=$RC bytes=${#OUT})"
 rm -rf "$D"
 
 # ===== Issue #612. Sibling apps in a monorepo are scanned on their own, deep apps are detected =====
@@ -2261,7 +2261,7 @@ for s in fail bad; do
   OUT="$(PATH="$SHIMS/$s:$PATH" bash "$GUARD" "$D" 2>&1)"; RC=$?
   [ "$RC" -eq 0 ] && ! rr_has 'NOT CHECKED' && rr_has '^CLEAR' && ok "rr-A24-1 an unusable mktemp falls back to /tmp and still scans (mktemp $s)" || bad "rr-A24-1 an unusable mktemp falls back to /tmp and still scans (mktemp $s rc=$RC)"
   ERR="$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","tool_input":{"command":"xcrun altool --upload-app -f a.ipa"}}))' | PATH="$SHIMS/$s:$PATH" CLAUDE_PROJECT_DIR="$D" bash "$GUARD" 2>&1)"; RC=$?
-  ! grep -q 'NOT CHECKED' <<<"$ERR" && grep -q 'App Store Compliance Guard' <<<"$ERR" && ok "rr-A24-2 as a hook an unusable mktemp still scans through /tmp (mktemp $s)" || bad "rr-A24-2 as a hook an unusable mktemp still scans through /tmp (mktemp $s rc=$RC)"
+  ! grep -q 'NOT CHECKED' <<<"$ERR" && grep -q 'Launch Tower Guard' <<<"$ERR" && ok "rr-A24-2 as a hook an unusable mktemp still scans through /tmp (mktemp $s)" || bad "rr-A24-2 as a hook an unusable mktemp still scans through /tmp (mktemp $s rc=$RC)"
 done
 rm -rf "$D" "$SHIMS"
 
@@ -2455,7 +2455,7 @@ rm -rf "$D"
 D="$(mk_ios_bad)"
 P_CS="$(cx_payload copilot-str "$FL deliver" "$D")"
 OUT="$( cd /tmp && printf '%s' "$P_CS" | env CLAUDE_PROJECT_DIR="$D" PATH="$CX_NOTOOLS" bash "$GUARD" 2>&1 )"; RC=$?
-[ "$RC" -eq 2 ] && grep -q 'App Store Compliance Guard' <<<"$OUT" && ok "cx17-1 a Copilot toolArgs string is parsed on the no-tools tier" || bad "cx17-1 a Copilot toolArgs string is parsed on the no-tools tier (rc=$RC bytes=${#OUT})"
+[ "$RC" -eq 2 ] && grep -q 'Launch Tower Guard' <<<"$OUT" && ok "cx17-1 a Copilot toolArgs string is parsed on the no-tools tier" || bad "cx17-1 a Copilot toolArgs string is parsed on the no-tools tier (rc=$RC bytes=${#OUT})"
 P_CS="$(cx_payload copilot-str "ls -la" "$D")"
 OUT="$( cd /tmp && printf '%s' "$P_CS" | env CLAUDE_PROJECT_DIR="$D" PATH="$CX_NOTOOLS" bash "$GUARD" 2>&1 )"; RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "cx17-2 an ordinary Copilot command stays silent on the no-tools tier" || bad "cx17-2 an ordinary Copilot command stays silent on the no-tools tier (rc=$RC)"
@@ -3517,21 +3517,21 @@ OUT="$(HOME="$PRIVATE_HOME" bash "$HOOK_COPY" "$D" 2>&1)"; RC=$?
 [ "$RC" -eq 1 ] && grep -q '^Coverage. incomplete' <<<"$OUT" && grep -q 'APPLE-MANIFEST-VALIDATOR-UNAVAILABLE' <<<"$OUT" && ok "R04 an unowned global guard ignores an unrelated relative validator" || bad "R04 an unowned global guard ignores an unrelated relative validator (rc=$RC)"
 OUT="$(printf '{"tool_input":{"command":"fastlane deliver"}}' | HOME="$PRIVATE_HOME" CLAUDE_PROJECT_DIR="$D" bash "$HOOK_COPY" 2>&1)"; RC=$?
 [ "$RC" -eq 2 ] && grep -q '^Coverage. incomplete' <<<"$OUT" && ! grep -q '^CLEAR' <<<"$OUT" && ok "R04 an unowned global hook with a decoy helper denies submission" || bad "R04 an unowned global hook with a decoy helper denies submission (rc=$RC)"
-mkdir -p "$PRIVATE_HOME/.agents/skills/app-store-compliance/scripts"
-cp "$HERE/../../scripts/validate-privacy-manifest.py" "$PRIVATE_HOME/.agents/skills/app-store-compliance/scripts/validate-privacy-manifest.py"
-printf 'codex\t%s\n' "$HOOK_COPY" > "$PRIVATE_HOME/.agents/skills/app-store-compliance/.guards"
+mkdir -p "$PRIVATE_HOME/.agents/skills/launchtower/scripts"
+cp "$HERE/../../scripts/validate-privacy-manifest.py" "$PRIVATE_HOME/.agents/skills/launchtower/scripts/validate-privacy-manifest.py"
+printf 'codex\t%s\n' "$HOOK_COPY" > "$PRIVATE_HOME/.agents/skills/launchtower/.guards"
 OUT="$(HOME="$PRIVATE_HOME" bash "$HOOK_COPY" "$D" 2>&1)"; RC=$?
 [ "$RC" -eq 2 ] && grep -q 'APPLE-MANIFEST-API-TYPES-EMPTY' <<<"$OUT" && grep -q '^Coverage. complete' <<<"$OUT" && ok "R04 an owned global guard resolves its registered shared validator" || bad "R04 an owned global guard resolves its registered shared validator (rc=$RC)"
 # CLAUDE_CONFIG_DIR may be any folder; only a matching nearby owner record permits its helper.
-mkdir -p "$PRIVATE_HOME/custom-config/hooks" "$PRIVATE_HOME/custom-config/skills/app-store-compliance/scripts"
+mkdir -p "$PRIVATE_HOME/custom-config/hooks" "$PRIVATE_HOME/custom-config/skills/launchtower/scripts"
 HOOK_COPY="$PRIVATE_HOME/custom-config/hooks/launchtower-guard.sh"; cp "$GUARD" "$HOOK_COPY"
-cp "$HERE/../../scripts/validate-privacy-manifest.py" "$PRIVATE_HOME/custom-config/skills/app-store-compliance/scripts/validate-privacy-manifest.py"
+cp "$HERE/../../scripts/validate-privacy-manifest.py" "$PRIVATE_HOME/custom-config/skills/launchtower/scripts/validate-privacy-manifest.py"
 OUT="$(HOME="$PRIVATE_HOME" bash "$HOOK_COPY" "$D" 2>&1)"; RC=$?
 [ "$RC" -eq 1 ] && grep -q '^Coverage. incomplete' <<<"$OUT" && ok "R04 an unregistered nearby skill cannot supply a copied guard" || bad "R04 an unregistered nearby skill cannot supply a copied guard (rc=$RC)"
-printf 'claude\t%s.other\n' "$HOOK_COPY" > "$PRIVATE_HOME/custom-config/skills/app-store-compliance/.guards"
+printf 'claude\t%s.other\n' "$HOOK_COPY" > "$PRIVATE_HOME/custom-config/skills/launchtower/.guards"
 OUT="$(HOME="$PRIVATE_HOME" bash "$HOOK_COPY" "$D" 2>&1)"; RC=$?
 [ "$RC" -eq 1 ] && grep -q '^Coverage. incomplete' <<<"$OUT" && ok "R04 nearby skill ownership requires an exact guard path" || bad "R04 nearby skill ownership requires an exact guard path (rc=$RC)"
-printf 'claude\t%s\n' "$HOOK_COPY" > "$PRIVATE_HOME/custom-config/skills/app-store-compliance/.guards"
+printf 'claude\t%s\n' "$HOOK_COPY" > "$PRIVATE_HOME/custom-config/skills/launchtower/.guards"
 OUT="$(HOME="$PRIVATE_HOME" bash "$HOOK_COPY" "$D" 2>&1)"; RC=$?
 [ "$RC" -eq 2 ] && grep -q 'APPLE-MANIFEST-API-TYPES-EMPTY' <<<"$OUT" && grep -q '^Coverage. complete' <<<"$OUT" && ok "R04 an owned nearby skill supports an arbitrary Claude config directory" || bad "R04 an owned nearby skill supports an arbitrary Claude config directory (rc=$RC)"
 OUT="$(printf '{"tool_input":{"command":"fastlane deliver"}}' | HOME="$PRIVATE_HOME" CLAUDE_PROJECT_DIR="$D" bash "$HOOK_COPY" 2>&1)"; RC=$?
@@ -4173,5 +4173,5 @@ rm -rf "$D"
 
 echo ""
 rm -rf "$GUARD_TEST_WORKSPACE"
-echo "app-store-compliance-guard-test: $PASS passed, $FAIL failed"
+echo "launchtower-guard-test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

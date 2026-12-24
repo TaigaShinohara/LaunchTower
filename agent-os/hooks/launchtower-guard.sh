@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# App Store Compliance Guard. Native and cross-platform (Flutter, RN/Expo, Ionic/Capacitor).
+# Launch Tower Guard. Native and cross-platform (Flutter, RN/Expo, Ionic/Capacitor).
 # Standalone or PreToolUse Bash hook on a submit command. See docs/CROSS-PLATFORM-FRAMEWORKS.md.
 # @event: PreToolUse
 # @matcher: Bash
@@ -8,7 +8,7 @@ set -uo pipefail
 HOOK_LOG="${HOME:-}/.claude/hooks/hook-log.sh"
 # shellcheck disable=SC1090
 [ -f "$HOOK_LOG" ] && source "$HOOK_LOG" 2>/dev/null || true
-log_err() { if type hlog_error >/dev/null 2>&1; then hlog_error "app-store-compliance-guard" "$@"; else echo "app-store-compliance-guard: $*" >&2; fi; }
+log_err() { if type hlog_error >/dev/null 2>&1; then hlog_error "launchtower-guard" "$@"; else echo "launchtower-guard: $*" >&2; fi; }
 
 CRIT=0; HIGH=0; MED=0; ANY_IOS=0; ANY_MAC=0; ANY_AND=0; ANY_NATIVE=0; ANY_RN=0; ANY_WEB=0; ANY_NEEDS_NATIVE=0; NATIVE_HINT=""; UNCHECKED=""; EXPO_READ=0; CHECKS_INCOMPLETE=""
 # grep on a pipe, read to the end. 0 when a line matches. Every yes or no question about piped text goes through here.
@@ -28,14 +28,14 @@ resolve_helper() {
   case "$guard_dir" in
     */.github/hooks) candidate="$guard_dir/launchtower/scripts/$name" ;;
     */agent-os/hooks) candidate="$guard_dir/../../scripts/$name" ;;
-    */.claude/hooks) candidate="$guard_dir/../skills/app-store-compliance/scripts/$name" ;;
+    */.claude/hooks) candidate="$guard_dir/../skills/launchtower/scripts/$name" ;;
     *) candidate="" ;;
   esac
   if [ -n "$candidate" ]; then
     [ -f "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
     return 1
   fi
-  for shared in "$guard_dir/../skills/app-store-compliance" "${HOME:-}/.agents/skills/app-store-compliance"; do
+  for shared in "$guard_dir/../skills/launchtower" "${HOME:-}/.agents/skills/launchtower"; do
     if [ -f "$shared/.guards" ] && [ -f "$shared/scripts/$name" ] && \
       awk -F '\t' -v path="$guard_path" -v alias="$guard_alias" 'NF == 2 && ($2 == path || $2 == alias) { found=1 } END { exit !found }' "$shared/.guards"; then
       printf '%s\n' "$shared/scripts/$name"; return 0
@@ -71,7 +71,7 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --platform)
-        [ -z "$STANDALONE_TARGET" ] || { echo "app-store-compliance-guard: --platform was given twice. Nothing was scanned." >&2; exit 1; }
+        [ -z "$STANDALONE_TARGET" ] || { echo "launchtower-guard: --platform was given twice. Nothing was scanned." >&2; exit 1; }
         case "${2:-}" in
           ios|android|macos) STANDALONE_TARGET="$2" ;;
           *) echo "Select ios, android or macos for --platform." >&2; exit 1 ;;
@@ -84,7 +84,7 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then
         fi
         ARTIFACT_ANDROID_SDK="$2"; shift 2 ;;
       *)
-        echo "app-store-compliance-guard: unknown argument '$1'. Use <project dir> [--platform ios|android|macos] [--android-artifact-sdk N]. Nothing was scanned." >&2
+        echo "launchtower-guard: unknown argument '$1'. Use <project dir> [--platform ios|android|macos] [--android-artifact-sdk N]. Nothing was scanned." >&2
         exit 1 ;;
     esac
   done
@@ -93,10 +93,10 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then
     exit 1
   fi
 elif [ "$#" -ge 1 ] && [ -z "$1" ]; then
-  echo "app-store-compliance-guard: the project path is empty. Nothing was scanned." >&2; exit 1
+  echo "launchtower-guard: the project path is empty. Nothing was scanned." >&2; exit 1
 elif [ "$#" -ge 1 ] && [ ! -d "$1" ]; then
   # An explicit path that is not a directory is a typo. Say so and exit 1, a path that was not read is never a pass.
-  echo "app-store-compliance-guard: $1 is not a directory. Nothing was scanned." >&2; exit 1
+  echo "launchtower-guard: $1 is not a directory. Nothing was scanned." >&2; exit 1
 elif [ ! -t 0 ]; then
   STDIN_JSON="$(cat 2>/dev/null || true)"    # hook mode, payload on stdin
   # An empty hook payload has no command to judge; falling back to scanning the working directory can take minutes.
@@ -113,7 +113,7 @@ cursor_reply() {  # $1 exit code about to be returned. Prints the permission JSO
     if [ "${CRIT:-0}" -eq 0 ]; then
       if [ "${HIGH_HELD:-0}" -eq 1 ]; then why="with ${HIGH:-0} high rejection risk(s)"; else why="${NOT_READ:-because the scan did not finish}"; fi
     fi
-    printf '{"permission":"deny","user_message":"App Store Compliance Guard blocked this submit %s.","agent_message":"Blocked by app-store-compliance-guard %s. Findings or incomplete coverage. %s Fix the findings or restore required checks using the report on stderr, then rerun."}\n' "$why" "$why" "${CURSOR_IDS:-none listed.}"
+    printf '{"permission":"deny","user_message":"Launch Tower Guard blocked this submit %s.","agent_message":"Blocked by launchtower-guard %s. Findings or incomplete coverage. %s Fix the findings or restore required checks using the report on stderr, then rerun."}\n' "$why" "$why" "${CURSOR_IDS:-none listed.}"
   else
     printf '{"permission":"allow"}\n'
   fi
@@ -253,7 +253,7 @@ if [ -n "$STDIN_JSON" ]; then
   if [ -z "$CMD" ]; then
     payload_readable && exit 0
     NOT_READ="because the hook input could not be read"
-    echo "app-store-compliance-guard. NOT CHECKED. The hook input is not one JSON object, so the command in it is unknown and was not allowed. The AI tool may have changed its hook format: update Launch Tower, or remove this hook from the tool's settings to go on without the check." >&2
+    echo "launchtower-guard. NOT CHECKED. The hook input is not one JSON object, so the command in it is unknown and was not allowed. The AI tool may have changed its hook format: update Launch Tower, or remove this hook from the tool's settings to go on without the check." >&2
     cursor_reply 2; exit 2
   fi
   # A commit, tag, note, or gh PR or issue message is text. Its quoted -m, --body, or --title value is blanked,
@@ -565,7 +565,7 @@ fi
 REAL_DIR="$(cd "$DIR" 2>/dev/null && pwd -P)"
 if [ "$REAL_DIR" = / ] || { [ -n "${HOME:-}" ] && [ "$REAL_DIR" = "$(cd "$HOME" 2>/dev/null && pwd -P)" ]; }; then
   NOTE="NOT CHECKED. $DIR is a home or root folder, not an app folder, so nothing was scanned. Point the guard at the folder that holds your Xcode project or your Android app."
-  if [ -n "$STDIN_JSON" ]; then echo "app-store-compliance-guard. $NOTE" >&2; cursor_reply 2; exit 2; fi
+  if [ -n "$STDIN_JSON" ]; then echo "launchtower-guard. $NOTE" >&2; cursor_reply 2; exit 2; fi
   echo "$NOTE"; exit 1
 fi
 
@@ -1560,7 +1560,7 @@ FL_BASE="$FILELIST"   # the whole list. A platform block reads $FL_BASE.apple or
 # A full disk still creates an empty file, so a byte is written and looked for before the buffer counts as usable.
 if [ -z "$FILELIST" ] || ! (printf 'x\n') 2>/dev/null > "$FILELIST" || ! [ -s "$FILELIST" ] || ! : > "$FILELIST"; then
   NOTE="NOT CHECKED. The guard could not create its scan buffer in ${TMPDIR:-/tmp}, so nothing was scanned. Point TMPDIR at a writable folder and run it again."
-  if [ -n "$STDIN_JSON" ]; then echo "app-store-compliance-guard. $NOTE" >&2; cursor_reply 2; exit 2; fi
+  if [ -n "$STDIN_JSON" ]; then echo "launchtower-guard. $NOTE" >&2; cursor_reply 2; exit 2; fi
   echo "$NOTE"; exit 1
 fi
 SCAN_ERROR=""
@@ -2795,7 +2795,7 @@ fi
 print_deadlines() {
   local hd py="" c plats=""
   hd="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  for c in "$hd/../../scripts/deadline-checker.py" "$hd/../skills/app-store-compliance/scripts/deadline-checker.py" "${HOME:-}/.agents/skills/app-store-compliance/scripts/deadline-checker.py"; do
+  for c in "$hd/../../scripts/deadline-checker.py" "$hd/../skills/launchtower/scripts/deadline-checker.py" "${HOME:-}/.agents/skills/launchtower/scripts/deadline-checker.py"; do
     if [ -f "$c" ]; then py="$c"; break; fi
   done
   [ -n "$py" ] || return 0
@@ -2806,7 +2806,7 @@ print_deadlines() {
   if [ -n "$plats" ]; then python3 "$py" --brief --platforms "$plats"; else python3 "$py" --brief; fi
 }
 
-echo "== App Store Compliance Guard =="
+echo "== Launch Tower Guard =="
 echo "Project. $DIR"
 PROJECT_ROOT="${DIR%/}"
 load_waivers
@@ -2906,7 +2906,7 @@ SLOW_SECS="${APP_STORE_GUARD_SLOW_SECS:-45}"
 case "$SLOW_SECS" in ''|*[!0-9]*) SLOW_SECS=45 ;; esac
 echo "Scan time. ${SECONDS}s"
 [ "$SECONDS" -ge "$SLOW_SECS" ] && echo "Slow scan. This run is close to the Claude Code hook timeout of 60 seconds. Raise \"timeout\" on the hook entry in settings.json to at least 120."
-echo "Reference. docs/ in the app-store-compliance repo, and data/rejection-patterns.json"
+echo "Reference. docs/ in the LaunchTower repository, and data/rejection-patterns.json"
 
 if [ "$CRIT" -gt 0 ]; then
   if [ "${APP_STORE_GUARD_OK:-0}" = "1" ] && [ -z "$COV_WHY" ] && [ -z "$ARTIFACT_ANDROID_SDK" ]; then

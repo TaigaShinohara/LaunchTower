@@ -8,7 +8,7 @@ import audit_text
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ID = r"(?:APPLE|GOOGLE|ANDROID|BOTH|CHINA|FLUTTER|RN|IONIC|WEB)-[A-Z0-9.]+(?:-[A-Z0-9.]+)*"
 
-GUARD = """== App Store Compliance Guard ==
+GUARD = """== Launch Tower Guard ==
 Platforms. iOS=0 Android=1 Web=0
 
   [HIGH]     GOOGLE-MISSING-PRIVACY-POLICY  No privacy policy inside the app

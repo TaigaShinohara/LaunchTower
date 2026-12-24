@@ -27,7 +27,7 @@ https://developer.apple.com/news/
 https://developer.apple.com/news/?id=ai_test_2026
 https://developer.apple.com/news/?id=arcade_spring
 
-# Fixture app and backend URLs used as inputs by agent-os/hooks/app-store-compliance-guard-test.sh. Never cited as fact.
+# Fixture app and backend URLs used as inputs by agent-os/hooks/launchtower-guard-test.sh. Never cited as fact.
 http://localhost:54321/auth/v1
 http://localhost:8080
 http://localhost:8787

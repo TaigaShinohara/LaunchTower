@@ -4,6 +4,11 @@ All notable changes to this playbook are recorded here. The format follows Keep 
 
 ## Unreleased
 
+- 導入されるスキルの名前を `launchtower` に変えました（#243）。
+  - 入れ先は `skills/launchtower/` です。以前の `skills/app-store-compliance/` は、もう一度 `install.sh` を実行すると置き換わります。`~/.agents/skills/` を複数のAIツールで使っているときは、最後のツールを入れ直すまで以前のフォルダを残します。自分で加えたファイルと、このインストーラが入れた記録のないフォルダは消しません。
+  - `install.sh --version`、ガードの見出しとメッセージ、試験の結果の行も Launch Tower の名前にしました。Codex の案内は、承認するフックをコマンド名 `launchtower-guard.sh` で示します。
+  - フックの設定ファイル名（`app-store-compliance.json` など）と Kimi Code の目印は変えていません。以前の導入を見つけて同じファイルを直すためです。SARIF のツール名も、GitHub に出ている警告が別物として残らないよう、そのままです。
+
 - 拒否パターン81件に、根拠のページ・読んだ日・そのページに書いてあることを加えました（#261の一部。根拠つきは84件、残りは45件）。2026年12月24日に、Apple は App Review Guidelines と開発者向けの告知、Google は Play Console ヘルプと Android Developers の各ページを読んで確かめました。ページに書かれていない部分は、そう明記しています。根拠のない規則が増えると `scripts/validate.py` が失敗します。
   - 読んだページと合わなかった Google の5件を直しました。12人のテストは2023年11月13日より後に作った個人アカウントが対象です。ユーザー補助APIは、支援アプリ以外でも、掲載文での説明・アプリ内の開示・同意・申告があれば使えます。ジオフェンスの変更に対象APIレベルの条件はありません。健康データ専用のプライバシーポリシーは求められていません。未評価のアプリを認めないという告知の日付は2026年7月15日です。
 
