@@ -159,4 +159,8 @@ There is nothing to install in a chat. Use the [one time check](https://github.c
 
 ### You were already rejected
 
-Go straight to [the appeal playbook](MISTAKE-PATTERNS.md#the-appeal-playbook).
+Go straight to [the appeal playbook](MISTAKE-PATTERNS.md#the-appeal-playbook). It has [replies you can copy](MISTAKE-PATTERNS.md#replies-you-can-copy).
+
+### You do not know a word, or you are stuck
+
+Look the word up in [store and legal words](STORE-TERMS.md). For anything else, [ask a question](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md) in English or Japanese. It is public, so leave out passwords and the review account.

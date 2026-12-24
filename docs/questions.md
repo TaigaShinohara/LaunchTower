@@ -5,7 +5,28 @@ description: Every answered question, fix recipe, guide and deadline from the Ap
 
 # App Store and Google Play compliance questions
 
-An index of 1302 answered discussions on App Store and Google Play rejections, privacy manifests, Data safety, payments, account deletion and regulatory deadlines. Each link opens the full answer in the discussions of the upstream project, [mjmirza/app-store-compliance](https://github.com/mjmirza/app-store-compliance), which Launch Tower is forked from. Launch Tower itself has no discussions.
+An index of 1302 answered discussions on App Store and Google Play rejections, privacy manifests, Data safety, payments, account deletion and regulatory deadlines. Each link opens the full answer in the discussions of the upstream project, [mjmirza/app-store-compliance](https://github.com/mjmirza/app-store-compliance), which Launch Tower is forked from.
+
+**To ask something new, [ask here](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md)**, in English or Japanese. The links below are past answers, for looking things up. They were written in the other project, so check a date or a rule against the pages here before you act on it.
+
+## Find your question
+
+Do not read from the top. Search this page: press Ctrl+F (Cmd+F on a Mac), or choose "Find in page" in your phone's browser menu. Good words to try are the guideline number (`4.8`), the message code (`ITMS`), the name of an SDK (`Firebase`), or one word from the rejection (`deletion`, `tracking`, `subscription`, `metadata`).
+
+| Your problem | Start with |
+|---|---|
+| Rejected | [What gets apps rejected under 2.1](https://github.com/mjmirza/app-store-compliance/discussions/1940), [change the build, the listing or the account?](https://github.com/mjmirza/app-store-compliance/discussions/2359), and [replies you can copy](MISTAKE-PATTERNS.md#replies-you-can-copy) |
+| Demo account | [Does it need real data?](https://github.com/mjmirza/app-store-compliance/discussions/2233) |
+| Privacy forms | [Filling in Data safety](https://github.com/mjmirza/app-store-compliance/discussions/2240), [answers for Firebase](https://github.com/mjmirza/app-store-compliance/discussions/2272), [is App Tracking Transparency needed for analytics?](https://github.com/mjmirza/app-store-compliance/discussions/2241) |
+| Privacy manifest, ITMS messages | [ITMS-91053](https://github.com/mjmirza/app-store-compliance/discussions/2216), [ITMS-91056](https://github.com/mjmirza/app-store-compliance/discussions/2259), [which SDK causes ITMS-91061](https://github.com/mjmirza/app-store-compliance/discussions/2258) |
+| Payments | [Stripe or in-app purchase?](https://github.com/mjmirza/app-store-compliance/discussions/2212), [apps that go with a paid web service](https://github.com/mjmirza/app-store-compliance/discussions/2283) |
+| Account deletion | [When users sign in only with Google or Apple](https://github.com/mjmirza/app-store-compliance/discussions/2228), [invoices after deletion](https://github.com/mjmirza/app-store-compliance/discussions/2270) |
+| Google Play testers | [12 testers for 14 days](https://github.com/mjmirza/app-store-compliance/discussions/2219) |
+| Laws in one country | Search this page for "Which app laws" and the country |
+
+What each part holds: [questions](#questions-and-answers-712), [how to fix one rejection](#fix-recipes-107), [dates laws start](#regulatory-deadlines-93), [longer guides](#guides-360), [ideas](#ideas-30).
+
+**Two titles that look the same** usually cover different dates or different groups under one law. In the questions part, a note after the link says which is which. The dates in force are in [the regulatory timeline](REGULATORY-TIMELINE.md).
 
 ## Questions and answers (712)
 
@@ -13,7 +34,7 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [Age-restricted social media platforms must stop under-16s in Australia holding accounts. What do I need to prove before release?](https://github.com/mjmirza/app-store-compliance/discussions/1677)
 - [AI and generative apps apps on the App Store and Google Play. What do reviewers expect for 'A consent modal naming the AI provider and the data types before any personal data is sent to a third party AI'?](https://github.com/mjmirza/app-store-compliance/discussions/2165)
 - [AI and generative apps apps on the App Store and Google Play. What do reviewers expect for 'A reviewer demo account needs a high or unlimited quota so the feature can be exercised'?](https://github.com/mjmirza/app-store-compliance/discussions/2170)
-- [AI and generative apps apps on the App Store and Google Play. What do reviewers expect for 'AI generated content counts toward the age rating, and a model that can produce sensitive content needs an age restricti'?](https://github.com/mjmirza/app-store-compliance/discussions/2164)
+- [AI and generative apps apps on the App Store and Google Play. What do reviewers expect for 'AI generated content counts toward the age rating, and a model that can produce sensitive content needs an age restriction. Apple 2026 rules'?](https://github.com/mjmirza/app-store-compliance/discussions/2164)
 - [AI and generative apps apps on the App Store and Google Play. What do reviewers expect for 'In a China storefront, references to external AI services such as ChatGPT or Gemini can trigger a regional rejection'?](https://github.com/mjmirza/app-store-compliance/discussions/2169)
 - [AI and generative apps apps on the App Store and Google Play. What do reviewers expect for 'Moderation, reporting, and blocking on AI output, the same as user content'?](https://github.com/mjmirza/app-store-compliance/discussions/2166)
 - [AI and generative apps apps on the App Store and Google Play. What do reviewers expect for 'Not a thin wrapper over a third party model with no added value'?](https://github.com/mjmirza/app-store-compliance/discussions/2168)
@@ -142,8 +163,8 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [Does AB 1043, Digital Age Assurance Act, Civil Code Title 1.81.9 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1629)
 - [Does AB 56, Health and Safety Code Chapter 25 from section 28000 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1633)
 - [Does Act on the Protection of Personal Information amendment, promulgated 17 July 2026 (Act No. 56 of 2026, number from secondary sources) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1615)
-- [Does ADA Title II web and mobile app accessibility, 28 CFR Part 35 Subpart H, Interim Final Rule FR Doc. 2026-07663 (20 April 2026) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1577)
-- [Does ADA Title II web and mobile app accessibility, 28 CFR Part 35 Subpart H, Interim Final Rule FR Doc. 2026-07663 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1579)
+- [Does ADA Title II web and mobile app accessibility, 28 CFR Part 35 Subpart H, Interim Final Rule FR Doc. 2026-07663 (20 April 2026) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1577) State and local government bodies serving 50,000 people or more. Deadline 26 April 2027.
+- [Does ADA Title II web and mobile app accessibility, 28 CFR Part 35 Subpart H, Interim Final Rule FR Doc. 2026-07663 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1579) The same rule for smaller bodies and special districts. Deadline 26 April 2028.
 - [Does Age-Appropriate Design Code Act, Act 63 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1641)
 - [Does Age-Restricted Content, Families, and Child Safety Standards policy expansion to anonymous and random chat apps (Play Console Help answers 17036597, 17122218, 14747720) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1565)
 - [Does Alabama HB 161 (App Store Accountability Act) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1505)
@@ -169,7 +190,7 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [Does CPPA regulations, 11 CCR section 7200(b), 7155(b), 7157(a)(1), 7121(a) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1635)
 - [Does Cyber Resilience Act, Regulation (EU) 2024/2847 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1493)
 - [Does Data (Use and Access) Act 2025 section 103 and Schedule 10, commenced by SI 2026/82 regulation 3 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1587)
-- [Does Data Act, Regulation (EU) 2023/2854, Article 29(1) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1601)
+- [Does Data Act, Regulation (EU) 2023/2854, Article 29(1) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1601) The same law, for cloud services. No switching charges from 12 January 2027.
 - [Does Decreto n. 12.880 of 18 March 2026, Articles 21 and 25, regulating the Digital ECA apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1623)
 - [Does deleting an app account also cancel the user's subscription?](https://github.com/mjmirza/app-store-compliance/discussions/2269)
 - [Does Digital ECA (Law 15,211/2025) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1517)
@@ -179,10 +200,10 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [Does Distance Marketing of Financial Services, Directive (EU) 2023/2673 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1545)
 - [Does e-Evidence Package, Regulation (EU) 2023/1543 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1543)
 - [Does eIDAS 2, Regulation (EU) 910/2014 as amended by Regulation (EU) 2024/1183, Article 5f(2) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1603)
-- [Does EU AI Act, Regulation (EU) 2024/1689 (as amended by AI Omnibus, in force 27 July 2026) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1483)
-- [Does EU AI Act, Regulation (EU) 2024/1689 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1481)
-- [Does EU AI Act, Regulation (EU) 2024/1689 as amended by Regulation (EU) 2026/1744, Article 111(4) and Article 5(1)(ba) and (bb) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1597)
-- [Does EU Data Act, Regulation (EU) 2023/2854 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1491)
+- [Does EU AI Act, Regulation (EU) 2024/1689 (as amended by AI Omnibus, in force 27 July 2026) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1483) High-risk AI. The July 2026 amendment moved these dates to 2027 and 2028.
+- [Does EU AI Act, Regulation (EU) 2024/1689 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1481) The law before its July 2026 amendment, by its title. For the dates now, see [EU section 1.1](EU-REGULATORY-2026.md#11-timeline-hard-dates).
+- [Does EU AI Act, Regulation (EU) 2024/1689 as amended by Regulation (EU) 2026/1744, Article 111(4) and Article 5(1)(ba) and (bb) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1597) Marking AI output, and the ban on intimate images made without consent. From 2 December 2026.
+- [Does EU Data Act, Regulation (EU) 2023/2854 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1491) Connected products and wearables.
 - [Does EU Digital Markets Act (DMA) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1485)
 - [Does EU Digital Services Act (DSA) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1487)
 - [Does European Accessibility Act (EAA), Directive (EU) 2019/882 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1489)
@@ -226,8 +247,8 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [Does SB 546, Oklahoma Consumer Data Privacy Act apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1647)
 - [Does SB 976, Protecting Our Kids from Social Media Addiction Act, Health and Safety Code sections 27001 to 27006 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1631)
 - [Does SB26-051, Age Attestation on Computing Devices apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1645)
-- [Does Section 504 web and mobile app accessibility for recipients of HHS financial assistance, 45 CFR 84.84(b), Interim Final Rule 91 FR 25496 (11 May 2026) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1581)
-- [Does Section 504 web and mobile app accessibility, 45 CFR 84.84(b)(2), Interim Final Rule 91 FR 25496 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1583)
+- [Does Section 504 web and mobile app accessibility for recipients of HHS financial assistance, 45 CFR 84.84(b), Interim Final Rule 91 FR 25496 (11 May 2026) apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1581) Recipients of HHS funding with 15 employees or more. Deadline 11 May 2027.
+- [Does Section 504 web and mobile app accessibility, 45 CFR 84.84(b)(2), Interim Final Rule 91 FR 25496 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1583) The same rule for recipients with fewer than 15. Deadline 10 May 2028.
 - [Does Stop Addictive Feeds Exploitation (SAFE) for Kids Act, AG final rules published 29 July 2026 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1639)
 - [Does TAKE IT DOWN Act, Pub. L. 119-12 apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1627)
 - [Does Telecommunications Business Act apply to my mobile app?](https://github.com/mjmirza/app-store-compliance/discussions/1519)
@@ -458,7 +479,7 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [Subscriptions and in app purchase apps on the App Store and Google Play. What do reviewers expect for 'Loot boxes and random rewards disclose odds before purchase'?](https://github.com/mjmirza/app-store-compliance/discussions/2136)
 - [Subscriptions and in app purchase apps on the App Store and Google Play. What do reviewers expect for 'Physical goods use external payment, not in app purchase'?](https://github.com/mjmirza/app-store-compliance/discussions/2137)
 - [Subscriptions and in app purchase apps on the App Store and Google Play. What do reviewers expect for 'Restore Purchases control for non consumables'?](https://github.com/mjmirza/app-store-compliance/discussions/2135)
-- [Subscriptions and in app purchase apps on the App Store and Google Play. What do reviewers expect for 'Subscriptions show real ongoing value, clear terms, and the actual billed amount at least as prominent as the per month '?](https://github.com/mjmirza/app-store-compliance/discussions/2133)
+- [Subscriptions and in app purchase apps on the App Store and Google Play. What do reviewers expect for 'Subscriptions show real ongoing value, clear terms, and the actual billed amount at least as prominent as the per month figure. Apple 3.1.2'?](https://github.com/mjmirza/app-store-compliance/discussions/2133)
 - [Subscriptions and in app purchase apps on the App Store and Google Play. What do reviewers expect for 'Terms of Use or EULA and Privacy Policy links present in the app and the metadata'?](https://github.com/mjmirza/app-store-compliance/discussions/2134)
 - [Transfers of bulk US sensitive personal data to countries of concern are prohibited or restricted. What do I need to prove before release?](https://github.com/mjmirza/app-store-compliance/discussions/1663)
 - [VPN and networking apps on the App Store and Google Play. What do reviewers expect for 'Android, no misuse of the VPN service for tracking or ad injection'?](https://github.com/mjmirza/app-store-compliance/discussions/2180)
@@ -502,11 +523,11 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [What does Digital ECA (Law 15,211/2025) require of my app? It has applied since 2026-03-17.](https://github.com/mjmirza/app-store-compliance/discussions/2025)
 - [What does Distance Marketing of Financial Services, Directive (EU) 2023/2673 require of my app? It has applied since 2026-06-19.](https://github.com/mjmirza/app-store-compliance/discussions/2041)
 - [What does e-Evidence Package, Regulation (EU) 2023/1543 require of my app? It has applied since 2026-08-18.](https://github.com/mjmirza/app-store-compliance/discussions/2040)
-- [What does EU AI Act, Regulation (EU) 2024/1689 require of my app? It has applied since 2025-02-02.](https://github.com/mjmirza/app-store-compliance/discussions/2002)
-- [What does EU AI Act, Regulation (EU) 2024/1689 require of my app? It has applied since 2025-08-02.](https://github.com/mjmirza/app-store-compliance/discussions/2004)
-- [What does EU AI Act, Regulation (EU) 2024/1689 require of my app? It has applied since 2026-08-02.](https://github.com/mjmirza/app-store-compliance/discussions/2003)
-- [What does EU Data Act, Regulation (EU) 2023/2854 require of my app? It has applied since 2025-09-12.](https://github.com/mjmirza/app-store-compliance/discussions/2010)
-- [What does EU Data Act, Regulation (EU) 2023/2854 require of my app? It has applied since 2026-09-12.](https://github.com/mjmirza/app-store-compliance/discussions/2011)
+- [What does EU AI Act, Regulation (EU) 2024/1689 require of my app? It has applied since 2025-02-02.](https://github.com/mjmirza/app-store-compliance/discussions/2002) Prohibited uses, Article 5.
+- [What does EU AI Act, Regulation (EU) 2024/1689 require of my app? It has applied since 2025-08-02.](https://github.com/mjmirza/app-store-compliance/discussions/2004) General-purpose AI models.
+- [What does EU AI Act, Regulation (EU) 2024/1689 require of my app? It has applied since 2026-08-02.](https://github.com/mjmirza/app-store-compliance/discussions/2003) Telling users about AI, Article 50. Most apps with AI start here.
+- [What does EU Data Act, Regulation (EU) 2023/2854 require of my app? It has applied since 2025-09-12.](https://github.com/mjmirza/app-store-compliance/discussions/2010) Access to data from connected products.
+- [What does EU Data Act, Regulation (EU) 2023/2854 require of my app? It has applied since 2026-09-12.](https://github.com/mjmirza/app-store-compliance/discussions/2011) How new connected products are designed.
 - [What does EU Digital Markets Act (DMA) require of my app? It has applied since 2024-03-07.](https://github.com/mjmirza/app-store-compliance/discussions/2007)
 - [What does EU Digital Services Act (DSA) require of my app? It has applied since 2025-02-17.](https://github.com/mjmirza/app-store-compliance/discussions/2008)
 - [What does European Accessibility Act (EAA), Directive (EU) 2019/882 require of my app? It has applied since 2025-06-28.](https://github.com/mjmirza/app-store-compliance/discussions/2009)
@@ -517,8 +538,8 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [What does Google Play chargeback cost responsibility update (Play Console Help answer 17068375) require of my app? It has applied since 2026-08-03.](https://github.com/mjmirza/app-store-compliance/discussions/2043)
 - [What does Google Play Child Safety Standards Policy require of my app? It has applied since 2025-03-19.](https://github.com/mjmirza/app-store-compliance/discussions/2039)
 - [What does Google Play Photo and Video Permissions Policy require of my app? It has applied since 2025-05-28.](https://github.com/mjmirza/app-store-compliance/discussions/2038)
-- [What does Google Play Target API Requirement require of my app? It has applied since 2025-08-31.](https://github.com/mjmirza/app-store-compliance/discussions/2035)
-- [What does Google Play Target API Requirement require of my app? It has applied since 2026-08-31.](https://github.com/mjmirza/app-store-compliance/discussions/2036)
+- [What does Google Play Target API Requirement require of my app? It has applied since 2025-08-31.](https://github.com/mjmirza/app-store-compliance/discussions/2035) The older step, API 35.
+- [What does Google Play Target API Requirement require of my app? It has applied since 2026-08-31.](https://github.com/mjmirza/app-store-compliance/discussions/2036) The current step, API 36.
 - [What does ICO Age Appropriate Design Code (Children's Code) require of my app? It has applied since 2021-09-02.](https://github.com/mjmirza/app-store-compliance/discussions/2023)
 - [What does IMDA Code of Practice for Online Safety for App Distribution Services require of my app? It has applied since 2026-04-01.](https://github.com/mjmirza/app-store-compliance/discussions/2028)
 - [What does Interim Measures for AI Anthropomorphic Interactive Services, CAC Order No. 21 require of my app? It has applied since 2026-07-15.](https://github.com/mjmirza/app-store-compliance/discussions/2072)
@@ -895,7 +916,7 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [Google Play chargeback cost responsibility update (Play Console Help answer 17068375), Google Play (Global). Mandatory from 2026-08-03](https://github.com/mjmirza/app-store-compliance/discussions/1208)
 - [HB 2225, Chapter 168, Laws of 2026, regulating artificial intelligence companion chatbots, Washington (USA State). Mandatory from 2027-01-01](https://github.com/mjmirza/app-store-compliance/discussions/1401)
 - [ICO Age Appropriate Design Code (Children's Code), United Kingdom (UK). Mandatory from 2021-09-02](https://github.com/mjmirza/app-store-compliance/discussions/1119)
-- [ICO final Guidance on Storage and Access Technologies (29 April 2026), PECR regulation 6 with the DUAA Schedule A1 exemptions and the uplifted PECR penalty (17.5 million pounds or 4 percent of turnover), United Kingdom (UK). Mandatory from ](https://github.com/mjmirza/app-store-compliance/discussions/1288)
+- [ICO final Guidance on Storage and Access Technologies (29 April 2026), PECR regulation 6 with the DUAA Schedule A1 exemptions and the uplifted PECR penalty (17.5 million pounds or 4 percent of turnover), United Kingdom (UK). Mandatory from 2026-04-29](https://github.com/mjmirza/app-store-compliance/discussions/1288)
 - [IMDA Code of Practice for Online Safety for App Distribution Services, Singapore. Mandatory from 2026-04-01](https://github.com/mjmirza/app-store-compliance/discussions/1144)
 - [Interim Measures for AI Anthropomorphic Interactive Services, CAC Order No. 21, China. Mandatory from 2026-07-15](https://github.com/mjmirza/app-store-compliance/discussions/1332)
 - [Louisiana HB 977 (2026), Act No. 185, R.S. 51:1771 to 1775 (App Store Accountability Act), replacing HB 570 (2025), Louisiana (USA State). Mandatory from 2027-07-01](https://github.com/mjmirza/app-store-compliance/discussions/1094)
@@ -1201,7 +1222,7 @@ An index of 1302 answered discussions on App Store and Google Play rejections, p
 - [How to use this. Gambling Matrix](https://github.com/mjmirza/app-store-compliance/discussions/1457)
 - [Huawei AppGallery. Other Stores](https://github.com/mjmirza/app-store-compliance/discussions/1624)
 - [ICO Age Appropriate Design Code (Children's Code), United Kingdom (UK). Regulatory Timeline](https://github.com/mjmirza/app-store-compliance/discussions/1724)
-- [ICO final Guidance on Storage and Access Technologies (29 April 2026), PECR regulation 6 with the DUAA Schedule A1 exemptions and the uplifted PECR penalty (17.5 million pounds or 4 percent of turnover), United Kingdom (UK). Regulatory Time](https://github.com/mjmirza/app-store-compliance/discussions/1750)
+- [ICO final Guidance on Storage and Access Technologies (29 April 2026), PECR regulation 6 with the DUAA Schedule A1 exemptions and the uplifted PECR penalty (17.5 million pounds or 4 percent of turnover), United Kingdom (UK). Regulatory Timeline](https://github.com/mjmirza/app-store-compliance/discussions/1750)
 - [IMDA Code of Practice for Online Safety for App Distribution Services, Singapore. Regulatory Timeline](https://github.com/mjmirza/app-store-compliance/discussions/1747)
 - [Interim Measures for AI Anthropomorphic Interactive Services, CAC Order No. 21, China. Regulatory Timeline](https://github.com/mjmirza/app-store-compliance/discussions/1757)
 - [Ionic / Capacitor / Cordova checks. Cross Platform Frameworks](https://github.com/mjmirza/app-store-compliance/discussions/1317)

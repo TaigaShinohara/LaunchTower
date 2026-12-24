@@ -80,7 +80,7 @@ A rejection is recoverable. A bad appeal turns one rejection into a strike.
 1. Read the exact guideline number Apple cited. The rejection names it.
 2. If it is a misunderstanding, reply in the Resolution Center with a precise explanation, a screenshot or screen recording, and the demo path. Be factual and specific.
 3. If it is a real issue, fix it, then in the reply state exactly what changed and where.
-4. If you believe the reviewer is wrong on the rules, you can escalate to the App Review Board. Use this sparingly and only with evidence.
+4. If your reply does not settle it and you believe the reviewer is wrong on the rules, you can [appeal to the App Review Board](https://developer.apple.com/help/app-review/after-submitting-for-review/appeal-to-the-app-review-board/), once per rejected app. Do not appeal when Apple only asked for more information, or when you fixed the problem and resubmitted. Use this sparingly and only with evidence.
 5. Never argue the spirit of the rule. Address the cited guideline directly.
 
 ### Google. Play Console appeal
@@ -90,6 +90,44 @@ A rejection is recoverable. A bad appeal turns one rejection into a strike.
 3. Fix the declaration mismatch first. When the rejection cites a Data Safety mismatch or an SDK or permission, correct the form or remove the offending SDK or permission rather than arguing.
 4. Do not resubmit the same rejected build in parallel. That compounds strikes.
 5. For an account level action, the appeal is the only channel. Be complete and honest, because a second wrong move can be terminal.
+
+### Replies you can copy
+
+Replace every part in `<...>`, delete what is not true for your app, and attach a screenshot or recording. For Apple, reply to the message in the App Review section of App Store Connect ([how](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/reply-to-app-review-messages/)). For Google, use the link in the email. Never paste a password into a public place.
+
+These are examples written for this playbook, not text from Apple or Google, and no wording guarantees a result. What makes them work is the shape: the rule, the fact, where to see it.
+
+**Apple 2.1, the reviewer could not get in, and the login works**
+
+> Thank you for the review. About Guideline 2.1: the demo account is in the App Review Information section, and we confirmed today that it works. To reach the feature, sign in, open <tab>, then tap <button>. A recording of these steps is attached.
+
+日本語: 審査用アカウントは審査情報の欄にあり、今日ログインできることを確かめました。その機能までの操作と録画を添えます。
+
+**Apple 5.1.1(v), there was no account deletion, and you added it**
+
+> Thank you. You were right that the app had no way to delete an account. We added it in build <number>. Open <Settings>, then <Account>, then <Delete account>. It deletes the account and its data, not only signs out. A recording is attached.
+
+日本語: ご指摘のとおり、アカウントの削除がありませんでした。ビルド〇で加えました。場所と録画を示します。
+
+**Apple, any guideline you think was misapplied**
+
+> About Guideline <number>: the guideline requires <what it asks for>. In our app, <what the app does>. You can see it at <screen, and how to get there>. If we misunderstood your concern, please tell us which screen it is about.
+
+日本語: 規則が求めること、アプリの実際の動き、確かめられる場所を順に書き、違うなら対象の画面を教えてほしいと頼みます。
+
+**Google Play, the Data safety form did not match, and you corrected it**
+
+> The Data safety form did not list <data type>, which <SDK name> collects. We updated the form on <date> to declare it, with the purpose <purpose>. The new release is <version code>, and the older release that had the problem is no longer active on any track.
+
+日本語: 申告に漏れていたデータと、集めていた部品、直した日を書きます。古い版を配信から外したことも書きます。
+
+**Google Play, a permission you need for a main feature**
+
+> The app uses <permission> only for <main feature>, which users open from <screen>. Without it, <what stops working>. We do not use it for <ads or analytics>. A video of the feature is at <link>.
+
+日本語: その許可を使う機能、使えないと何が動かないか、ほかの目的に使わないことを書きます。
+
+Google allows [one appeal per enforcement action](https://support.google.com/googleplay/android-developer/answer/2477981?hl=en), so put everything in the first one.
 
 ### The universal rule of appeals
 

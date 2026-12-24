@@ -385,6 +385,8 @@ Start with `python3 delivery/launchtower.py update` before building or editing t
 
 ## If something goes wrong
 
+Not in this table? [Ask a question](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md), in English or Japanese. It is public, so leave out passwords and the review account. Answers others already got are in [the question index](docs/questions.md).
+
 | You see | Do this |
 |---|---|
 | `command not found`, `No such file or directory`, or a failed clone | The scan never started. Find the message in [If the first command does not start](docs/FIRST-STEPS.md#if-the-first-command-does-not-start) |
@@ -400,6 +402,8 @@ Start with `python3 delivery/launchtower.py update` before building or editing t
 | `accessibility-audit.py` says Clean | It is a static scan. It computes no contrast ratio for icons and other non-text elements and does not check focus order in custom controls. It reads a Button label without running the code, so anything written inside the label counts, shown or not. A Text, a Label, or the word accessibilityLabel anywhere in it hides a possible icon-only Button, and an Image(systemName:) that is never shown can still raise one. Regex literals are skipped only in the #/.../# form, not bare /.../. Test those with VoiceOver, TalkBack, and Accessibility Inspector |
 
 ## Words used here
+
+Store and legal words, such as notarization, PKCE or provider, are in [store and legal words in plain language](docs/STORE-TERMS.md).
 
 | Word | Meaning |
 |---|---|
@@ -427,6 +431,7 @@ Start with `python3 delivery/launchtower.py update` before building or editing t
 | `docs/OTHER-STORES.md` | Huawei AppGallery, the Chinese stores, Samsung, Amazon, Microsoft, and RuStore, plus the cross store patterns worth adopting |
 | `docs/GAMBLING-MATRIX.md` | Per country loot box and real money gambling rules, for games that ship worldwide |
 | `docs/MISTAKE-PATTERNS.md` | The eight root cause patterns, the top mistakes, and the appeal playbook |
+| `docs/STORE-TERMS.md` | Store, code and legal words in plain language, in English and Japanese |
 | `docs/PRE-SUBMISSION-CHECKLIST.md` | Exhaustive pre submission checklists for both stores, every item a verifiable check |
 | `docs/GO-NO-GO.md` | When to start using Launch Tower and when an app may go to review: gates, evidence, GO, NO-GO and HOLD |
 | `docs/FLEET-SWEEP.md` | Run the guard across every app you ship for one release verdict, with expiring per-occurrence waivers for reviewed false positives and a GitHub code-scanning export |

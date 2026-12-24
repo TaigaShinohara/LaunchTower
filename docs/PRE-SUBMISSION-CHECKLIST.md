@@ -2,6 +2,8 @@
 
 Run this before any upload to App Store Connect or the Play Console. Each item is phrased as a verifiable check. Every box ends in one of two states, checked or marked not applicable. An empty box is a release blocker, except a box marked (Advice).
 
+A word you do not know is probably in [store and legal words](STORE-TERMS.md).
+
 Not applicable is allowed one item at a time, and only with a one-line reason written next to the box, for example "N/A. no login, so no demo account" or "N/A. no in app purchases". The answer to one of the [questions below](#which-boxes-are-yours) is reason enough. An item with no reason counts as unchecked. Two items can never be marked not applicable, because every app has them:
 
 - The privacy declaration matches what the app really collects at runtime, every SDK included.
@@ -129,7 +131,7 @@ The stores ask for the result, not for a method. Apple asks for "appropriate sec
 - [ ] **A-01** Notes for Review explains every non obvious feature and every in app purchase.
 - [ ] **A-02** Every count in the listing and on the screenshots ("102 samples", "5 languages") matches the app. `python3 scripts/metadata-audit.py <dir> --claims-from <screenshot copy file>` lists them as `BOTH-LISTING-COUNT-CLAIM`; count the real number in the source and fix the text or the image.
 - [ ] **A-03** Every listing language has its own text. A directory audit (`python3 scripts/metadata-audit.py <dir>`) lists a field that holds the same text as a locale of another language as `BOTH-LISTING-UNTRANSLATED` (the name, URLs and text with no letter are left out); translate it, or confirm it is meant to stay in that language.
-- [ ] **A-04** For a first submission, Notes for Review covers all six sections of `templates/REVIEW-NOTES-TEMPLATE.md`: a screen recording captured on a physical device, the app's purpose, access steps and test credentials, external services, regional differences, and regulated industry documentation (write "not applicable" when none). `scripts/metadata-audit.py` checks that each section appears (`APPLE-2.1-REVIEW-NOTES-INCOMPLETE`); it cannot check that the recording exists or is good, so confirm that yourself.
+- [ ] **A-04** For a first submission, Notes for Review covers all six sections of `templates/REVIEW-NOTES-TEMPLATE.md`: a screen recording captured on a physical device ([no device?](https://github.com/TaigaShinohara/LaunchTower/blob/main/templates/REVIEW-NOTES-TEMPLATE.md#if-you-have-no-physical-device)), the app's purpose, access steps and test credentials, external services, regional differences, and regulated industry documentation (write "not applicable" when none). `scripts/metadata-audit.py` checks that each section appears (`APPLE-2.1-REVIEW-NOTES-INCOMPLETE`); it cannot check that the recording exists or is good, so confirm that yourself.
 - [ ] **A-05** No hidden, dormant, or undocumented feature, and no remote flag that turns on functionality App Review did not see (Apple 2.5.19, bait-and-switch, 16 October 2026).
 - [ ] **A-06** Privacy nutrition labels match the app's real data collection and the SDKs.
 - [ ] **A-07** App Tracking Transparency prompt is implemented before any cross app tracking.
@@ -192,7 +194,7 @@ Passing App Review does not make an app EU-legal. The full hard rules and source
 - [ ] **E-04** A short AI-literacy record exists for the team building or operating the AI feature (Article 4, live since 2 February 2025).
 - [ ] **E-05** No prohibited AI practice ships (manipulation, banned emotion inference, biometric categorisation) (Article 5, live since 2 February 2025).
 - [ ] **E-06** Personal data shared with a third-party AI has a consent modal naming the provider and data types, shown before data leaves the device (Apple Guideline 5.1.2(i), 13 November 2025).
-- [ ] **E-07** The app meets EN 301 549 and WCAG 2.1 AA and publishes its Annex V accessibility information in the terms and conditions or an equivalent document (European Accessibility Act, Directive (EU) 2019/882 Article 13(2), in force 28 June 2025). VoiceOver labels, Dynamic Type, contrast, and Reduce Motion are covered.
+- [ ] **E-07** The app meets EN 301 549 (the European accessibility standard) and WCAG 2.1 AA and publishes its Annex V accessibility information in the terms and conditions or an equivalent document (European Accessibility Act, Directive (EU) 2019/882 Article 13(2), in force 28 June 2025). VoiceOver labels, Dynamic Type, contrast, and Reduce Motion are covered.
 - [ ] **E-08** If the app offers alternative payments or out-of-app offers in the EU, the StoreKit External Purchases or Offers Entitlement is declared, the disclosure sheet is wired, In-App Purchase (when offered) is shown at the same time and at least as prominently, the chosen options stay in place for 12 months, and monthly reporting is wired (DMA, Attachment 14 terms from 1 October 2026).
 - [ ] **E-09** Minors are protected on EU alternative payments. Kids category apps and users under the storefront's parental-consent age (13, or higher where set) get alternative processing only behind a parental gate. A Kids category app cannot offer an out-of-app purchase on a website, and users under that age see no out-of-app offers at all. Older minors get both only behind a parental gate.
 
@@ -223,7 +225,7 @@ The full detail with dated sources is in the [platform mechanics guide](PLATFORM
 
 Apple.
 
-- [ ] **M-01** macOS app distributed outside the Mac App Store is Developer ID signed with the hardened runtime, notarized with `notarytool`, and stapled with `stapler`.
+- [ ] **M-01** macOS app distributed outside the Mac App Store is Developer ID signed with the hardened runtime, notarized with `notarytool`, and stapled with `stapler`. (Notarized means checked by Apple.)
 - [ ] **M-02** Not a thin wrapper (Guideline 4.2) and not a duplicate, clone, or un-differentiated saturated-category app (Guideline 4.3, tightened June 2026).
 - [ ] **M-03** Reader app using the External Link Account Entitlement meets every 3.1.3(a) condition and link rule, and offers no in-app purchase while the entitlement is used.
 - [ ] **M-04** (Law) France ANSSI encryption declaration uploaded in App Store Connect if the app uses non-exempt encryption and ships on the French App Store.
@@ -234,7 +236,7 @@ Apple.
 Android.
 
 - [ ] **M-08** Developer identity verified if the app is distributed to Brazil, Indonesia, Singapore, or Thailand (required since 30 September 2026), and every Play package name registered in Play Console. The global rollout begins in January 2027 (month only, tracked as 1 January 2027) with Google Play, Galaxy Store, Honor, Oppo, Xiaomi, Transsion, and Vivo, then expands over several months. A limited distribution account shares to 50 authorized devices.
-- [ ] **M-09** Every foreground service declares `foregroundServiceType` in the manifest with the matching permission, and each type is declared in the Play Console with a demo video.
+- [ ] **M-09** Every foreground service (work that keeps running behind a notification) declares `foregroundServiceType` in the manifest with the matching permission, and each type is declared in the Play Console with a demo video.
 - [ ] **M-10** No SafetyNet Attestation. attestation uses the Play Integrity API, verified server-side.
 - [ ] **M-11** Play Billing Library at version 8 or later (required for new apps and updates since 31 August 2026, extension available to 1 November 2026), and digital goods route through Play Billing.
 - [ ] **M-12** `targetSdkVersion` at least 36 for new apps and updates (required since 31 August 2026, extension available to 1 November 2026). Wear OS and Android Automotive OS at least 35, Android TV and Android XR at least 34.
@@ -247,7 +249,7 @@ Cross-cutting.
 - [ ] **M-16** (Law) A US-facing UGC app has a documented NCMEC CyberTipline report path on actual knowledge and a 1-year preservation policy.
 - [ ] **M-17** A UGC or social app has a content filter, in-app report and block, published contact, and 24-hour remove-and-eject (Apple 1.2), plus the Google Play Child Safety Standards items for the Social and Dating categories.
 - [ ] **M-18** Account-creating app has both an in-app account-and-data deletion flow and a publicly reachable web deletion URL, declared.
-- [ ] **M-19** (Law) Not on the OFAC SDN list, and country availability excludes the embargoed territories.
+- [ ] **M-19** (Law) Not on the OFAC SDN list (the US list of people and companies US persons may not deal with), and country availability excludes the embargoed territories.
 - [ ] **M-20** (Law) Releasing in Syria. EAR jurisdiction, classification, and the license exception or license relied on are documented (15 CFR 746.9).
 - [ ] **M-21** (Law) Non-store card payments for real goods implement PSD2 SCA and 3D Secure in the EU or UK, store no card number, and identify the correct PCI SAQ (the card industry self-assessment form that fits how the app takes payments).
 

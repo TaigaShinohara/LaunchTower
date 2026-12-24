@@ -29,7 +29,7 @@ App Store と Google Play に出す前の確認と、リジェクトされた後
 
 ターミナルは要りません。最初の2つが、よくあるリジェクトの原因です。
 
-1. **審査の担当者が、アプリを最後まで使えますか。** ログインが要るアプリなら、審査用のアカウントを審査メモに書き、今日そのアカウントで入れることを確かめます。審査のあいだ、サーバーを止めないでください。
+1. **審査の担当者が、アプリを最後まで使えますか。** ログインが要るアプリなら、審査専用のアカウントを新しく作って（普段のパスワードは使い回さない）審査メモに書き、今日そのアカウントで入れることを確かめます。審査のあいだ、サーバーを止めないでください。
 2. **プライバシーの申告が、実際の動きと合っていますか。** App Store の「アプリのプライバシー」と Google Play の「データ セーフティ」に、組み込んだ他社の部品（SDK）が集めるデータも含めて書きます。
 3. プライバシーポリシーを公開し、アプリの中から開けるようにします。
 4. アカウントを作れるアプリなら、アプリの中でアカウントを削除できるようにします。
@@ -105,10 +105,16 @@ bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh "/path/to/yo
 
 番号や名前から原因を探すとき（英語）: [App Store の一覧](APPLE.md)、[Google Play の一覧](GOOGLE-PLAY.md)、[申し立ての手順](MISTAKE-PATTERNS.md#the-appeal-playbook)
 
+ストアへ返す文の例は[そのまま使える返信](MISTAKE-PATTERNS.md#replies-you-can-copy)にあります。英文の下に日本語の意味を付けています。
+
 ## Macアプリ（Launch Tower Desktop）
 
 準備の状況を日本語の画面で進めるMacアプリがありますが、ダウンロードできる配布物はまだありません。公開した後の手順は[入れ方](https://github.com/TaigaShinohara/LaunchTower/blob/main/desktop/INSTALL.md)に、画面の言葉は[用語集](GLOSSARY.md)にあります。
 
 ## 困ったとき
 
-[Issue](https://github.com/TaigaShinohara/LaunchTower/issues) に日本語で書いて構いません。公開の場なので、パスワードや審査用アカウント、個人の連絡先は書かないでください。
+- 言葉が分からないとき: [ストアと法律の言葉](STORE-TERMS.md)に、日本語の説明があります。
+- 質問したいとき: [質問用のIssue](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md)に、日本語で書いて構いません。
+- 過去の答えを探すとき（英語）: [質問の索引](questions.md)。元になった別のプロジェクトでの答えです。
+
+公開の場なので、パスワードや審査用アカウント、個人の連絡先は書かないでください。

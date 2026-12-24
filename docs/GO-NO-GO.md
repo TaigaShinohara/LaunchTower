@@ -50,7 +50,7 @@ All gates must pass for the same build and version you intend to submit. A resul
 | B2b | Store contact email | Each store screen that asks for a contact email has an address: the ones shown to users (Play support email and developer profile, the Apple support page) and the ones only reviewers see (Play content rating questionnaire, shared with IARC; App Review contact). The policy was asked at `start` (app-specific, shared, or personal); `resume` shows `contacts` as an owner step, with the screen it stops and before which step, until the kind is decided and the address exists. A personal address on a public screen is warned. Addresses are never stored by Launch Tower; they are given at the store step. |
 | B2c | Listing text | Someone is decided to write the store listing text (a draft from the app's own README, source and documents, or the person). A draft is read and confirmed by the person before it is treated as approved, passes `scripts/metadata-audit.py`, and holds no price, ranking, other store or app, unimplemented-feature promise, emoji or ALL CAPS. `resume` shows `listing_copy` as an owner step. |
 | B3 | Every other item | Each box in [the checklist](PRE-SUBMISSION-CHECKLIST.md) for your platforms is checked, or N/A with a one-line reason. A box marked (Advice) does not count. Sections headed "if" that do not match the app are skipped. |
-| B4 | Items no script can see | Review-notes screen recording from a physical device, screenshots showing real use, and consent and AI notices as users see them, are confirmed by a person. |
+| B4 | Items no script can see | Review-notes screen recording from a physical device ([no device?](https://github.com/TaigaShinohara/LaunchTower/blob/main/templates/REVIEW-NOTES-TEMPLATE.md#if-you-have-no-physical-device)), screenshots showing real use, and consent and AI notices as users see them, are confirmed by a person. |
 
 ### Gate C. Law and region
 
@@ -70,8 +70,25 @@ D1 failing alone is a **HOLD**, not a NO-GO.
 
 | # | Gate | Pass when |
 |---|---|---|
-| E1 | Packet | `approval-packet` for this version has been read by the person who submits. |
+| E1 | Packet | `approval-packet` for this version has been read by the person who submits. [How to make it](#how-to-make-and-read-the-packet). |
 | E2 | Approval | A per-app, per-version approval exists and matches the current content. Any change after approval, including a new build, voids it. On the App Store, a standing approval the owner granted (`standing-approval <ID>` says `on`) also passes this gate, and E1 with it. |
+
+#### How to make and read the packet
+
+The packet is a summary of what this version would send. Making it approves nothing and sends nothing.
+
+```bash
+python3 delivery/launchtower.py list
+python3 delivery/launchtower.py approval-packet <ID> --action submit
+```
+
+`list` shows the ID of each release. Use `--action publish` before you publish a version that already passed review. In the output, read:
+
+- `sections`, what would be sent. Check the version, the build and the listing text against what you expect.
+- `changes`, what differs from the packet you last saved with `--baseline`. Nothing is compared until you have saved one.
+- `review_summary`, only for a production submission.
+
+If anything is not what you expect, fix it and make the packet again.
 
 Submission and publication stay human decisions. An assistant can prepare and verify. It does not approve, and it never grants the standing approval on its own.
 
