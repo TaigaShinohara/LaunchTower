@@ -197,8 +197,55 @@ def check_front_pages():
     return problems
 
 
+
+CHECKLIST = "docs/PRE-SUBMISSION-CHECKLIST.md"
+BOX_RE = re.compile(r"- \[[ x]\] (?:\*\*([A-Z]-\d{2})\*\* )?")
+RANGE_RE = re.compile(r"\| ([A-Z])-(\d{2}) to ([A-Z])-(\d{2}) \| (\d+) \|")
+BOX_ID_RE = re.compile(r"\b([A-Z])-(\d{2})(?: to |〜)([A-Z])-(\d{2})\b|\b([A-Z]-\d{2})\b")
+
+
+def check_checklist():
+    """Every box carries its own number, the counts stated for a reader match, and the numbers the
+    pages tell a reader to skip belong to a box."""
+    path = os.path.join(ROOT, *CHECKLIST.split("/"))
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    problems, ids = [], []
+    for number, line in enumerate(text.splitlines(), 1):
+        box = BOX_RE.match(line)
+        if box and not box.group(1):
+            problems.append(f"{CHECKLIST}:{number} has a box with no number")
+        elif box and box.group(1) in ids:
+            problems.append(f"{CHECKLIST}:{number} uses {box.group(1)} twice")
+        elif box:
+            ids.append(box.group(1))
+    stated = {}
+    for first, _, _, last, count in RANGE_RE.findall(text):
+        stated[first] = (int(last), int(count))
+    for letter in sorted({i[0] for i in ids} | set(stated)):
+        have = [int(i[2:]) for i in ids if i[0] == letter]
+        if stated.get(letter) != (max(have, default=0), len(have)):
+            problems.append(f"{CHECKLIST} has {len(have)} {letter} boxes, its table says otherwise")
+    for rel in (CHECKLIST, "docs/ja.md"):
+        page = os.path.join(ROOT, *rel.split("/"))
+        if not os.path.exists(page):
+            continue
+        with open(page, encoding="utf-8") as f:
+            body = f.read()
+        for total in re.findall(r"That is (\d+) boxes|全部で(\d+)項目", body):
+            if int(total[0] or total[1]) != len(ids):
+                problems.append(f"{rel} says {total[0] or total[1]} boxes, the checklist has {len(ids)}")
+        for a, m, b, n, single in BOX_ID_RE.findall(body):
+            for name in (single,) if single else (f"{a}-{m}", f"{b}-{n}"):
+                if name not in ids:
+                    problems.append(f"{rel} names {name}, which is no box in the checklist")
+    return problems
+
+
 def main():
-    problems = check_front_pages()
+    problems = check_front_pages() + check_checklist()
     files = markdown_files()
     for path in files:
         problems.extend(check_file(path))

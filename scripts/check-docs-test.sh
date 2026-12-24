@@ -91,6 +91,33 @@ printf '%s\n' '**2 rejection patterns**, 1 tracked deadlines, (1 of 2), generate
 OUT="$(run)"; RC=$?
 [ "$RC" -eq 0 ] && ok "matching counts, meaning and maintainer pass" || bad "matching counts, meaning and maintainer pass (rc=$RC)"
 
+# The checklist's numbers and counts are typed by hand. A box without one, a repeated one, a wrong count or a
+# number that belongs to no box has to fail.
+printf '# T\n' > "$T/README.md"
+mkdir -p "$T/docs"
+checklist() { # name, checklist text, expected message, or empty when it has to pass
+  printf '%s\n' "$2" > "$T/docs/PRE-SUBMISSION-CHECKLIST.md"
+  OUT="$(run)"; RC=$?
+  if [ -z "$3" ]; then [ "$RC" -eq 0 ] && ok "$1" || bad "$1 (rc=$RC) $OUT"
+  elif [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF -- "$3"; then ok "$1"; else bad "$1 (rc=$RC) $OUT"; fi
+}
+GOOD='| S | S-01 to S-02 | 2 | 1 minute |
+
+That is 2 boxes in all. Skip S-02.
+
+- [ ] **S-01** One.
+- [ ] **S-02** Two.'
+checklist "a numbered checklist with matching counts passes" "$GOOD" ""
+checklist "a box with no number fails" "$GOOD
+- [ ] Three." "has a box with no number"
+checklist "a number used twice fails" "$GOOD
+- [ ] **S-02** Again." "uses S-02 twice"
+checklist "a section count that is out of date fails" "$GOOD
+- [ ] **S-03** Three." "has 3 S boxes"
+checklist "a total that is out of date fails" "$(printf '%s' "$GOOD" | sed 's/is 2 boxes/is 9 boxes/')" "says 9 boxes, the checklist has 2"
+checklist "a skip list naming no box fails" "$(printf '%s' "$GOOD" | sed 's/Skip S-02/Skip S-07/')" "names S-07"
+rm -f "$T/docs/PRE-SUBMISSION-CHECKLIST.md"
+
 OUT="$(python3 "$CHECK" 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && ok "the real repository passes" || bad "the real repository passes (rc=$RC)"
 

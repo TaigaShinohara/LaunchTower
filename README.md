@@ -262,7 +262,7 @@ This works whether you write code or not.
 You are about to submit an app, maybe one an agency or an AI tool built for you, and you do not want it rejected.
 
 1. Open [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md). Start with its first section, two checks, about five minutes.
-2. Treat every unchecked box as a reason you will be rejected. Answer each one honestly.
+2. Answer its eight questions to see which boxes are yours. Then treat every unchecked one as a reason you will be rejected, except those marked (Advice).
 3. The two that catch most people. A working demo account with a live backend, and a privacy form that matches what the app really does.
 4. Already rejected? Go to [the appeal playbook](docs/MISTAKE-PATTERNS.md#the-appeal-playbook) before you resubmit.
 
