@@ -32,13 +32,13 @@ The words this playbook and the two stores use without explaining them. Look one
 
 ## Security words
 
-These sit in boxes marked (Advice) or in boxes for special kinds of app.
+These are in the [security part of the checklist](PRE-SUBMISSION-CHECKLIST.md#mobile-security-and-best-practices).
 
 | Word | In plain words | 日本語 |
 |---|---|---|
 | Keychain, Keystore | The protected place on iPhone and on Android for passwords and keys | パスワードや鍵をしまう、端末の保護された場所 |
 | TLS, HTTPS | Encryption for what the app sends over the network | 通信の暗号化 |
-| Certificate pinning, SPKI hash | The app accepts only a server whose key it already knows. The SPKI hash is a short fingerprint of that key. If the key changes and there is no backup pin, the app stops connecting | 知っている鍵のサーバーにだけつなぐ仕組みと、その鍵の指紋。予備がないと、鍵を替えたときにつながらなくなる |
+| Certificate pinning, SPKI hash | The app accepts only a server whose key it already knows. Most apps do not need it. The SPKI hash is a short fingerprint of that key. If the key changes and there is no backup pin, the app stops connecting | 知っている鍵のサーバーにだけつなぐ仕組みと、その鍵の指紋。予備がないと、鍵を替えたときにつながらなくなる |
 | OAuth, OIDC | The standards behind "Sign in with ..." | 「〜でログイン」の仕組みの標準 |
 | PKCE | A one-time proof added to that login, so a stolen login code cannot be used. [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) | そのログインに足す、1回だけの証明。盗まれたコードを使えなくする |
 

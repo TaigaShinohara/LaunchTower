@@ -27,7 +27,7 @@ Answer these eight first. Mark the boxes in the last column N/A, with the answer
 | 1. Which store? | App Store only | All of Google Play (G), S-15, W-12, M-08 to M-15, R-05 to R-07 |
 | | Google Play only | All of Apple (A), S-14, S-30, S-31, E-01, E-08, W-03, W-11, W-14, M-01 to M-07, R-01 to R-04 |
 | 2. Is this the first release? | Yes | All of Updating (U) |
-| 3. Can people log in or create an account? | No | F-01, S-05, S-12, S-13, A-08, M-18 |
+| 3. Can people log in or create an account? | No | F-01, S-05, S-12, S-13, S-25, A-08, M-18 |
 | 4. Does it sell digital goods or subscriptions? | No | S-06, S-35 to S-38, A-19, G-07, E-08, E-09, W-04, W-11, W-12, M-11, R-08 |
 | 5. Does it use generative AI, or send data to an AI service? | No | A-10, A-14, A-15, E-02 to E-06 |
 | 6. Is it made for children, or does it knowingly collect data from under-13s? | No | G-10, W-01 |
@@ -69,9 +69,9 @@ Never write a password in the copy, the review account's included.
 
 | Mark | Meaning | Blocks a release |
 |---|---|---|
-| No mark, in F, S, A, G, M, U and R | The store asks for it, or skipping it is a known way to be rejected or to break the app for users | Yes |
+| No mark, in F, S, A, G, M, U and R | The store asks for it, or skipping it is a known way to be rejected, to break the app or to expose users' data | Yes |
 | No mark, in E and W, or (Law) elsewhere | A law, or a store rule that follows from one | Yes, where it applies |
-| (Advice) | Good practice. The stores do not ask for it by name | No |
+| (Advice) | Worth considering for some apps. Neither the stores nor the OWASP baseline asks for it | No |
 
 ## Shared (both stores)
 
@@ -98,16 +98,22 @@ Never write a password in the copy, the review account's included.
 
 ### Mobile Security and Best Practices
 
-The stores ask for the result, not for a method. Apple asks for "appropriate security measures" ([guideline 1.6](https://developer.apple.com/app-store/review/guidelines/#data-security)), and Google Play asks you to handle personal data securely and send it with modern cryptography, for example over HTTPS ([User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311)). The boxes marked (Advice) are good practice that neither page names, so they do not block a release. Consider them if the app handles money, health data or company accounts. The detail is in the [mobile security guide](MOBILE-SECURITY-2026.md).
+The stores ask for the result, not for a method. Apple asks for "appropriate security measures" ([guideline 1.6](https://developer.apple.com/app-store/review/guidelines/#data-security)), and Google Play asks you to handle personal data securely and send it with modern cryptography, for example over HTTPS ([User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311)). To decide which methods to require, this list follows the [OWASP mobile security profiles](https://mas.owasp.org/Profiles/):
+
+- **Every app** (S-18, S-21, S-23, S-24 and S-25). OWASP's [baseline](https://mas.owasp.org/Profiles/MAS-L1/) covers keys, encryption in transit, backups, deep links and secrets inside the app. PKCE is required for app logins by [RFC 8252](https://www.rfc-editor.org/info/rfc8252/).
+- **Apps with high-risk data or actions, such as health or money** (S-19 and the last part of S-25). OWASP asks for these in its [advanced profile](https://mas.owasp.org/Profiles/MAS-L2/).
+- **(Advice)**, which does not block a release (S-20 and S-22). OWASP says that [leaving out jailbreak detection](https://mas.owasp.org/Profiles/MAS-R/) does not by itself create a weakness. Its advanced profile includes pinning, but Apple says that in most cases pinning ["is not necessary and should be avoided"](https://developer.apple.com/news/?id=g9ejcf8y).
+
+The detail is in the [mobile security guide](MOBILE-SECURITY-2026.md).
 
 - [ ] **S-18** **Secure Storage:** Sensitive items (session tokens, passwords, keys) are stored securely (iOS Keychain or Android EncryptedSharedPreferences/Keystore) and never in plaintext files, plain SharedPreferences, or unencrypted local databases.
-- [ ] **S-19** (Advice) **Biometrics:** Biometric login (FaceID, TouchID, BiometricPrompt) is crypto-backed, requiring biometric validation to unlock a secure cryptographic key rather than just returning a bypassable boolean.
-- [ ] **S-20** (Advice) **Jailbreak and Root Detection:** Device environment check is implemented locally (and backed by Google Play Integrity on Android) to block or gracefully degrade app features when run on compromised/rooted/jailbroken devices.
+- [ ] **S-19** **Biometrics:** If Face ID, Touch ID or a fingerprint protects money, health data or another high-risk action, passing it unlocks a key in the Keychain or Keystore, rather than only returning yes or no, which can be bypassed. Otherwise write "N/A. biometrics protect nothing high-risk".
+- [ ] **S-20** (Advice) **Jailbreak and Root Detection:** The app notices a jailbroken or rooted device (on Android, backed by Google Play Integrity) and limits what it offers there. Consider it if cheating, piracy or fraud would hurt the app.
 - [ ] **S-21** **HTTPS only:** SSL/TLS cleartext traffic is completely disabled.
-- [ ] **S-22** (Advice) **Certificate Pinning:** Public key pinning (SPKI hashes, a fingerprint of the server's public key) is implemented on critical endpoints with valid backup pins configured.
-- [ ] **S-23** (Advice) **Backup Exclusion:** Sensitive private directory files (database files, token preferences) are explicitly excluded from automatic iOS iCloud/iTunes backups and Android ADB/Google Drive backups.
-- [ ] **S-24** (Advice) **Deep Link and URL Schemes Verification:** Inputs from deep links, Universal Links, and App Links are treated as untrusted, sanitized, and thoroughly validated. Secure Universal Links (iOS) and verified App Links (Android) are used instead of easily hijackable custom schemes.
-- [ ] **S-25** (Advice) **Secure Auth and Session Flows:** Standard modern flows like OAuth 2.1 or OIDC with PKCE (a one-time proof that stops a stolen login code from being reused) are used without hardcoded client secrets. Session timeouts are enforced, and all local tokens, databases, and caches are thoroughly destroyed on logout or session expiration.
+- [ ] **S-22** (Advice) **Certificate Pinning:** Leave it out unless a rule or your own risk review asks for it. If you do pin (SPKI hashes, a fingerprint of the server's public key), there is a backup pin and a plan for changing the server's key, because a wrong pin cuts the app off from its server.
+- [ ] **S-23** **Backup Exclusion:** Login tokens, keys and sensitive files are excluded from iCloud and computer backups on iOS, and from Google Drive and device-transfer backups on Android.
+- [ ] **S-24** **Deep Links:** If a link can open the app, whatever the link carries is treated as untrusted and checked before use, and links that log someone in or carry private data use Universal Links (iOS) or verified App Links (Android), not a custom scheme that another app can claim. No link opens the app? Write "N/A. no deep links".
+- [ ] **S-25** **Login and Session:** A login through a browser or another service (OAuth, OIDC) uses PKCE (a one-time proof that stops a stolen login code from being reused), no client secret is inside the app, and logging out removes the login tokens from the device. If the app handles money, health or other high-risk data, that data is also unreadable after logout or when the session expires.
 
 ### Metadata and listing
 - [ ] **S-26** The app name, description, and screenshots match what the app actually does.
