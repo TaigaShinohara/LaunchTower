@@ -12,6 +12,7 @@
 - How to fix it. Add a zero tolerance EULA, content filtering, in app reporting, user blocking, published contact information, and a process that acts on reports and Apple notices in a timely way. Remediate every violation Apple identifies, because failing to remediate after notice may breach the Developer Code of Conduct. Source. real Apple Safety 1.2 rejection email, and https://developer.apple.com/news/?id=92th7e5i.
 - Detection signals. post, comment, upload, chat, feed, community
 - Present means handled. report, block user, EULA, moderation
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 1.2 lists filtering, a way to report with timely responses, blocking, and published contact information, and says egregious or repeated behavior is grounds for immediate removal. It gives no number of hours.
 
 How to detect.
 
@@ -27,6 +28,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - Severity. critical
 - What triggers it. Manual check. Since 16 October 2026 the Legal section states that apps found to facilitate human trafficking or the exploitation of children are reported to the authorities, removed from the App Store, and blocked from alternative distribution. The risk sits with marketplaces, classifieds, escort or companion listings, anonymous contact, and any surface where adults reach minors. Checked by hand.
 - How to fix it. Moderate listings and messaging for trafficking and child exploitation signals, verify ages where adults can reach minors, report CSAM to NCMEC as US law requires, and keep the reporting path from guideline 1.2. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. The introduction to section 5 says authorities are notified and the app is removed and blocked from alternative distribution when it is found to facilitate human trafficking or the exploitation of children.
 
 ## BOTH-AI-GENERATED-CONTENT
 
@@ -38,6 +40,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Add moderation, reporting, blocking, an accurate age rating, and abuse safeguards. Prevent NSFW, deepfake, face swap, and undress generation.
 - Detection signals. openai, anthropic, stable diffusion, image generation, chat/completions, text-to-image
 - Present means handled. moderation, report, block user, content filter
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 1.2 names AI content creation apps and requires filtering, reporting, blocking and published contact information. The Google policy that the pattern also names is not on this page.
 
 How to detect.
 

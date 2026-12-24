@@ -12,6 +12,7 @@
 - How to fix it. Route all digital goods through StoreKit in app purchase unless the app is a documented exempt category.
 - Detection signals. Stripe, PayPal, checkout, WKWebView payment, buy now
 - Present means handled. StoreKit, SKProduct, Product.purchase, in app purchase
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 3.1.1 requires in-app purchase to unlock features or functionality. The exceptions are in 3.1.1(a) and 3.1.3, including the United States storefront.
 
 How to detect.
 
@@ -45,6 +46,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Use Play Billing for in app digital goods, with regional alternatives only where Google permits. In South Korea, from 31 December 2026 the published Play fee schedule (Play Console Help answer 16954621) prices an external web link as well as in-app billing. The Korea alternative billing page (answer 11222040) still required, when read on 4 December 2026, program enrollment, the alternative billing APIs, reporting within 24 hours, and an embedded webview for an outlink, so confirm in Play Console which program applies before you ship the link. See docs/GLOBAL-REGULATORY-2026.md section 3.5.
 - Detection signals. Stripe, PayPal, checkout, razorpay
 - Present means handled. BillingClient, Play Billing, com.android.billingclient
+- Source. https://support.google.com/googleplay/android-developer/answer/9858738, read 2026-12-24. Section 2 of the Payments policy requires Google Play's billing system for in-app purchases of digital content or features. Sections 3, 8 and 9 hold the exceptions, including programs for eligible countries. The Korean fees named in the fix are on the pages named there.
 
 How to detect.
 
@@ -61,6 +63,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. A com.android.billingclient:billing dependency with a major version below 8. New apps and updates must use Play Billing Library 8 or later from 31 August 2026 (deprecation ladder), with a Play Console extension available until 1 November 2026. Already published v7 binaries keep transacting until the 2027 all-apps deadline.
 - How to fix it. Upgrade to com.android.billingclient:billing 8.x, or request the Play Console extension before 1 November 2026. Reference https://developer.android.com/google/play/billing/deprecation-faq
 - Detection signals. com.android.billingclient:billing:7, com.android.billingclient:billing-ktx:7, com.android.billingclient:billing:6
+- Source. https://developer.android.com/google/play/billing/deprecation-faq, read 2026-12-24. The table gives 31 August 2026 as the last day for version 7 in new apps and updates, and 1 November 2026 with an extension. Version 8 is accepted until 31 August 2027.
 
 How to detect.
 
@@ -93,6 +96,7 @@ python3 scripts/metadata-audit.py ./metadata
 - How to fix it. Add a visible Restore Purchases control. It is required for non consumables and non renewing subscriptions.
 - Detection signals. SKProduct, Product.purchase, StoreKit
 - Present means handled. restorePurchases, restoreCompletedTransactions, AppStore.sync, Restore Purchases
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 3.1.1 asks for a restore mechanism for any restorable in-app purchases.
 
 How to detect.
 
@@ -109,6 +113,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. Loot box, gacha, or random reward purchase present in an app with a purchase mechanism, without odds disclosed before purchase. Words in free, display-only content (a fortune draw with no billing) are not reported.
 - How to fix it. Disclose the odds for every random reward before the user purchases.
 - Detection signals. lootbox, loot box, gacha, random reward, mystery box
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 3.1.1 requires the odds of each type of item to be disclosed before purchase. Google has the same duty in section 7 of its Payments policy.
 
 How to detect.
 
@@ -158,6 +163,7 @@ grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedDat
 - How to fix it. Gate the external link UI on the current storefront (StoreKit Storefront.current, countryCode) and show it only where you hold the entitlement or the US carve-out applies. Outside the US keep the entitlement path and the disclosure sheet.
 - Detection signals. ExternalPurchaseLink, ExternalLink, external-purchase-link, openExternalPurchaseLink
 - Present means handled. Storefront, storefront, countryCode
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 3.1.1(a) says no entitlement is needed for links in United States storefront apps, that the entitlements work only in specific storefronts, and that calls to action to other purchase methods are barred in all others.
 
 How to detect.
 
@@ -175,6 +181,7 @@ grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Link the Terms of Use, your own or Apple's standard EULA at https://www.apple.com/legal/internet-services/itunes/dev/stdeula/, and the Privacy Policy from inside the app, for example on the subscription screen.
 - Detection signals. subscriptionPeriod, .autoRenewable, getSubscriptions(, requestSubscription(
 - Present means handled. SubscriptionStoreView, unless storeButton(.hidden, for: .policies), a RevenueCatUI paywall (PaywallView, PaywallFooterView, presentPaywall, presentPaywallIfNeeded or paywallFooter, the Objective-C RCPaywallViewController and RCPaywallFooterViewController, or RevenueCatUI.presentPaywall and the Paywall component on React Native, Flutter and Capacitor) in a file that imports RevenueCatUI, react-native-purchases-ui, purchases_ui_flutter or @revenuecat/purchases-capacitor-ui, or anywhere when one file has @_exported import RevenueCatUI, Terms of Use, Terms of Service, Terms and Conditions, EULA, End User License, stdeula, Nutzungsbedingungen, a URL path segment that holds terms or is tou, tos, eula, legal, agb, cgu, cgv or user-agreement, including a .pdf or .html document, a whole string literal such as Terms, Terms and Privacy, Subscription Terms, License Agreement, Legal Info, ToS or AGB, T&C or T&Cs, a lowercase terms word in a short UI label, such as view terms, read our terms or see legal, a localized terms word such as Regulamin, Warunki, Villkor, Ketentuan, Syarat, Condiciones, Condizioni or Voorwaarden, a URL host that holds terms or legal, or is tos, an identifier named for the terms, such as termsURL or Config.eulaURL, passed to a UI, link or URL call
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 3.1.2(c) asks developers to clearly communicate the requirements in Schedule 2 of the Apple Developer Program License Agreement. The wording about links is in that agreement, not on this page.
 
 How to detect.
 
@@ -192,6 +199,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Create a restore credential on successful sign-in through Credential Manager, restore it on first launch after device transfer, and clear it on sign-out.
 - Detection signals. signInWith, CredentialManager, FirebaseAuth, LoginActivity
 - Present means handled. RestoreCredential, createRestoreCredential
+- Source. https://support.google.com/googleplay/android-developer/answer/17492799, read 2026-12-24. The page says apps on Play need to support Zero-Tap Sign-In with Restore Credentials starting April 2027. Games are exempt.
 
 How to detect.
 

@@ -62,6 +62,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. The app is mostly a single web view loading a website with little native code.
 - How to fix it. Add native capability, offline value, device integration, or content the web version lacks.
 - Detection signals. WKWebView loadRequest, single WebView, Capacitor, Cordova
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 4.2 asks for features, content and UI that elevate the app beyond a repackaged website.
 
 How to detect.
 
@@ -79,6 +80,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Add Sign in with Apple or an equal login that limits data to name and email and allows a private email.
 - Detection signals. FacebookLogin, GoogleSignIn, GoogleSignin.signIn(, GIDSignIn, LoginWithFacebook
 - Present means handled. SignInWithApple, ASAuthorizationAppleIDProvider, AppleAuthentication.signInAsync(, appleAuth.performRequest( with appleAuth.Operation.LOGIN
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 4.8 asks for an equivalent login that limits data to name and email, lets people keep the email address private, and does not collect interactions for advertising without consent. It lists five cases where none is required.
 
 How to detect.
 
@@ -95,6 +97,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. A Capacitor/Cordova/WKWebView marker is present alongside fewer than 2 distinct native-feel plugins (status bar, splash screen, push notifications, haptics, share, camera, local notifications). This is a heuristic proxy for the real Apple 4.2 test (features/content/UI beyond a repackaged website), reviewed manually before treating as a blocker.
 - How to fix it. Apple 4.2 Minimum Functionality is the single most common Ionic rejection. Add native Capacitor/Cordova plugins for status bar, splash transition, push, and haptics, or ship as an installable PWA to skip App Review.
 - Detection signals. WKWebView, Capacitor, Cordova
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 4.2 asks for features, content and UI that elevate the app beyond a repackaged website. The count of plugins is this playbook's own proxy.
 
 How to detect.
 

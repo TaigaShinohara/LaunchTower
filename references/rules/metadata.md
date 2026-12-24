@@ -27,6 +27,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - Severity. high
 - What triggers it. Manual check. The updated age rating questions (13 plus, 16 plus, 18 plus) must be answered by 31 January 2026 to submit updates.
 - How to fix it. Answer the updated age rating questionnaire in App Store Connect for every app.
+- Source. https://developer.apple.com/support/upcoming-requirements/, read 2026-12-24. The page asks for responses to the updated age rating questions by 31 January 2026 to avoid an interruption when submitting updates. It does not list the new ratings, which are in App Store Connect Help.
 
 ## APPLE-5.2.5-APPLE-DEVICE-IMAGE
 
@@ -87,6 +88,7 @@ python3 scripts/metadata-audit.py ./metadata --check-urls
 - What triggers it. Strings such as Android, Google Play, or alternative marketplace names found in app facing copy or metadata.
 - How to fix it. Remove references to other platforms and marketplaces from the app and metadata.
 - Detection signals. Google Play, available on Android, download on the Play Store
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.3.10 bars names, icons and imagery of other mobile platforms or alternative app marketplaces in the app or its metadata, unless there is specific, approved interactive functionality.
 
 How to detect.
 
@@ -103,6 +105,7 @@ python3 scripts/metadata-audit.py ./metadata
 - What triggers it. Listing or in app copy uses coming soon, beta, or a promised feature not present in the build. Mirrors the fastlane precheck future_functionality rule.
 - How to fix it. Describe only what the build does today. Remove coming soon and future feature promises from the listing.
 - Detection signals. coming soon, coming-soon, beta, will be available, in a future update, stay tuned
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.3.1(a) bars promoting content or services that the app does not actually offer. It does not name the words coming soon or beta.
 
 How to detect.
 
@@ -119,6 +122,7 @@ python3 scripts/metadata-audit.py ./metadata
 - What triggers it. Listing copy mentions an iOS bug or makes a negative or insensitive reference to Apple. Mirrors the fastlane precheck negative_apple_sentiment rule.
 - How to fix it. Remove negative references to Apple and iOS bugs from the listing copy.
 - Detection signals. iOS bug, apple bug, broken on iOS, fix for ios bug
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. No guideline on this page names criticism of Apple or a mention of an iOS bug. The nearest is 2.3.10, which asks for metadata focused on the app and without irrelevant information. The check itself mirrors fastlane precheck, which is not an Apple source.
 
 How to detect.
 
@@ -134,6 +138,7 @@ python3 scripts/metadata-audit.py ./metadata
 - Severity. medium
 - What triggers it. Manual metadata check. The app preview video wraps the app in a device frame instead of showing the app full screen.
 - How to fix it. Capture the preview video full screen from the device, without a device frame overlay.
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.3.4 says previews may only use video screen captures of the app itself, with narration and overlays allowed. It does not name device frames, so that part is this playbook's reading.
 
 ## BOTH-METADATA-DECORATION
 
@@ -143,6 +148,7 @@ python3 scripts/metadata-audit.py ./metadata
 - Severity. medium
 - What triggers it. App name over the limit (Apple 30, Google 30), emoji in the title, all caps, or ranking and price claims such as number one, best, top, or free in the title or icon.
 - How to fix it. Keep each metadata field within its limit and remove emoji, all caps, and ranking or price claims from the title and icon.
+- Source. https://support.google.com/googleplay/android-developer/answer/9898842, read 2026-12-24. The Google Play page limits the title to 30 characters and bars emoji, all caps outside a brand name, and text on ranking, price or promotion in the title, icon and developer name. Apple's 30 character limit and price rule are in guideline 2.3.7.
 
 How to detect.
 
@@ -158,3 +164,4 @@ python3 scripts/metadata-audit.py ./metadata
 - Severity. medium
 - What triggers it. Manual check. A creative asset (the App Store product page header or search result artwork, new in guideline 2.3.14 on 16 October 2026) shows specific or discounted pricing, an unverifiable product claim, a reference to another app meant to mislead, content not suitable for all audiences, or art unrelated to the app's content, functionality, or brand. Checked by hand, creative assets live in App Store Connect, not in the project.
 - How to fix it. Keep creative assets about the app or its brand, appropriate for all audiences, with no prices, discounts, ranking or unverifiable claims, and no references to other apps. Follow Apple's asset guidelines. Source. https://developer.apple.com/news/?id=92th7e5i
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.3.14 bars inappropriate content, misleading references to other apps, unverifiable claims, and specific or discounted pricing in creative assets.
