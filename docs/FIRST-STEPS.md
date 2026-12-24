@@ -12,7 +12,7 @@ This is the one order to follow for a first release. The other documents are the
 | 1 | [Open your developer account](#step-1-open-your-developer-account), today, even if the app is not finished | No | About an hour, once the documents are ready | Days to weeks |
 | 2 | [Do the first two checks](PRE-SUBMISSION-CHECKLIST.md#step-2-two-checks-about-five-minutes) of the checklist | No | 5 minutes | No |
 | 3 | [Scan your app](#step-3-scan-your-app) | Yes | 2 minutes, more if you have to install git | No |
-| 4 | [Work through the rest](#step-4-work-through-the-rest) of the checklist, and track the release if you like | Partly | About an hour for a first pass | Store review |
+| 4 | [Work through the rest](#step-4-work-through-the-rest) of the checklist, and track the release if you like | Partly | An hour or two for a first pass, in parts | Store review |
 
 You do not have to finish in one day. Step 1 runs by itself while you do the others.
 
@@ -128,7 +128,7 @@ These messages mean the scan never began. Nothing is wrong with your app.
 
 ## Step 4. Work through the rest
 
-Do the rest of [the checklist](PRE-SUBMISSION-CHECKLIST.md). [Go/No-Go criteria](GO-NO-GO.md) says when the result is good enough to submit.
+Answer [eight questions](PRE-SUBMISSION-CHECKLIST.md#which-boxes-are-yours) to see which boxes of the checklist are yours, then do those. [Go/No-Go criteria](GO-NO-GO.md) says when the result is good enough to submit.
 
 To have Launch Tower keep track of a release, run this from the `LaunchTower` folder on a Mac or Linux. It is optional. It asks for your app's folder first, suggests answers from what it finds there, and sends nothing to a store.
 
@@ -145,7 +145,7 @@ Nothing is lost when you stop halfway.
 | While answering `start` | `python3 delivery/launchtower.py start` again. It continues from the saved answers. `python3 delivery/launchtower.py list` shows unfinished ones under `start_drafts` |
 | After registering an app | `python3 delivery/launchtower.py resume`. It shows where each release stands and what is left |
 | In the middle of the scan | Run the same scan again. It keeps no partial result |
-| In the middle of the checklist | The page does not save your ticks. Keep your own copy of the list |
+| In the middle of the checklist | The page does not save your ticks. [Three ways to keep your place](PRE-SUBMISSION-CHECKLIST.md#how-long-it-takes-and-keeping-your-place) |
 
 ## If your situation is different
 
@@ -159,4 +159,8 @@ There is nothing to install in a chat. Use the [one time check](https://github.c
 
 ### You were already rejected
 
-Go straight to [the appeal playbook](MISTAKE-PATTERNS.md#the-appeal-playbook).
+Go straight to [the appeal playbook](MISTAKE-PATTERNS.md#the-appeal-playbook). It has [replies you can copy](MISTAKE-PATTERNS.md#replies-you-can-copy).
+
+### You do not know a word, or you are stuck
+
+Look the word up in [store and legal words](STORE-TERMS.md). For anything else, [ask a question](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md) in English or Japanese. It is public, so leave out passwords and the review account.

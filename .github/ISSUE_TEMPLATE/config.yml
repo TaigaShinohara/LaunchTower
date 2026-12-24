@@ -1,1 +1,8 @@
 blank_issues_enabled: true
+contact_links:
+  - name: First steps / 初めての方
+    url: https://taigashinohara.github.io/LaunchTower/FIRST-STEPS.html
+    about: The order for a first release. 日本語は https://taigashinohara.github.io/LaunchTower/ja.html
+  - name: Look for a past answer / 過去の答えを探す
+    url: https://taigashinohara.github.io/LaunchTower/questions.html
+    about: An index of questions already answered in the upstream project

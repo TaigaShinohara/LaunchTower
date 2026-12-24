@@ -48,7 +48,7 @@ First release? Follow [First steps](FIRST-STEPS.md), in order. It starts with th
 
 **Why was my app rejected under Apple guideline 2.1?** The reviewer could not fully use the app. Usually a broken demo account, a backend that was down, placeholder content or an in-app purchase that did not load.
 
-**Do I need a privacy manifest?** Yes, for iOS apps that call required-reason APIs. SDKs on Apple's list of commonly used SDKs must ship their own manifest, and signatures when used as binary dependencies. A missing API declaration triggers ITMS-91053 on upload.
+**Do I need a privacy manifest?** Yes, for iOS apps that call required-reason APIs. SDKs on Apple's list of commonly used SDKs must ship their own manifest, and signatures when used as binary dependencies. A missing API declaration triggers ITMS-91053 on upload, which is Apple's message that the app uses one of those APIs without giving a reason.
 
 **Do I need in-app account deletion?** Yes. Apple requires deletion to start inside the app. Google requires an in-app path plus a web page where users can request deletion.
 
@@ -56,9 +56,11 @@ First release? Follow [First steps](FIRST-STEPS.md), in order. It starts with th
 
 **How many testers does a new Google Play account need?** Personal accounts created after 13 November 2023 need a closed test with at least 12 testers opted in for 14 days in a row before they can apply for production access.
 
-**Does the EU AI Act affect my app?** Possibly. Article 50 transparency duties apply from 2 August 2026, and which ones bind you depends on whether you are a provider or a deployer.
+**Does the EU AI Act affect my app?** Possibly. Article 50 transparency duties apply from 2 August 2026, and which ones bind you depends on whether you are a provider (you develop an AI system, or have one developed, and offer it under your own name) or a deployer (you use one under your own authority, other than privately). You can be both. The definitions are in [Article 3](https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-3).
 
-More answers in the [full question index](questions.md) and the [Q&A discussions of the upstream project](https://github.com/mjmirza/app-store-compliance/discussions/categories/q-a), mjmirza/app-store-compliance, which Launch Tower is forked from.
+**A word you do not know?** See [store and legal words in plain language](STORE-TERMS.md).
+
+**Still stuck?** [Ask a question here](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md), in English or Japanese. It is public, so leave out passwords and the review account. To look for an answer someone already got, search the [question index](questions.md). It points to the discussions of the upstream project, mjmirza/app-store-compliance, which Launch Tower is forked from.
 
 ## Run the guard
 

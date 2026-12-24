@@ -12,6 +12,7 @@ Forked from App Store Compliance Playbook by Mirza Iqbal (https://github.com/mjm
 - [Apple rejection map](https://taigashinohara.github.io/LaunchTower/APPLE.html): guideline, trigger and fix
 - [Google Play rejection map](https://taigashinohara.github.io/LaunchTower/GOOGLE-PLAY.html): policy, trigger and fix
 - [Root causes and appeal playbook](https://taigashinohara.github.io/LaunchTower/MISTAKE-PATTERNS.html)
+- [Store and legal words](https://taigashinohara.github.io/LaunchTower/STORE-TERMS.html): plain meanings, in English and Japanese
 - [Rejection map by app type](https://taigashinohara.github.io/LaunchTower/BY-APP-TYPE.html)
 
 ## Law

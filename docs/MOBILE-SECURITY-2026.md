@@ -85,6 +85,8 @@ Biometric authentication (FaceID, TouchID, Android BiometricPrompt) must verify 
 ### 5.1 Overview
 Certificate Pinning (or public-key pinning) mitigates Man-in-the-Middle (MITM) attacks by ensuring the client connects strictly to a server presenting a pre-defined cryptographic public key. This prevents traffic interception even if an attacker installs a malicious root certificate on the user's device (e.g., via corporate proxies, malware, or user-approved configuration profiles).
 
+Most apps should not pin. Apple says that in most cases pinning ["is not necessary and should be avoided"](https://developer.apple.com/news/?id=g9ejcf8y), and to deploy it with caution and only if absolutely necessary. If the server's key changes and no pinned key matches, the app stops connecting until users install an update. Use it when a regulation or your own threat model asks for it, and then follow 5.2.
+
 ### 5.2 Secure Implementation Recommendations
 - **Pin SPKI Hashes:** Do not pin the leaf certificate itself (which changes frequently during standard certificate rotations, causing app outages). Instead, pin the **Subject Public Key Info (SPKI)** hash of the intermediate or leaf public key.
 - **Backup Pins:** Always include at least one backup pin (representing a standby Certificate Authority or intermediate key) to prevent bricking the app if the primary certificate needs emergency replacement.
