@@ -21,12 +21,12 @@ OUT="$(run)"; RC=$?
 [ "$RC" -eq 0 ] && ok "fresh install exits 0" || bad "fresh install exits 0 (rc=$RC)"
 [ -x "$C/hooks/launchtower-guard.sh" ] && ok "guard is installed and executable" || bad "guard is installed and executable"
 CANONICAL_GUARD="$(cd "$C/hooks" && pwd -P)/launchtower-guard.sh"
-awk -F '\t' -v path="$CANONICAL_GUARD" 'NF == 2 && $1 == "claude" && $2 == path { found=1 } END { exit !found }' "$C/skills/app-store-compliance/.guards" \
+awk -F '\t' -v path="$CANONICAL_GUARD" 'NF == 2 && $1 == "claude" && $2 == path { found=1 } END { exit !found }' "$C/skills/launchtower/.guards" \
   && ok "custom Claude install records the exact guard path in its nearby skill" || bad "custom Claude install records guard ownership"
 for p in SKILL.md data/rejection-patterns.json data/regulatory-deadlines.json docs/APPLE.md references scripts/deadline-checker.py scripts/validate-privacy-manifest.py scripts/android-target-sdk.py templates .citation-allowlist; do
-  [ -e "$C/skills/app-store-compliance/$p" ] || { bad "skill payload has $p"; continue; }
+  [ -e "$C/skills/launchtower/$p" ] || { bad "skill payload has $p"; continue; }
 done
-[ -e "$C/skills/app-store-compliance/.citation-allowlist" ] && ok "skill payload is complete, allowlist included" || bad "skill payload is complete, allowlist included"
+[ -e "$C/skills/launchtower/.citation-allowlist" ] && ok "skill payload is complete, allowlist included" || bad "skill payload is complete, allowlist included"
 [ -f "$C/commands/launchtower-audit.md" ] && ok "slash command is installed" || bad "slash command is installed"
 [ "$(hooks)" = "1" ] && ok "hook is registered once in settings.json" || bad "hook is registered once in settings.json (got $(hooks))"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); e=[h for x in d["hooks"]["PreToolUse"] if x.get("matcher")=="Bash" for h in x["hooks"] if "launchtower-guard.sh" in h["command"]]; sys.exit(0 if e and e[0].get("timeout",0)>=120 and e[0].get("type")=="command" else 1)' "$C/settings.json" && ok "hook entry is a Bash PreToolUse command with a 120 second timeout" || bad "hook entry is a Bash PreToolUse command with a 120 second timeout"
@@ -35,11 +35,11 @@ grep -q "bash .*launchtower-guard.sh /path/to/your/app" <<<"$OUT" && ok "install
 
 # 2 running it again changes nothing and adds no second entry
 BEFORE="$(cat "$C/settings.json")"
-printf 'other-tool\t/private/other/guard.sh\n' >> "$C/skills/app-store-compliance/.guards"
+printf 'other-tool\t/private/other/guard.sh\n' >> "$C/skills/launchtower/.guards"
 run >/dev/null; RC=$?
 [ "$RC" -eq 0 ] && [ "$(hooks)" = "1" ] && [ "$BEFORE" = "$(cat "$C/settings.json")" ] && ok "a second run is idempotent" || bad "a second run is idempotent (rc=$RC entries=$(hooks))"
-[ "$(awk -F '\t' '$1 == "claude" { n++ } END { print n+0 }' "$C/skills/app-store-compliance/.guards")" = 1 ] \
-  && grep -q '/private/other/guard.sh' "$C/skills/app-store-compliance/.guards" \
+[ "$(awk -F '\t' '$1 == "claude" { n++ } END { print n+0 }' "$C/skills/launchtower/.guards")" = 1 ] \
+  && grep -q '/private/other/guard.sh' "$C/skills/launchtower/.guards" \
   && ok "a Claude reinstall keeps one ownership record and preserves other records" || bad "a Claude reinstall preserves ownership records"
 
 # 3 existing settings survive, and a backup is written
@@ -77,22 +77,22 @@ printf '<plist><dict><key>NSPrivacyTracking</key><false/><key>NSPrivacyCollected
 OUT="$(env -u CLAUDE_CONFIG_DIR bash "$C/hooks/launchtower-guard.sh" "$FX" 2>&1)"; RC=$?
 [ "$RC" -eq 2 ] && grep -q 'APPLE-MANIFEST-API-TYPES-EMPTY' <<<"$OUT" \
   && ok "custom Claude guard finds its owned payload without CLAUDE_CONFIG_DIR" || bad "custom Claude guard finds its payload without the config override (rc=$RC)"
-cp "$C/skills/app-store-compliance/.guards" "$WORK/claude-guards"
-printf 'claude\t/another/config/hooks/launchtower-guard.sh\n' > "$C/skills/app-store-compliance/.guards"
+cp "$C/skills/launchtower/.guards" "$WORK/claude-guards"
+printf 'claude\t/another/config/hooks/launchtower-guard.sh\n' > "$C/skills/launchtower/.guards"
 OUT="$(env -u CLAUDE_CONFIG_DIR bash "$C/hooks/launchtower-guard.sh" "$FX" 2>&1)"; RC=$?
 [ "$RC" -eq 1 ] && grep -q 'APPLE-MANIFEST-VALIDATOR-UNAVAILABLE' <<<"$OUT" && ! grep -q 'APPLE-MANIFEST-API-TYPES-EMPTY' <<<"$OUT" \
   && ok "custom Claude guard rejects a nearby payload owned by another guard" || bad "custom Claude guard rejects another guard's nearby payload (rc=$RC)"
-mv "$WORK/claude-guards" "$C/skills/app-store-compliance/.guards"
-mv "$C/skills/app-store-compliance/scripts/android-target-sdk.py" "$WORK/android-target-sdk.py"
+mv "$WORK/claude-guards" "$C/skills/launchtower/.guards"
+mv "$C/skills/launchtower/scripts/android-target-sdk.py" "$WORK/android-target-sdk.py"
 run doctor >/dev/null; RC=$?
 [ "$RC" -eq 1 ] && ok "doctor rejects a payload without the Android SDK helper" || bad "doctor rejects a payload without the Android SDK helper (rc=$RC)"
-mv "$WORK/android-target-sdk.py" "$C/skills/app-store-compliance/scripts/android-target-sdk.py"
-cp "$C/skills/app-store-compliance/scripts/validate-privacy-manifest.py" "$WORK/validate-privacy-manifest.py"
-printf '#!/usr/bin/env python3\nraise SystemExit(0)\n' > "$C/skills/app-store-compliance/scripts/validate-privacy-manifest.py"
+mv "$WORK/android-target-sdk.py" "$C/skills/launchtower/scripts/android-target-sdk.py"
+cp "$C/skills/launchtower/scripts/validate-privacy-manifest.py" "$WORK/validate-privacy-manifest.py"
+printf '#!/usr/bin/env python3\nraise SystemExit(0)\n' > "$C/skills/launchtower/scripts/validate-privacy-manifest.py"
 OUT="$(run doctor)"; RC=$?
 [ "$RC" -eq 1 ] && grep -q 'did not block and report the validator-only' <<<"$OUT" \
   && ok "doctor rejects a manifest validator that silently skips findings" || bad "doctor rejects a no-op manifest validator (rc=$RC)"
-mv "$WORK/validate-privacy-manifest.py" "$C/skills/app-store-compliance/scripts/validate-privacy-manifest.py"
+mv "$WORK/validate-privacy-manifest.py" "$C/skills/launchtower/scripts/validate-privacy-manifest.py"
 
 # 7 doctor notices a guard that was edited or is stale
 printf '\n# local edit\n' >> "$C/hooks/launchtower-guard.sh"
@@ -107,7 +107,7 @@ run doctor >/dev/null; RC=$?
 # 9 with no python3 and no jq the files still install and the settings block is printed
 fresh
 SHIM="$(mktemp -d)"
-for b in bash cp rm mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
+for b in bash cp rm rmdir mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
 OUT="$(PATH="$SHIM" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" 2>&1)"; RC=$?
 [ -x "$C/hooks/launchtower-guard.sh" ] && [ ! -f "$C/settings.json" ] && grep -q '"PreToolUse"' <<<"$OUT" && [ "$RC" -eq 1 ] && ok "without python3 or jq the block is printed for a manual paste" || bad "without python3 or jq the block is printed for a manual paste (rc=$RC)"
 rm -rf "$SHIM"
@@ -117,25 +117,25 @@ fresh
 printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash ~/other.sh"}]}]}}' > "$C/settings.json"
 run >/dev/null
 run uninstall >/dev/null; RC=$?
-[ "$RC" -eq 0 ] && [ ! -e "$C/hooks/launchtower-guard.sh" ] && [ ! -e "$C/skills/app-store-compliance" ] && [ "$(hooks)" = "0" ] && grep -q "other.sh" "$C/settings.json" && ok "uninstall removes the guard, skill and entry, and keeps other hooks" || bad "uninstall removes the guard, skill and entry, and keeps other hooks (rc=$RC)"
+[ "$RC" -eq 0 ] && [ ! -e "$C/hooks/launchtower-guard.sh" ] && [ ! -e "$C/skills/launchtower" ] && [ "$(hooks)" = "0" ] && grep -q "other.sh" "$C/settings.json" && ok "uninstall removes the guard, skill and entry, and keeps other hooks" || bad "uninstall removes the guard, skill and entry, and keeps other hooks (rc=$RC)"
 
 # 10b a settings.json that cannot be edited keeps every file, so the registered hook never points at a missing guard
 fresh
 run >/dev/null
 printf '{"hooks": broken' > "$C/settings.json"
 OUT="$(run uninstall)"; RC=$?
-[ "$RC" -eq 1 ] && [ -x "$C/hooks/launchtower-guard.sh" ] && [ -e "$C/skills/app-store-compliance" ] && [ -f "$C/commands/launchtower-audit.md" ] && grep -q "nothing was removed" <<<"$OUT" && ok "an uneditable settings.json stops uninstall before any file is removed" || bad "an uneditable settings.json stops uninstall before any file is removed (rc=$RC)"
+[ "$RC" -eq 1 ] && [ -x "$C/hooks/launchtower-guard.sh" ] && [ -e "$C/skills/launchtower" ] && [ -f "$C/commands/launchtower-audit.md" ] && grep -q "nothing was removed" <<<"$OUT" && ok "an uneditable settings.json stops uninstall before any file is removed" || bad "an uneditable settings.json stops uninstall before any file is removed (rc=$RC)"
 
 # A failed hook removal must leave its executable and payload available until the settings are fixed.
 fresh
 printf '{"hooks":{"PreToolUse":{}}}' > "$C/settings.json"
 BEFORE="$(cat "$C/settings.json")"
-mkdir -p "$C/hooks" "$C/commands" "$C/skills/app-store-compliance"
+mkdir -p "$C/hooks" "$C/commands" "$C/skills/launchtower"
 printf '#!/bin/bash\nexit 2\n' > "$C/hooks/launchtower-guard.sh"
 chmod +x "$C/hooks/launchtower-guard.sh"
-touch "$C/commands/launchtower-audit.md" "$C/skills/app-store-compliance/SKILL.md"
+touch "$C/commands/launchtower-audit.md" "$C/skills/launchtower/SKILL.md"
 OUT="$(run uninstall)"; RC=$?
-[ "$RC" -eq 1 ] && [ "$BEFORE" = "$(cat "$C/settings.json")" ] && [ -x "$C/hooks/launchtower-guard.sh" ] && [ -f "$C/commands/launchtower-audit.md" ] && [ -f "$C/skills/app-store-compliance/SKILL.md" ] && ! grep -q '^Removed' <<<"$OUT" \
+[ "$RC" -eq 1 ] && [ "$BEFORE" = "$(cat "$C/settings.json")" ] && [ -x "$C/hooks/launchtower-guard.sh" ] && [ -f "$C/commands/launchtower-audit.md" ] && [ -f "$C/skills/launchtower/SKILL.md" ] && ! grep -q '^Removed' <<<"$OUT" \
   && ok "claude keeps its payload when uninstall cannot remove the hook" || bad "claude keeps its payload when uninstall cannot remove the hook (rc=$RC)"
 
 # 11 an unknown subcommand is refused
@@ -189,7 +189,7 @@ chmod 0644 "$C/settings.json"
 if command -v jq >/dev/null 2>&1; then
   fresh
   SHIM="$(mktemp -d)"
-  for b in bash cp rm mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint file od comm tee sleep expr touch jq; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
+  for b in bash cp rm rmdir mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint file od comm tee sleep expr touch jq; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
   printf '{"model":"opus","hooks":{"Stop":[]}}' > "$C/settings.json"
   OUT="$(PATH="$SHIM" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" 2>&1)"; RC=$?
   PATH="$SHIM" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" >/dev/null 2>&1
@@ -262,9 +262,9 @@ run uninstall >/dev/null
 fresh
 run >/dev/null
 V="$(cat VERSION 2>/dev/null)"
-[ -n "$V" ] && [ "$(cat "$C/skills/app-store-compliance/VERSION" 2>/dev/null)" = "$V" ] && ok "install records the playbook version" || bad "install records the playbook version (repo=$V)"
+[ -n "$V" ] && [ "$(cat "$C/skills/launchtower/VERSION" 2>/dev/null)" = "$V" ] && ok "install records the playbook version" || bad "install records the playbook version (repo=$V)"
 OUT="$(run doctor)"; grep -q "^  ok    version $V" <<<"$OUT" && ok "doctor prints the installed version" || bad "doctor prints the installed version"
-[ "$(run --version)" = "app-store-compliance $V" ] && ok "--version prints the checkout version" || bad "--version prints the checkout version"
+[ "$(run --version)" = "Launch Tower $V" ] && ok "--version prints the checkout version" || bad "--version prints the checkout version"
 
 # 25 on Windows (Git Bash, MSYS, Cygwin) the hook also covers PowerShell, and doctor proves a PowerShell call is blocked
 fresh
@@ -286,7 +286,7 @@ ASC_UNAME=MINGW64_NT-10.0 run doctor >/dev/null; RC=$?
 if command -v jq >/dev/null 2>&1; then
   fresh; run >/dev/null
   SHIM="$(mktemp -d)"
-  for b in bash cp rm mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint file od comm tee sleep expr touch jq; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
+  for b in bash cp rm rmdir mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint file od comm tee sleep expr touch jq; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
   OUT="$(ASC_UNAME=MINGW64_NT-10.0 PATH="$SHIM" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" 2>&1)"; RC=$?
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); m=[e["matcher"] for e in d["hooks"]["PreToolUse"]]; sys.exit(0 if m==["Bash|PowerShell"] else 1)' "$C/settings.json" && [ "$(hooks)" = "1" ] && [ "$RC" -eq 0 ] \
     && ok "with jq only a Windows reinstall upgrades the matcher once" || bad "with jq only a Windows reinstall upgrades the matcher once (rc=$RC entries=$(hooks))"
@@ -307,7 +307,7 @@ run >/dev/null; noasync && [ "$(hooks)" = "1" ] && ok "install repairs an async 
 if command -v jq >/dev/null 2>&1; then
   fresh; run >/dev/null; mkasync
   JQS="$(mktemp -d)"
-  for b in bash cp rm mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env jq plutil xmllint; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$JQS/$b"; done
+  for b in bash cp rm rmdir mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env jq plutil xmllint; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$JQS/$b"; done
   PATH="$JQS" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" doctor >/dev/null 2>&1; RC=$?
   [ "$RC" -eq 1 ] && ok "jq-only doctor fails on an async guard hook" || bad "jq-only doctor fails on an async guard hook (rc=$RC)"
   PATH="$JQS" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" >/dev/null 2>&1
@@ -325,7 +325,7 @@ for e in d["hooks"]["PreToolUse"]:
         if "guard.sh" in h["command"]: '"$fix"'
 json.dump(d, open(p,"w"))' "$C/settings.json"
     JQS="$(mktemp -d)"
-    for b in bash cp rm mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env jq plutil xmllint; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$JQS/$b"; done
+    for b in bash cp rm rmdir mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env jq plutil xmllint; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$JQS/$b"; done
     PATH="$JQS" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" >/dev/null 2>&1
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); hs=[h for e in d["hooks"]["PreToolUse"] for h in e["hooks"] if "guard.sh" in h["command"]]; sys.exit(0 if len(hs)==1 and hs[0].get("type","command")=="command" and hs[0].get("timeout",600)>=120 else 1)' "$C/settings.json" \
       && ok "jq-only install repairs an owned hook ($fix)" || bad "jq-only install repairs an owned hook ($fix)"
@@ -339,8 +339,9 @@ oldify() {
   local d="$1"
   mv "$d/hooks/launchtower-guard.sh" "$d/hooks/storegate-guard.sh"
   mv "$d/commands/launchtower-audit.md" "$d/commands/storegate-audit.md"
-  sed -i.orig 's#launchtower-guard\.sh#storegate-guard.sh#g' "$d/settings.json" "$d/skills/app-store-compliance/.guards"
-  rm -f "$d/settings.json.orig" "$d/skills/app-store-compliance/.guards.orig"
+  sed -i.orig 's#launchtower-guard\.sh#storegate-guard.sh#g' "$d/settings.json" "$d/skills/launchtower/.guards"
+  rm -f "$d/settings.json.orig" "$d/skills/launchtower/.guards.orig"
+  mv "$d/skills/launchtower" "$d/skills/app-store-compliance"
 }
 old_entries() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sum("storegate-guard.sh" in h.get("command","") for e in d.get("hooks",{}).get("PreToolUse",[]) for h in e.get("hooks",[])))' "$C/settings.json"; }
 new_entries() { hooks; }
@@ -358,7 +359,7 @@ OUT="$(run)"; RC=$?
 [ "$RC" -eq 0 ] && [ "$(new_entries)" = "1" ] && [ "$(old_entries)" = "0" ] && [ -x "$C/hooks/launchtower-guard.sh" ] \
   && [ ! -e "$C/hooks/storegate-guard.sh" ] && [ ! -e "$C/commands/storegate-audit.md" ] && [ -f "$C/commands/launchtower-audit.md" ] \
   && grep -q '"opus"' "$C/settings.json" && grep -q 'keep.sh' "$C/settings.json" \
-  && ! grep -q 'storegate' "$C/skills/app-store-compliance/.guards" \
+  && ! grep -q 'storegate' "$C/skills/launchtower/.guards" && [ ! -e "$C/skills/app-store-compliance" ] \
   && ok "an install under the old names is replaced: one new entry, no old file, no old registry line, other keys kept" \
   || bad "an install under the old names is replaced (rc=$RC new=$(new_entries) old=$(old_entries))"
 OUT2="$(run)"; RC2=$?
@@ -392,7 +393,7 @@ OUT="$(run)"; RC=$?
 # 18d uninstall clears an install that still has the old names
 fresh; run >/dev/null; oldify "$C"
 OUT="$(run uninstall)"; RC=$?
-[ "$RC" -eq 0 ] && [ ! -e "$C/hooks/storegate-guard.sh" ] && [ ! -e "$C/commands/storegate-audit.md" ] && [ ! -e "$C/skills/app-store-compliance" ] \
+[ "$RC" -eq 0 ] && [ ! -e "$C/hooks/storegate-guard.sh" ] && [ ! -e "$C/commands/storegate-audit.md" ] && [ ! -e "$C/skills/launchtower" ] && [ ! -e "$C/skills/app-store-compliance" ] \
   && [ "$(old_entries)" = "0" ] && ok "uninstall removes an install made under the old names" || bad "uninstall removes an install made under the old names (rc=$RC old=$(old_entries))"
 
 # 18e doctor points at an old install that is still there
@@ -400,11 +401,36 @@ fresh; run >/dev/null; oldify "$C"
 OUT="$(run doctor)"
 grep -q 'old StoreGate names is still here' <<<"$OUT" && ok "doctor says an old-name install is still there" || bad "doctor says an old-name install is still there"
 
+# 18g the skill folder of an install made before the skill was renamed moves to the new name
+oldskill() { mv "$C/skills/launchtower" "$C/skills/app-store-compliance"; }
+grep -q '^name: launchtower$' agent-os/skill/SKILL.md && ok "SKILL.md carries the name of the folder it is installed in" || bad "SKILL.md carries the name of the folder it is installed in"
+fresh; run >/dev/null; oldskill
+OUT="$(run doctor)"; grep -q 'skill folder of an earlier install is still here' <<<"$OUT" && ok "doctor names a skill folder left under the old name" || bad "doctor names a skill folder left under the old name"
+OUT="$(run --dry-run)"; grep -q 'would replace the skill folder' <<<"$OUT" && [ -d "$C/skills/app-store-compliance" ] && ok "a dry run names the old skill folder and leaves it" || bad "a dry run names the old skill folder and leaves it"
+OUT="$(run)"; RC=$?
+[ "$RC" -eq 0 ] && [ -f "$C/skills/launchtower/SKILL.md" ] && [ ! -e "$C/skills/app-store-compliance" ] && [ "$(hooks)" = "1" ] \
+  && ok "installing again moves the skill to the new folder" || bad "installing again moves the skill to the new folder (rc=$RC)"
+fresh; run >/dev/null; oldskill; printf 'mine\n' > "$C/skills/app-store-compliance/my-note.txt"
+OUT="$(run)"; RC=$?
+[ "$RC" -eq 0 ] && [ "$(ls -A "$C/skills/app-store-compliance")" = "my-note.txt" ] && grep -q 'kept the files you added' <<<"$OUT" \
+  && ok "a file the person added to the old skill folder is kept, and said" || bad "a file the person added to the old skill folder is kept (rc=$RC)"
+fresh; run >/dev/null; oldskill; printf 'claude\t/private/other/hooks/launchtower-guard.sh\n' >> "$C/skills/app-store-compliance/.guards"
+OUT="$(run)"; RC=$?
+[ "$RC" -eq 0 ] && [ -f "$C/skills/app-store-compliance/SKILL.md" ] && [ "$(cat "$C/skills/app-store-compliance/.guards")" = "$(printf 'claude\t/private/other/hooks/launchtower-guard.sh')" ] \
+  && ok "the old skill folder stays while another guard is registered in it" || bad "the old skill folder stays while another guard is registered in it (rc=$RC)"
+# the upstream project installs under the same folder name, and that copy is not ours
+fresh; mkdir -p "$C/skills/app-store-compliance"; printf 'name: app-store-compliance\n' > "$C/skills/app-store-compliance/SKILL.md"
+OUT="$(run)"; RC=$?
+[ "$RC" -eq 0 ] && [ -f "$C/skills/app-store-compliance/SKILL.md" ] && grep -q "not recorded as this installer's" <<<"$OUT" \
+  && ok "a skill folder this installer did not record is left alone" || bad "a skill folder this installer did not record is left alone (rc=$RC)"
+run uninstall >/dev/null
+[ -f "$C/skills/app-store-compliance/SKILL.md" ] && [ ! -e "$C/skills/launchtower" ] && ok "uninstall leaves that folder alone too" || bad "uninstall leaves that folder alone too"
+
 # 18f with jq and no python3 the old entry is replaced in one write as well
 if command -v jq >/dev/null 2>&1; then
   fresh; run >/dev/null; oldify "$C"
   SHIM="$(mktemp -d)"
-  for b in bash cp rm mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint file od comm tee sleep expr touch jq; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
+  for b in bash cp rm rmdir mkdir chmod cat grep sed awk find xargs tr head tail mktemp printf wc sort uniq cut dirname basename date cmp mv ls env plutil xmllint file od comm tee sleep expr touch jq; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
   OUT="$(PATH="$SHIM" CLAUDE_CONFIG_DIR="$C" bash "$INSTALL" 2>&1)"; RC=$?
   [ "$RC" -eq 0 ] && [ "$(new_entries)" = "1" ] && [ "$(old_entries)" = "0" ] && [ ! -e "$C/hooks/storegate-guard.sh" ] && [ ! -e "$C/commands/storegate-audit.md" ] \
     && ok "with jq only an install under the old names is replaced as well" || bad "with jq only an install under the old names is replaced (rc=$RC new=$(new_entries) old=$(old_entries))"

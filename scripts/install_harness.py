@@ -16,12 +16,15 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD_NAME = "launchtower-guard.sh"
+SKILL_NAME = "launchtower"
 # The names this installer used before the product became Launch Tower (StoreGate). An install under them is replaced
 # by an install under the new names, and uninstall removes either.
 LEGACY_GUARD_NAME = "storegate-guard.sh"
 LEGACY_COMMAND_STEM = "storegate-audit"
 LEGACY_PAYLOAD_DIR = "storegate"
 LEGACY_REPO_PAYLOAD_MANIFEST = ".storegate-owned-files.json"
+# The skill folder kept the upstream project's name until this installer moved it to launchtower.
+LEGACY_SKILL_NAME = "app-store-compliance"
 PAYLOAD_DIRS = ("docs", "data", "references", "templates", "scripts")
 REPO_PAYLOAD_MANIFEST = ".launchtower-owned-files.json"
 MANIFEST_FIXTURE_RULE = "APPLE-MANIFEST-API-TYPES-EMPTY"
@@ -40,6 +43,8 @@ REQUIRED_PAYLOAD = (
 SUBMIT = "fast" + "lane deliver"
 PROBLEMS = []
 UNVERIFIED = []
+# The config file names, the Kimi markers and the OpenCode header below are how an earlier install is found again.
+# They keep the name they were written under, so an upgrade edits the same file and never leaves a second hook behind.
 KIMI_BEGIN = "# >>> app-store-compliance guard >>>"
 KIMI_END = "# <<< app-store-compliance guard <<<"
 KIMI_SEP_FILE = ".app-store-compliance-kimi-sep"
@@ -158,11 +163,11 @@ def copilot_dir():
     return os.path.abspath(v)
 
 
-def skill_dir(tool=None):
+def skill_dir(tool=None, name=SKILL_NAME):
     if tool == "kiro":
         # Kiro loads skills only from ~/.kiro/skills/ and .kiro/skills/, never ~/.agents/skills (kiro.dev/docs/skills)
-        return os.path.join(home(), ".kiro", "skills", "app-store-compliance")
-    return os.path.join(home(), ".agents", "skills", "app-store-compliance")
+        return os.path.join(home(), ".kiro", "skills", name)
+    return os.path.join(home(), ".agents", "skills", name)
 
 
 def layout(tool, repo_dir=None):
@@ -648,7 +653,7 @@ def command_text(tool, guard):
     ) as f:
         md = f.read()
     md = md.replace("~/.claude/hooks/" + GUARD_NAME, shown(guard)).replace(
-        "~/.claude/skills/app-store-compliance", shown(skill_dir(tool))
+        "~/.claude/skills/" + SKILL_NAME, shown(skill_dir(tool))
     )
     if tool == "opencode":
         return md
@@ -893,7 +898,7 @@ KIRO_MATCHER = "^(shell|execute_bash|execute_pwsh|execute_cmd)$"
 
 def kiro_entry(cmd):
     return {
-        "name": "app-store-compliance",
+        "name": "launchtower",
         "trigger": "PreToolUse",
         "matcher": KIRO_MATCHER,
         "action": {"type": "command", "command": cmd},
@@ -1127,28 +1132,28 @@ def unregister(tool, lay, guard):
     return True
 
 
-def read_owners(tool):
+def read_owners(tool, name=SKILL_NAME):
     try:
-        with open(os.path.join(skill_dir(tool), ".installed-by"), encoding="utf-8") as f:
+        with open(os.path.join(skill_dir(tool, name), ".installed-by"), encoding="utf-8") as f:
             return {line.strip() for line in f if line.strip() in TOOLS}
     except OSError:
         return set()
 
 
-def write_owners(tool, owners):
+def write_owners(tool, owners, name=SKILL_NAME):
     """Replaces .installed-by in one step, so a reader never sees it empty or half written."""
-    sk = skill_dir(tool)
+    sk = skill_dir(tool, name)
     fd, tmp = tempfile.mkstemp(dir=sk, prefix=".asc-owners-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write("\n".join(sorted(owners)) + "\n")
     os.replace(tmp, os.path.join(sk, ".installed-by"))
 
 
-def read_guards(tool):
+def read_guards(tool, name=SKILL_NAME):
     """Every installed guard path and its tool, so two folders of one tool each own the skill."""
     out = {}
     try:
-        with open(os.path.join(skill_dir(tool), ".guards"), encoding="utf-8") as f:
+        with open(os.path.join(skill_dir(tool, name), ".guards"), encoding="utf-8") as f:
             for line in f:
                 t, tab, path = line.rstrip("\n").partition("\t")
                 if tab and t in TOOLS and path:
@@ -1158,8 +1163,8 @@ def read_guards(tool):
     return out
 
 
-def write_guards(tool, guards):
-    sk = skill_dir(tool)
+def write_guards(tool, guards, name=SKILL_NAME):
+    sk = skill_dir(tool, name)
     fd, tmp = tempfile.mkstemp(dir=sk, prefix=".asc-guards-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write("".join(guards[g] + "\t" + g + "\n" for g in sorted(guards)))
@@ -1628,6 +1633,11 @@ def verify(tool, lay, guard, repo_dir):
             "an install under the old StoreGate names is still here. Run install.sh --tool " + tool
             + (" --repo " + repo_dir if repo_dir else "") + " again to replace it"
         )
+    if owns_old_skill(tool, lay, guard):
+        note(
+            "the skill folder of an earlier install is still here at " + shown(skill_dir(tool, LEGACY_SKILL_NAME))
+            + ". Run install.sh --tool " + tool + " again to replace it"
+        )
     app = sample_app()
     try:
         style = SPECS[tool]["style"]
@@ -1922,6 +1932,47 @@ def retire_legacy(tool, lay):
         retire_old_payload(lay)
 
 
+def owns_old_skill(tool, lay, guard):
+    """True when the skill folder under the old name records this install. The upstream project uses the same folder
+    name, so a folder that does not is left alone."""
+    if tool == "copilot-repo" or os.path.islink(skill_dir(tool, LEGACY_SKILL_NAME)):
+        return False
+    guards = read_guards(tool, LEGACY_SKILL_NAME)
+    return guard in guards or legacy_guard(lay) in guards or tool in read_owners(tool, LEGACY_SKILL_NAME)
+
+
+def retire_old_skill(tool, lay, guard):
+    """Takes this install out of the old skill folder. The folder goes with the last tool that still uses it."""
+    root = skill_dir(tool, LEGACY_SKILL_NAME)
+    if not owns_old_skill(tool, lay, guard):
+        if tool != "copilot-repo" and os.path.lexists(root) and not read_guards(tool, LEGACY_SKILL_NAME):
+            note(shown(root) + " is not recorded as this installer's, so it was left alone. Delete it yourself if you no longer use it.")
+        return
+    guards = read_guards(tool, LEGACY_SKILL_NAME)
+    guards.pop(guard, None)
+    guards.pop(legacy_guard(lay), None)
+    owners = (read_owners(tool, LEGACY_SKILL_NAME) - {tool}) | set(guards.values())
+    if owners:
+        write_owners(tool, owners, LEGACY_SKILL_NAME)
+        write_guards(tool, guards, LEGACY_SKILL_NAME)
+        note(
+            "the old skill folder " + shown(root) + " stays for " + ", ".join(sorted(owners))
+            + ". Install those again to move them to " + shown(skill_dir(tool))
+        )
+        return
+    for d in PAYLOAD_DIRS:
+        shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+    for name in ("SKILL.md", "VERSION", ".citation-allowlist", ".installed-by", ".guards"):
+        if os.path.lexists(os.path.join(root, name)):
+            os.remove(os.path.join(root, name))
+    try:
+        os.rmdir(root)
+    except OSError:
+        note("kept the files you added in the old skill folder " + shown(root))
+    else:
+        ok("old skill folder " + shown(root) + " removed")
+
+
 def uninstall(tool, lay, guard, dry):
     if dry:
         print(
@@ -1940,6 +1991,7 @@ def uninstall(tool, lay, guard, dry):
     for p in (guard, lay["command"], legacy_guard(lay), legacy_command(lay)):
         if p and os.path.exists(p):
             os.remove(p)
+    retire_old_skill(tool, lay, guard)
     if tool == "copilot-repo":
         retire_old_payload(lay)
         root = repo_payload_dir(lay)
@@ -2031,8 +2083,10 @@ def main(argv):
             print("  would write the audit command to " + shown(lay["command"]))
         if legacy_leftovers(tool, lay):
             print("  would replace the install under the old StoreGate names (" + LEGACY_GUARD_NAME + ", " + LEGACY_COMMAND_STEM + " and their hook entry)")
+        if owns_old_skill(tool, lay, guard):
+            print("  would replace the skill folder of an earlier install (" + shown(skill_dir(tool, LEGACY_SKILL_NAME)) + ")")
         return 0 if register(tool, lay, guard, True) else 1
-    print("Installing the App Store Compliance Playbook for " + SPECS[tool]["name"])
+    print("Installing Launch Tower for " + SPECS[tool]["name"])
     try:
         copy_payload(tool, lay, guard)
     except (OSError, ValueError) as exc:
@@ -2042,6 +2096,7 @@ def main(argv):
         verify(tool, lay, guard, repo_dir)
         return 1
     retire_legacy(tool, lay)
+    retire_old_skill(tool, lay, guard)
     return verify(tool, lay, guard, repo_dir)
 
 

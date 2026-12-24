@@ -64,9 +64,9 @@ PYT
 # The harmless app above has a high placeholder finding and no listing, so it is never cleared.
 [ "$RUN_RC" -eq 2 ] && ! grep -q "CLEAR TO SUBMIT" <<<"$RUN_OUT" && grep -q 'Incomplete Checks' "$REPORT" && ok "a high finding blocks even when listing and manual checks are incomplete" || bad "a high finding blocks even when listing and manual checks are incomplete (rc=$RUN_RC)"
 
-# The installed layout. scripts sit in skills/app-store-compliance and the guard sits in hooks, with no agent-os folder.
+# The installed layout. scripts sit in skills/launchtower and the guard sits in hooks, with no agent-os folder.
 W="$(mktemp -d)"
-SK="$W/c/skills/app-store-compliance"
+SK="$W/c/skills/launchtower"
 mkdir -p "$SK" "$W/c/hooks"
 cp -R data docs references templates scripts VERSION "$SK/"
 cp agent-os/hooks/launchtower-guard.sh "$W/c/hooks/"
@@ -75,7 +75,7 @@ printf 'Lumina Studio' > "$CL/en-US/name.txt"
 printf 'A focused editor with layers and presets.' > "$CL/en-US/description.txt"
 printf '{"privacy_policy_url":"https://lumina.app/privacy","support_url":"https://lumina.app/support"}' > "$CL/m.json"
 NOMETA="$W/nometa"; mkdir -p "$NOMETA"; printf 'let a = 1\n' > "$NOMETA/A.swift"
-STUB_PASS="$W/pass.sh"; printf '#!/usr/bin/env bash\necho "app-store-compliance-guard. 0 critical risks"\nexit 0\n' > "$STUB_PASS"
+STUB_PASS="$W/pass.sh"; printf '#!/usr/bin/env bash\necho "launchtower-guard. 0 critical risks"\nexit 0\n' > "$STUB_PASS"
 STUB_NC="$W/nc.sh"; printf '#!/usr/bin/env bash\necho "NOT CHECKED. No iOS or Android project was found."\nexit 1\n' > "$STUB_NC"
 STUB_HIGH="$W/high.sh"; printf '#!/usr/bin/env bash\necho "  [HIGH]     BOTH-PLACEHOLDER  Placeholder text found"\necho "      fix. Replace placeholder text"\nexit 0\n' > "$STUB_HIGH"
 STUB_ERR="$W/err.sh"; printf '#!/usr/bin/env bash\necho "guard crashed" >&2\nexit 2\n' > "$STUB_ERR"

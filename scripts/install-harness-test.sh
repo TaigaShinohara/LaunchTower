@@ -36,8 +36,9 @@ gdir() {  # where each tool's guard lands
   esac
 }
 skdir() {  # where each tool's skill lands. Kiro loads skills only from ~/.kiro/skills
-  if [ "$1" = "kiro" ]; then echo "$H/.kiro/skills/app-store-compliance"; else echo "$H/.agents/skills/app-store-compliance"; fi
+  if [ "$1" = "kiro" ]; then echo "$H/.kiro/skills/launchtower"; else echo "$H/.agents/skills/launchtower"; fi
 }
+oskdir() { echo "$(dirname "$(skdir "$1")")/app-store-compliance"; }  # where an install made before the rename left it
 count() {  # how many hook entries point at the guard
   if [ "$1" = "kimi" ] || [ "$1" = "kiro" ]; then
     if [ -f "$(cfg "$1")" ]; then grep -c "launchtower-guard.sh" "$(cfg "$1")" 2>/dev/null || true; else echo 0; fi; return
@@ -144,7 +145,7 @@ run --tool kiro >/dev/null
 python3 -c 'import json,re,sys
 d=json.load(open(sys.argv[1])); assert d["version"]=="v1"
 names=[h["name"] for h in d["hooks"]]; assert "my-lint" in names, names
-h=[x for x in d["hooks"] if x["name"]=="app-store-compliance"][0]
+h=[x for x in d["hooks"] if x["name"]=="launchtower"][0]
 m=h["matcher"]
 assert h["trigger"]=="PreToolUse" and h["action"]["type"]=="command" and h["timeout"]==120 and h["enabled"] is True
 sys.exit(0 if all(re.fullmatch(m,t) for t in ("shell","execute_bash","execute_pwsh","execute_cmd")) else 1)' "$(cfg kiro)" \
@@ -155,7 +156,7 @@ run --tool kiro doctor >/dev/null
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("hook_event_name")=="PreToolUse" and d.get("tool_name") in ("shell","execute_bash","execute_pwsh","execute_cmd") and "command" in d.get("tool_input",{}) else 1)' "$KLOG" 2>/dev/null \
   && ok "kiro doctor feeds a PreToolUse payload named for a Kiro shell tool" || bad "kiro doctor feeds a PreToolUse payload named for a Kiro shell tool"
 cp "$WORK/kiro-guard.bak" "$KG"
-python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); [x for x in d["hooks"] if x["name"]=="app-store-compliance"][0]["matcher"]="^shell$"; json.dump(d,open(p,"w"))' "$(cfg kiro)"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); [x for x in d["hooks"] if x["name"]=="launchtower"][0]["matcher"]="^shell$"; json.dump(d,open(p,"w"))' "$(cfg kiro)"
 run --tool kiro doctor >/dev/null; RC=$?
 [ "$RC" -eq 1 ] && ok "kiro doctor fails on a matcher that misses a shell tool" || bad "kiro doctor fails on a matcher that misses a shell tool (rc=$RC)"
 run --tool kiro >/dev/null; run --tool kiro doctor >/dev/null; RC=$?
@@ -163,15 +164,15 @@ run --tool kiro >/dev/null; run --tool kiro doctor >/dev/null; RC=$?
 
 # 2b4 Kiro loads skills only from ~/.kiro/skills, so a Kiro install puts the skill there and nowhere else
 fresh; run --tool kiro >/dev/null
-[ -f "$H/.kiro/skills/app-store-compliance/SKILL.md" ] && [ ! -e "$H/.agents/skills/app-store-compliance" ] \
+[ -f "$H/.kiro/skills/launchtower/SKILL.md" ] && [ ! -e "$H/.agents/skills/launchtower" ] \
   && ok "kiro installs the skill into ~/.kiro/skills, where Kiro loads it" || bad "kiro installs the skill into ~/.kiro/skills, where Kiro loads it"
 
 # 2b5 Kiro selectors and a disabled timeout are valid. Doctor passes on them and install keeps them and the person's fields
 kiro_set() {  # $1 a python statement on h, our hook entry
-  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); h=[x for x in d["hooks"] if x["name"]=="app-store-compliance"][0]; exec(sys.argv[2]); json.dump(d,open(p,"w"))' "$(cfg kiro)" "$1"
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); h=[x for x in d["hooks"] if x["name"]=="launchtower"][0]; exec(sys.argv[2]); json.dump(d,open(p,"w"))' "$(cfg kiro)" "$1"
 }
 kiro_get() {  # prints our entry's value for key $1 as JSON
-  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); h=[x for x in d["hooks"] if x["name"]=="app-store-compliance"][0]; print(json.dumps(h.get(sys.argv[2])))' "$(cfg kiro)" "$1"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); h=[x for x in d["hooks"] if x["name"]=="launchtower"][0]; print(json.dumps(h.get(sys.argv[2])))' "$(cfg kiro)" "$1"
 }
 for m in shell @builtin '*' 'execute_.*|shell' '?*' 'shell|execute_' 'execute_'; do  # Kiro matches a regex anywhere in the tool ID
   fresh; run --tool kiro >/dev/null
@@ -544,7 +545,7 @@ python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); c=[h["command"] for
 ls "$H"/.gemini/settings.json.bak-* >/dev/null 2>&1 && ls "$H"/.codex/hooks.json.bak-* >/dev/null 2>&1 && ok "a backup is kept for each edited config" || bad "a backup is kept for each edited config"
 # 4 the shared skill stays while another tool still uses it
 run --tool gemini uninstall >/dev/null
-[ -f "$H/.agents/skills/app-store-compliance/SKILL.md" ] && ok "the shared skill stays while codex still uses it" || bad "the shared skill stays while codex still uses it"
+[ -f "$H/.agents/skills/launchtower/SKILL.md" ] && ok "the shared skill stays while codex still uses it" || bad "the shared skill stays while codex still uses it"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ide"]=={"enabled":True} and "hooks" not in d else 1)' "$H/.gemini/settings.json" \
   && ok "gemini uninstall keeps every other key" || bad "gemini uninstall keeps every other key"
 OUT="$(run --tool codex uninstall)"
@@ -555,7 +556,7 @@ python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); c=[h["command"] for
 for pair in "codex gemini" "gemini codex"; do
   set -- $pair; fresh; run --tool "$1" >/dev/null; run --tool "$2" >/dev/null; run --tool "$2" uninstall >/dev/null
   run --tool "$1" doctor >/dev/null; RC=$?
-  [ -f "$H/.agents/skills/app-store-compliance/SKILL.md" ] && [ "$RC" -eq 0 ] && grep -qx "$1" "$H/.agents/skills/app-store-compliance/.installed-by" \
+  [ -f "$H/.agents/skills/launchtower/SKILL.md" ] && [ "$RC" -eq 0 ] && grep -qx "$1" "$H/.agents/skills/launchtower/.installed-by" \
     && ok "uninstalling $2 after $1 keeps the shared skill and $1 doctor passes" || bad "uninstalling $2 after $1 keeps the shared skill and $1 doctor passes (rc=$RC)"
 done
 
@@ -589,13 +590,13 @@ done
 
 # A failed hook removal must leave the guard, skill and ownership files in place.
 for config in '{ incomplete' '{"hooks":{"PreToolUse":{}}}'; do
-  fresh; mkdir -p "$H/.codex/hooks" "$H/.agents/skills/app-store-compliance"
+  fresh; mkdir -p "$H/.codex/hooks" "$H/.agents/skills/launchtower"
   printf '%s\n' "$config" > "$(cfg codex)"
   guard="$(gdir codex)/launchtower-guard.sh"
   printf '#!/bin/bash\nexit 2\n' > "$guard"; chmod +x "$guard"
-  printf 'codex\t%s\n' "$guard" > "$H/.agents/skills/app-store-compliance/.guards"
+  printf 'codex\t%s\n' "$guard" > "$H/.agents/skills/launchtower/.guards"
   OUT="$(run --tool codex uninstall)"; RC=$?
-  [ "$RC" -eq 1 ] && [ "$config" = "$(cat "$(cfg codex)")" ] && [ -x "$guard" ] && grep -qF "$guard" "$H/.agents/skills/app-store-compliance/.guards" && ! grep -q '^Removed' <<<"$OUT" \
+  [ "$RC" -eq 1 ] && [ "$config" = "$(cat "$(cfg codex)")" ] && [ -x "$guard" ] && grep -qF "$guard" "$H/.agents/skills/launchtower/.guards" && ! grep -q '^Removed' <<<"$OUT" \
     && ok "codex keeps its payload when uninstall cannot remove its hook ($config)" || bad "codex keeps its payload when uninstall cannot remove its hook ($config, rc=$RC)"
 done
 
@@ -607,10 +608,10 @@ grep -q "Regulatory Compliance Deadline Status" <<<"$OUT" && ok "the codex guard
 
 # 6b release-audit.py run from the shared skill finds the guard installed under the tool's own folder
 fresh; run --tool codex >/dev/null
-OUT="$(env -u APP_STORE_GUARD_PATH HOME="$H" python3 "$H/.agents/skills/app-store-compliance/scripts/release-audit.py" "$APP" 2>&1)"
+OUT="$(env -u APP_STORE_GUARD_PATH HOME="$H" python3 "$H/.agents/skills/launchtower/scripts/release-audit.py" "$APP" 2>&1)"
 grep -qF "Guard. $H/.codex/hooks/launchtower-guard.sh" <<<"$OUT" && ok "release-audit in the shared skill finds the codex guard" || { bad "release-audit in the shared skill finds the codex guard"; echo "$OUT" | grep -i guard | head -3; }
 run --tool gemini >/dev/null; run --tool codex uninstall >/dev/null
-OUT="$(env -u APP_STORE_GUARD_PATH HOME="$H" python3 "$H/.agents/skills/app-store-compliance/scripts/release-audit.py" "$APP" 2>&1)"
+OUT="$(env -u APP_STORE_GUARD_PATH HOME="$H" python3 "$H/.agents/skills/launchtower/scripts/release-audit.py" "$APP" 2>&1)"
 grep -qF "Guard. $H/.gemini/hooks/launchtower-guard.sh" <<<"$OUT" && ok "after codex is removed release-audit uses the gemini guard" || bad "after codex is removed release-audit uses the gemini guard"
 rm -rf "$APP"
 
@@ -653,12 +654,12 @@ grep -q "^Found. qwen$" <<<"$OUT" && ok "--tool all finds qwen through \$QWEN_HO
 fresh; CA="$WORK/codexa$RANDOM"; CB="$WORK/codexb$RANDOM"; mkdir -p "$CA" "$CB"
 crun() { local c="$1"; shift; env -u QWEN_HOME -u XDG_CONFIG_HOME -u CLAUDE_CONFIG_DIR -u CLAUDE_PROJECT_DIR CODEX_HOME="$c" HOME="$H" bash "$INSTALL" "$@" 2>&1; }
 crun "$CA" --tool codex >/dev/null; crun "$CB" --tool codex >/dev/null; crun "$CB" --tool codex uninstall >/dev/null
-[ -f "$H/.agents/skills/app-store-compliance/SKILL.md" ] && grep -qF "$CA/hooks/launchtower-guard.sh" "$H/.agents/skills/app-store-compliance/.guards" \
+[ -f "$H/.agents/skills/launchtower/SKILL.md" ] && grep -qF "$CA/hooks/launchtower-guard.sh" "$H/.agents/skills/launchtower/.guards" \
   && ok "uninstalling one codex folder keeps the shared skill for the other" || bad "uninstalling one codex folder keeps the shared skill for the other"
 crun "$CA" --tool codex doctor >/dev/null; RC=$?
 [ "$RC" -eq 0 ] && ok "the remaining codex folder still passes doctor" || bad "the remaining codex folder still passes doctor (rc=$RC)"
 crun "$CA" --tool codex uninstall >/dev/null
-[ ! -e "$H/.agents/skills/app-store-compliance" ] && ok "uninstalling the last codex folder removes the shared skill" || bad "uninstalling the last codex folder removes the shared skill"
+[ ! -e "$H/.agents/skills/launchtower" ] && ok "uninstalling the last codex folder removes the shared skill" || bad "uninstalling the last codex folder removes the shared skill"
 # 8d --tool all expands a QWEN_HOME written with a Windows tilde, as the installer does
 fresh; mkdir -p "$H/qwen-config"
 OUT="$(env -u CODEX_HOME -u XDG_CONFIG_HOME -u CLAUDE_CONFIG_DIR -u CLAUDE_PROJECT_DIR QWEN_HOME='~\qwen-config' HOME="$H" bash "$INSTALL" --tool all --dry-run 2>&1)"
@@ -747,7 +748,7 @@ NONODE="$WORK/nonode$RANDOM"; mkdir -p "$NONODE"; for b in bash sh python3 grep 
 OUT="$(env -u QWEN_HOME -u KIMI_CODE_HOME -u COPILOT_HOME -u CODEX_HOME -u XDG_CONFIG_HOME -u CLAUDE_CONFIG_DIR -u CLAUDE_PROJECT_DIR PATH="$NONODE" HOME="$H" bash "$INSTALL" --tool opencode 2>&1)"
 grep -q 'not fully verified' <<<"$OUT" && ! grep -q '^Install verified' <<<"$OUT" && ok "opencode without node says not fully verified" || bad "opencode without node says not fully verified"
 # 8g a non-Claude doctor says when the checkout is newer than the install
-fresh; mkdir -p "$H/.codex"; run --tool codex >/dev/null; printf '1.0.0' > "$H/.agents/skills/app-store-compliance/VERSION"
+fresh; mkdir -p "$H/.codex"; run --tool codex >/dev/null; printf '1.0.0' > "$H/.agents/skills/launchtower/VERSION"
 OUT="$(run --tool codex doctor)"
 grep -q "this checkout is version" <<<"$OUT" && ok "codex doctor says the checkout is newer" || bad "codex doctor says the checkout is newer"
 
@@ -999,7 +1000,7 @@ STUB15="$WORK/bashstub15$RANDOM"; mkdir -p "$STUB15"
 printf '#!/bin/bash\necho "Error: 0x80370102 The virtual machine could not be started because a required feature is not installed." >&2\nexit 1\n' > "$STUB15/vmp"
 printf '#!/bin/bash\necho "Error: WSL 2 requires an update to its kernel component. For information please visit https://aka.ms/wsl2kernel"\nexit 1\n' > "$STUB15/kernel"
 printf '#!/bin/bash\ncat "%s/utf16.txt" >&2\nexit 1\n' "$STUB15" > "$STUB15/utf16"
-printf '#!/bin/bash\necho "app-store-compliance-guard. C:/repo/error 0x80370102/WSL 2 requires an update to its kernel component is not a directory. Nothing was scanned." >&2\nexit 1\n' > "$STUB15/guardpath"
+printf '#!/bin/bash\necho "launchtower-guard. C:/repo/error 0x80370102/WSL 2 requires an update to its kernel component is not a directory. Nothing was scanned." >&2\nexit 1\n' > "$STUB15/guardpath"
 printf '#!/bin/bash\necho "NOT CHECKED. No iOS or Android project was found in C:/Error 0x80370102, so the store checks did not run."\nexit 1\n' > "$STUB15/guardnote"
 printf '#!/bin/bash\necho "Error: WSL 2 requires an update to its kernel component."\nexit 0\n' > "$STUB15/kernel0"
 python3 -c 'import sys; open(sys.argv[1], "wb").write("WslRegisterDistribution failed with error. 0x8007019e".encode("utf-16-le"))' "$STUB15/utf16.txt"
@@ -1133,6 +1134,7 @@ oldify_tool() {
   for f in "$(cfg "$t")" "$H/.config/opencode/plugin/app-store-compliance.js" "$(skdir "$t")/.guards"; do
     [ -f "$f" ] && { sed -i.orig 's#launchtower-guard\.sh#storegate-guard.sh#g' "$f"; rm -f "$f.orig"; }
   done
+  mv "$(skdir "$t")" "$(oskdir "$t")"
 }
 old_count() { if [ -f "$(cfg "$1")" ]; then grep -c 'storegate-guard' "$(cfg "$1")" 2>/dev/null || true; else echo 0; fi; }
 for t in codex gemini opencode cursor copilot kimi kiro auggie; do
@@ -1143,7 +1145,7 @@ for t in codex gemini opencode cursor copilot kimi kiro auggie; do
   [ "$RC" -eq 0 ] && grep -q "^Install verified\." <<<"$OUT" && [ "$NEWN" = "1" ] && [ "$(old_count "$t")" = "0" ] \
     && [ -x "$(gdir "$t")/launchtower-guard.sh" ] && [ ! -e "$(gdir "$t")/storegate-guard.sh" ] \
     && [ ! -e "$H/.gemini/commands/storegate-audit.toml" ] && [ ! -e "$H/.config/opencode/commands/storegate-audit.md" ] \
-    && ! grep -q 'storegate' "$(skdir "$t")/.guards" \
+    && ! grep -q 'storegate' "$(skdir "$t")/.guards" && [ ! -e "$(oskdir "$t")" ] \
     && ok "$t an install under the old names is replaced: one new entry, no old entry, file or registry line" \
     || { bad "$t an install under the old names is replaced (rc=$RC new=$NEWN old=$(old_count "$t"))"; echo "$OUT" | tail -8; }
   [ "$t" = "gemini" ] && { [ -f "$H/.gemini/commands/launchtower-audit.toml" ] && ok "gemini the audit command moved to the new name" || bad "gemini the audit command moved to the new name"; }
@@ -1153,7 +1155,7 @@ done
 for t in codex copilot kiro; do
   fresh; run --tool "$t" >/dev/null; oldify_tool "$t"
   run --tool "$t" uninstall >/dev/null; RC=$?
-  [ "$RC" -eq 0 ] && [ "$(old_count "$t")" = "0" ] && [ ! -e "$(gdir "$t")/storegate-guard.sh" ] && [ ! -e "$(skdir "$t")" ] \
+  [ "$RC" -eq 0 ] && [ "$(old_count "$t")" = "0" ] && [ ! -e "$(gdir "$t")/storegate-guard.sh" ] && [ ! -e "$(skdir "$t")" ] && [ ! -e "$(oskdir "$t")" ] \
     && ok "$t uninstall removes an install made under the old names" || bad "$t uninstall removes an install made under the old names (rc=$RC old=$(old_count "$t"))"
 done
 # a hook the person wrote around the old file name keeps the old guard, so it is not switched off in silence
@@ -1168,6 +1170,23 @@ PYT
 OUT="$(run --tool codex)"; RC=$?
 [ "$RC" -eq 0 ] && [ "$(count codex)" = "1" ] && [ -f "$(gdir codex)/storegate-guard.sh" ] && grep -q 'wrap.sh' "$(cfg codex)" && grep -q 'still names storegate-guard.sh' <<<"$OUT" \
   && ok "codex an entry written around the old file name keeps the old guard file and says so" || bad "codex an entry written around the old file name keeps the old guard file (rc=$RC)"
+# the shared skill folder of an install made before the skill was renamed goes with the last tool that uses it
+fresh; run --tool codex >/dev/null; run --tool gemini >/dev/null; mv "$(skdir codex)" "$(oskdir codex)"
+OUT="$(run --tool codex doctor)"; grep -q 'skill folder of an earlier install is still here' <<<"$OUT" && ok "codex doctor names a skill folder left under the old name" || bad "codex doctor names a skill folder left under the old name"
+OUT="$(run --tool codex)"; RC=$?
+[ "$RC" -eq 0 ] && [ -f "$(skdir codex)/SKILL.md" ] && [ -f "$(oskdir codex)/SKILL.md" ] && ! grep -q '\.codex/' "$(oskdir codex)/.guards" && grep -q '\.gemini/' "$(oskdir codex)/.guards" \
+  && grep -q 'stays for gemini' <<<"$OUT" && ok "the old shared skill stays for the tool that was not installed again" || { bad "the old shared skill stays for the tool that was not installed again (rc=$RC)"; echo "$OUT" | tail -5; }
+OUT="$(run --tool gemini)"; RC=$?
+[ "$RC" -eq 0 ] && [ ! -e "$(oskdir codex)" ] && grep -q '\.codex/' "$(skdir codex)/.guards" && grep -q '\.gemini/' "$(skdir codex)/.guards" \
+  && ok "the old shared skill goes when the last tool is installed again" || bad "the old shared skill goes when the last tool is installed again (rc=$RC)"
+fresh; run --tool codex >/dev/null; mv "$(skdir codex)" "$(oskdir codex)"; printf 'mine\n' > "$(oskdir codex)/my-note.txt"
+OUT="$(run --tool codex)"; RC=$?
+[ "$RC" -eq 0 ] && [ "$(ls -A "$(oskdir codex)")" = "my-note.txt" ] && ok "codex a file the person added to the old skill folder is kept" || bad "codex a file the person added to the old skill folder is kept (rc=$RC)"
+# the upstream project installs under the same folder name, and that copy is not ours
+fresh; mkdir -p "$(oskdir codex)"; printf 'name: app-store-compliance\n' > "$(oskdir codex)/SKILL.md"; printf 'codex\t%s/.codex/hooks/other-guard.sh\n' "$H" > "$(oskdir codex)/.guards"
+run --tool codex >/dev/null; RC=$?; run --tool codex uninstall >/dev/null
+[ "$RC" -eq 0 ] && [ -f "$(oskdir codex)/SKILL.md" ] && grep -q 'other-guard' "$(oskdir codex)/.guards" && [ ! -e "$(skdir codex)" ] \
+  && ok "codex install and uninstall leave a skill folder of another project alone" || bad "codex install and uninstall leave a skill folder of another project alone (rc=$RC)"
 # doctor points at an old install that is still there
 fresh; run --tool codex >/dev/null; oldify_tool codex
 OUT="$(run --tool codex doctor)"

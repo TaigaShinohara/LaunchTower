@@ -12,13 +12,17 @@ CONF="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
 GUARD_NAME="launchtower-guard.sh"
 GUARD_SRC="$REPO/agent-os/hooks/$GUARD_NAME"
 GUARD="$CONF/hooks/$GUARD_NAME"
-SKILL="$CONF/skills/app-store-compliance"
+SKILL_NAME="launchtower"
+SKILL="$CONF/skills/$SKILL_NAME"
 CMD_FILE="$CONF/commands/launchtower-audit.md"
 # The names this installer used before the product became Launch Tower (StoreGate). An install under them is replaced
 # by an install under the new names, and uninstall removes either.
 OLD_GUARD_NAME="storegate-guard.sh"
 OLD_GUARD="$CONF/hooks/$OLD_GUARD_NAME"
 OLD_CMD_FILE="$CONF/commands/storegate-audit.md"
+# The skill folder kept the upstream project's name until this installer moved it to launchtower.
+OLD_SKILL_NAME="app-store-compliance"
+OLD_SKILL="$CONF/skills/$OLD_SKILL_NAME"
 SETTINGS="$CONF/settings.json"
 PAYLOAD_DIRS="docs data references templates scripts"
 # Claude Code on Windows may run commands through PowerShell, so the hook covers both there.
@@ -367,9 +371,10 @@ verify() {
   for p in SKILL.md data/rejection-patterns.json data/regulatory-deadlines.json data/guard-purpose-strings.json docs/PRE-SUBMISSION-CHECKLIST.md references scripts/deadline-checker.py scripts/validate-privacy-manifest.py scripts/macos-source-audit.py scripts/android-target-sdk.py templates .citation-allowlist; do
     [ -e "$SKILL/$p" ] || missing="$missing $p"
   done
-  if [ -z "$missing" ]; then good "skill payload complete at $SHOWN/skills/app-store-compliance"; else fail "skill payload is missing.$missing"; fi
+  if [ -z "$missing" ]; then good "skill payload complete at $SHOWN/skills/$SKILL_NAME"; else fail "skill payload is missing.$missing"; fi
   if [ -f "$CMD_FILE" ]; then good "slash command /launchtower-audit installed"; else fail "slash command missing at $SHOWN/commands/launchtower-audit.md"; fi
   if [ -e "$OLD_GUARD" ] || [ -e "$OLD_CMD_FILE" ]; then warn "an install under the old StoreGate names is still here ($SHOWN/hooks/$OLD_GUARD_NAME, $SHOWN/commands/storegate-audit.md). Run install.sh again to replace it."; fi
+  if old_skill_is_ours; then warn "the skill folder of an earlier install is still here ($SHOWN/skills/$OLD_SKILL_NAME). Run install.sh again to replace it."; fi
   local reg; reg="$(registered_cmd)"
   if [ -n "$reg" ]; then good "hook registered for Bash in $SHOWN/settings.json"; else fail "no working hook entry for Bash in $SHOWN/settings.json"; fi
 
@@ -459,19 +464,53 @@ retire_old_files() {
   fi
 }
 
+# True when the old skill folder's registry names a guard this installer put in this config folder. The upstream project
+# uses the same folder name, so a folder without that line is not ours to touch.
+old_skill_is_ours() {
+  local hooks_dir
+  [ ! -L "$OLD_SKILL" ] && [ -f "$OLD_SKILL/.guards" ] && [ ! -L "$OLD_SKILL/.guards" ] || return 1
+  hooks_dir="$(cd "$CONF/hooks" 2>/dev/null && pwd -P)" || return 1
+  awk -F '\t' -v a="$hooks_dir/$GUARD_NAME" -v b="$hooks_dir/$OLD_GUARD_NAME" 'NF == 2 && $1 == "claude" && ($2 == a || $2 == b) { found=1 } END { exit !found }' "$OLD_SKILL/.guards"
+}
+
+# Clears the skill folder an earlier install wrote under the old name. Only the files the installer wrote are removed.
+retire_old_skill() {
+  local hooks_dir rest d
+  if ! old_skill_is_ours; then
+    [ -e "$OLD_SKILL" ] && warn "$SHOWN/skills/$OLD_SKILL_NAME is not recorded as this installer's, so it was left alone. Delete it yourself if you no longer use it."
+    return 0
+  fi
+  hooks_dir="$(cd "$CONF/hooks" && pwd -P)"
+  rest="$(awk -F '\t' -v a="$hooks_dir/$GUARD_NAME" -v b="$hooks_dir/$OLD_GUARD_NAME" '!(NF == 2 && $1 == "claude" && ($2 == a || $2 == b))' "$OLD_SKILL/.guards")"
+  if [ -n "$rest" ]; then
+    # Another tool's guard still reads its helpers from this folder, so only this install's line goes.
+    printf '%s\n' "$rest" > "$OLD_SKILL/.guards"
+    warn "$SHOWN/skills/$OLD_SKILL_NAME was kept because another guard is still registered in it."
+    return 0
+  fi
+  for d in $PAYLOAD_DIRS; do rm -rf "${OLD_SKILL:?}/$d"; done
+  rm -f "$OLD_SKILL/SKILL.md" "$OLD_SKILL/VERSION" "$OLD_SKILL/.citation-allowlist" "$OLD_SKILL/.guards"
+  if rmdir "$OLD_SKILL" 2>/dev/null; then
+    good "old skill folder $SHOWN/skills/$OLD_SKILL_NAME removed"
+  else
+    warn "kept the files you added in $SHOWN/skills/$OLD_SKILL_NAME"
+  fi
+}
+
 do_install() {
   [ -f "$GUARD_SRC" ] || { echo "Run this from a full checkout. $GUARD_SRC is missing." >&2; exit 1; }
   if [ "$DRY" -eq 1 ]; then
     say "Dry run. Nothing is written."
     say "  would copy the guard to          $SHOWN/hooks/$GUARD_NAME"
-    say "  would copy the skill to          $SHOWN/skills/app-store-compliance (SKILL.md, $PAYLOAD_DIRS, .citation-allowlist)"
+    say "  would copy the skill to          $SHOWN/skills/$SKILL_NAME (SKILL.md, $PAYLOAD_DIRS, .citation-allowlist)"
     say "  would copy the slash command to  $SHOWN/commands/launchtower-audit.md"
     if [ -e "$OLD_GUARD" ] || [ -e "$OLD_CMD_FILE" ]; then say "  would replace the install under the old StoreGate names ($OLD_GUARD_NAME, storegate-audit.md and their settings.json entry)"; fi
+    if old_skill_is_ours; then say "  would replace the skill folder of an earlier install ($SHOWN/skills/$OLD_SKILL_NAME)"; fi
     say "  would add one PreToolUse Bash hook entry to $SHOWN/settings.json, keeping every other key, with a backup"
     say "  would run the guard against a sample app to prove it blocks"
     exit 0
   fi
-  say "Installing the App Store Compliance Playbook into $SHOWN"
+  say "Installing Launch Tower into $SHOWN"
   mkdir -p "$CONF/hooks" "$SKILL" "$CONF/commands" || { echo "Cannot write to $CONF" >&2; exit 1; }
   cp "$GUARD_SRC" "$GUARD" && chmod +x "$GUARD"
   cp "$REPO/agent-os/skill/SKILL.md" "$SKILL/SKILL.md"
@@ -495,7 +534,7 @@ do_install() {
     6) fail "settings.json is read-only. It was not changed."; manual_block ;;
     *) fail "neither python3 nor jq is installed, so settings.json was not edited."; manual_block ;;
   esac
-  case "$rc" in 0|3) retire_old_files ;; esac
+  case "$rc" in 0|3) retire_old_files; retire_old_skill ;; esac
   verify
 }
 
@@ -514,6 +553,7 @@ do_uninstall() {
     say "Could not remove all installed files from $SHOWN."
     return 1
   fi
+  retire_old_skill
   case "$rc" in
     0) say "Removed the guard, the skill, the slash command and the hook entry. A backup of settings.json sits next to it." ;;
     3) say "Removed the guard, the skill and the slash command. No hook entry was registered." ;;
@@ -521,7 +561,7 @@ do_uninstall() {
 }
 
 case "$MODE" in
-  version) printf 'app-store-compliance %s\n' "$(cat "$REPO/VERSION" 2>/dev/null || echo unknown)" ;;
+  version) printf 'Launch Tower %s\n' "$(cat "$REPO/VERSION" 2>/dev/null || echo unknown)" ;;
   help) say "$USAGE"; say "  --tool     the AI coding tool to install into, claude by default. all installs into every one found"; say "  --repo     with --tool copilot-repo, the app repository whose .github/hooks gets the guard"; say "  install    copy the guard, skill and slash command, register the hook, verify (default)"; say "  doctor     verify an existing install, change nothing"; say "  uninstall  remove everything install added"; say "Set CLAUDE_CONFIG_DIR to target a config folder other than ~/.claude." ;;
   install) do_install ;;
   doctor) verify ;;

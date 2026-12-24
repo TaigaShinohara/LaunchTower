@@ -104,4 +104,4 @@ Web applications must adhere to international regulations like the General Data 
 
 ## 4. Identifying Gaps and Verifying Compliance
 
-To integrate these requirements into your release workflows, the App Store Compliance Guard automatically scans source code for known privacy violation patterns. Every check maps to the strict guidelines established above, preventing costly rejections before your build leaves the developer machine.
+To integrate these requirements into your release workflows, the Launch Tower Guard automatically scans source code for known privacy violation patterns. Every check maps to the strict guidelines established above, preventing costly rejections before your build leaves the developer machine.

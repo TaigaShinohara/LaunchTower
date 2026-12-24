@@ -16,13 +16,13 @@ Review a mobile app's submission risks and remaining verification work. Use befo
 bash ~/.claude/hooks/launchtower-guard.sh <project-path>
 ```
 
-2b. Load the structured references for full context. From `~/.claude/skills/app-store-compliance/references/` load the by app type file that matches the app and the relevant rule category files, so the audit reasons from the full guideline set, not only the guard output. Offer the user `templates/REVIEW-NOTES-TEMPLATE.md` for a new submission.
+2b. Load the structured references for full context. From `~/.claude/skills/launchtower/references/` load the by app type file that matches the app and the relevant rule category files, so the audit reasons from the full guideline set, not only the guard output. Offer the user `templates/REVIEW-NOTES-TEMPLATE.md` for a new submission.
 
-2c. Run the metadata layer. If the user pulled the listing into a metadata directory, run `python3 ~/.claude/skills/app-store-compliance/scripts/metadata-audit.py <metadata-dir>` to audit the real store listing, and `--propose` to write suggested fixes. The pull step is `scripts/pull-metadata.sh apple`. If the listing is unavailable or incomplete, record the audit as INCOMPLETE and name the missing input. A partial field audit cannot stand in for the full listing.
+2c. Run the metadata layer. If the user pulled the listing into a metadata directory, run `python3 ~/.claude/skills/launchtower/scripts/metadata-audit.py <metadata-dir>` to audit the real store listing, and `--propose` to write suggested fixes. The pull step is `scripts/pull-metadata.sh apple`. If the listing is unavailable or incomplete, record the audit as INCOMPLETE and name the missing input. A partial field audit cannot stand in for the full listing.
 
-2d. Run the Apple Developer requirements monitor. Run `python3 ~/.claude/skills/app-store-compliance/scripts/monitor.py --project <project-path>` to monitor updates to 25 critical tracks against Apple Developer announcements, identify affected files, generate migration tasks, estimate release impact, and draft pull requests.
+2d. Run the Apple Developer requirements monitor. Run `python3 ~/.claude/skills/launchtower/scripts/monitor.py --project <project-path>` to monitor updates to 25 critical tracks against Apple Developer announcements, identify affected files, generate migration tasks, estimate release impact, and draft pull requests.
 
-3. Run the human checks the scanner cannot see, from `~/.claude/skills/app-store-compliance/docs/PRE-SUBMISSION-CHECKLIST.md`.
+3. Run the human checks the scanner cannot see, from `~/.claude/skills/launchtower/docs/PRE-SUBMISSION-CHECKLIST.md`.
    - The production backend is live and stays up during review.
    - A working demo account exists, with no 2FA the reviewer cannot pass, not expired, pre populated with data.
    - The Apple privacy nutrition labels and the privacy manifest, and the Google Data Safety form, match the real runtime behavior including every SDK.
@@ -34,7 +34,7 @@ bash ~/.claude/hooks/launchtower-guard.sh <project-path>
 
 4. Produce a ranked findings table. The pattern id, the platform, the cited guideline, the severity, the concrete fix, and the file or setting to change. Order by severity. Mark every critical and high finding as a release blocker. Keep unresolved scan failures and missing evidence visible beside known blockers.
 
-5. If the app was already rejected, find the matching pattern in `~/.claude/skills/app-store-compliance/data/rejection-patterns.json`, apply the fix, then follow the appeal playbook in `~/.claude/skills/app-store-compliance/docs/MISTAKE-PATTERNS.md`. Never resubmit an unchanged build.
+5. If the app was already rejected, find the matching pattern in `~/.claude/skills/launchtower/data/rejection-patterns.json`, apply the fix, then follow the appeal playbook in `~/.claude/skills/launchtower/docs/MISTAKE-PATTERNS.md`. Never resubmit an unchanged build.
 
 6. Give a verdict: BLOCKED while any critical or high finding stands; otherwise INCOMPLETE while a required scan, listing or manual verification lacks evidence. Name what remains and how to verify it. A code scan's CLEAR means no critical findings in that scan; it is not submission approval. Only report clear to submit after all applicable checklist items have current evidence, with a reason for every not-applicable item. Do not infer confirmation from silence or from a missing finding.
 
@@ -42,6 +42,6 @@ The release-audit script summarizes static checks and always leaves manual verif
 
 ## Reference
 
-- Skill. `~/.claude/skills/app-store-compliance/`
+- Skill. `~/.claude/skills/launchtower/`
 - Guard. `~/.claude/hooks/launchtower-guard.sh`
 - Public playbook. https://github.com/TaigaShinohara/LaunchTower

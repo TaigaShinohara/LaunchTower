@@ -75,7 +75,7 @@ This project has no automated test on Windows. If the scan fails there, [open an
 This is a real run on a two-file sample iPhone app that uses the camera, shortened where marked. Warnings in the middle are normal. The run is over when you see the last line, and only that line is the verdict.
 
 ```
-== App Store Compliance Guard ==
+== Launch Tower Guard ==
 Project. /path/to/SampleApp
 Platforms. iOS=1 Android=0 Web=0
 
