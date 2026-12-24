@@ -78,6 +78,18 @@ Google Playの参加リンクは対象トラックのPlay Consoleからコピー
 
 登録した内容が消えたように見えるときも、保存先の中身は残っています。先に「読み込みを再試行」を試し、直らなければ[質問する](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md)から、画面に出た言葉を書いて送ってください。パスワードや鍵は書かないでください。
 
+## 台帳の控えと復元
+
+案件の台帳（`delivery.sqlite3`）は、変更があれば1日1回、保存先の `ledger-backups/` に自動で控えます。控えは作ったその場で検査し、壊れた台帳の写しは残しません。残すのは新しい5つと、直近4週の各週1つです。台帳を開けなくなったときは、Launch Towerを終了してから次で戻します。2行目は何が起きるかを示すだけで、3行目で戻します。今の台帳は `ledger-backups/replaced-…/` に残ります。
+
+```bash
+python3 delivery/launchtower.py ledger-backup
+python3 delivery/launchtower.py ledger-backup --restore <名前>
+python3 delivery/launchtower.py ledger-backup --restore <名前> --confirm <名前>
+```
+
+控えは同じディスクにあるので、ディスクの故障や紛失には備えられません。保存先をTime Machineなどの対象に入れてください。戻した後は、ストアの状態を照会し直してください。
+
 ## 従来のMac案件の画面
 
 Mac App Store 向けのアプリを、以前からの画面で進める場合の手順です。

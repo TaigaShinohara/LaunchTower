@@ -2,6 +2,7 @@
 """Shared local Launch Tower workflow for the CLI and the macOS app."""
 import argparse
 import hashlib
+import heapq
 import importlib
 import json
 import os
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import appleauth
 import envnames
+import ledger_backup
 from assets import EMPTY_PACK, PLAY_COUNTS, SLOTS, inspect_images
 from approval import approved_sections, changes_since, comparable_sections, packet_sections, section
 from buildlog import BuildLog, secret_values
@@ -447,9 +449,12 @@ def database(folder):
     with closing(sqlite3.connect(path, timeout=10)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
-        # synchronous is a setting of the connection, not of the file, so every connection sets it. With WAL,
-        # NORMAL keeps the ledger consistent after a crash; only the last commits before a power loss can be lost.
-        db.execute("PRAGMA synchronous = NORMAL")
+        # synchronous is a setting of the connection, not of the file, so every connection sets it. FULL keeps the last
+        # commit through a power loss as well: the record that a submission was sent must not disappear. On macOS a
+        # plain fsync leaves the data in the drive's own cache, so fullfsync asks the drive to write it out.
+        db.execute("PRAGMA synchronous = FULL")
+        db.execute("PRAGMA fullfsync = ON")
+        db.execute("PRAGMA checkpoint_fullfsync = ON")
         known = schema_key(db, path)
         if known is None or known not in _INITIALIZED_DBS:
             try:
@@ -471,6 +476,7 @@ def database(folder):
                     digest TEXT NOT NULL, state TEXT NOT NULL, data TEXT NOT NULL, time TEXT NOT NULL,
                     PRIMARY KEY(release, action, digest)
                 );
+                CREATE INDEX IF NOT EXISTS operations_recent ON operations(release, action, time);
                 CREATE TABLE IF NOT EXISTS legacy_mac (
                     id TEXT PRIMARY KEY, data TEXT NOT NULL, time TEXT NOT NULL
                 );
@@ -497,6 +503,12 @@ def database(folder):
                 CREATE INDEX IF NOT EXISTS store_states_scope ON store_states(scope, item, id);
                 CREATE INDEX IF NOT EXISTS readbacks_release_scope
                     ON readbacks(release, scope, kind, subject, id);
+                CREATE INDEX IF NOT EXISTS readbacks_outcome ON readbacks(release, scope, kind, subject,
+                    (CASE WHEN json_valid(data) THEN json_extract(data,'$.outcome') END), id);
+                CREATE INDEX IF NOT EXISTS readbacks_source ON readbacks(release, scope, kind, subject,
+                    (CASE WHEN json_valid(data) THEN json_extract(data,'$.source') END), id);
+                CREATE INDEX IF NOT EXISTS readbacks_state ON readbacks(release, scope, kind,
+                    (CASE WHEN json_valid(data) THEN json_extract(data,'$.state') END), id);
                 CREATE TABLE IF NOT EXISTS artifact_checks (key TEXT PRIMARY KEY, data TEXT NOT NULL, time TEXT NOT NULL);
             """)
             known = schema_key(db, path)
@@ -531,6 +543,11 @@ def fetch(db, table, key):
     if not row:
         raise ValueError(f"登録を確認してください。{key}" + (version_hint(db, key) if table == "releases" else ""))
     return json.loads(row["data"])
+
+
+def id_range(prefix):
+    """The bounds that select every ID starting with `prefix` (which ends in an ASCII separator) from an index."""
+    return prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1)
 
 
 def version_hint(db, key):
@@ -1029,43 +1046,75 @@ def conditions_report(release, saved):
     return rows
 
 
-def saved_readbacks(db, target, release, *, include_history=True):
+# The same expressions as the indexes readbacks_outcome, readbacks_source and readbacks_state, so a lookup is a seek. A ledger
+# collects a reading at every check of a store; a view must cost the same after a thousand of them as after one.
+READ_OUTCOME = "(CASE WHEN json_valid(data) THEN json_extract(data,'$.outcome') END)"
+READ_SOURCE = "(CASE WHEN json_valid(data) THEN json_extract(data,'$.source') END)"
+READ_STATE = "(CASE WHEN json_valid(data) THEN json_extract(data,'$.state') END)"
+
+
+def readback_subjects(db, release_id, scope):
+    """The (kind, subject) pairs of a release. Each step jumps to the next pair in the index: SELECT DISTINCT would read
+    every row of the release."""
+    owner = "SELECT kind, subject FROM readbacks WHERE release=? AND scope=?"
+    row = db.execute(owner + " ORDER BY kind, subject LIMIT 1", (release_id, scope)).fetchone()
+    while row:
+        pair = (row["kind"], row["subject"])
+        yield pair
+        row = (db.execute(owner + " AND kind=? AND subject>? ORDER BY subject LIMIT 1", (release_id, scope, *pair)).fetchone()
+               or db.execute(owner + " AND kind>? ORDER BY kind, subject LIMIT 1", (release_id, scope, pair[0])).fetchone())
+
+
+def readback_groups(db, target, release):
+    """{(kind, subject): [release IDs]} of the readings that describe this release. Installation and app settings
+    describe the same device/build across Play tracks; publishing and participation are facts about a single track."""
     scope = readback_scope(target)
-    # Installation and app settings describe the same device/build across Play tracks;
-    # publishing and participation are still facts about a single track only.
-    scoped = """WITH scoped AS (
-        SELECT * FROM readbacks WHERE scope=? AND (release=? OR (
-            kind IN ('device','running_app') AND release IN (
-                SELECT id FROM releases WHERE json_extract(data,'$.app')=? AND json_extract(data,'$.platform')=?
-                AND json_extract(data,'$.version')=? AND json_extract(data,'$.build')=?)))
-    ) """
-    parameters = (scope, release["id"], release.get("app"), release["platform"], release["version"], release["build"])
+    low, high = id_range("/".join(str(release.get(name)) for name in ("app", "platform", "version", "build")) + "/")
+    siblings = [row["id"] for row in db.execute("SELECT id FROM releases WHERE id >= ? AND id < ? AND id <> ? ORDER BY id",
+                                                (low, high, release["id"]))]
+    groups = {}
+    for identifier in (release["id"], *siblings):
+        for kind, subject in readback_subjects(db, identifier, scope):
+            if identifier == release["id"] or kind in ("device", "running_app"):
+                groups.setdefault((kind, subject), []).append(identifier)
+    return scope, groups
+
+
+def newest_readbacks(db, scope, groups, kind, subject, where="", values=(), limit=1):
+    """The newest rows of one (kind, subject), newest first, read from the end of an index."""
+    rows = [row for identifier in groups.get((kind, subject), ()) for row in db.execute(
+        f"SELECT * FROM readbacks WHERE release=? AND scope=? AND kind=? AND subject=? {where} ORDER BY id DESC LIMIT ?",
+        (identifier, scope, kind, subject, *values, limit))]
+    return sorted(rows, key=lambda row: row["id"], reverse=True)[:limit]
+
+
+def saved_readbacks(db, target, release, *, include_history=True):
+    scope, groups = readback_groups(db, target, release)
     current = {"devices": {}, "running_apps": {}, "latest_attempts": {}}
-    query = scoped + """SELECT kind,subject,data,time FROM scoped WHERE id IN (
-                   SELECT COALESCE(MAX(CASE WHEN json_extract(data,'$.outcome') <> 'unconfirmed' THEN id END), MAX(id))
-                   FROM scoped GROUP BY kind,subject
-               )"""
-    for row in db.execute(query, parameters):
+    conflicts = {}
+    for kind, subject in sorted(groups):
+        latest = newest_readbacks(db, scope, groups, kind, subject)[0]
+        confirmed = newest_readbacks(db, scope, groups, kind, subject, f"AND {READ_OUTCOME} <> 'unconfirmed'")
+        row = confirmed[0] if confirmed else latest
         detail = {"observed_at": row["time"], **json.loads(row["data"])}
-        if row["kind"] in ("device", "running_app"):
-            current["devices" if row["kind"] == "device" else "running_apps"][row["subject"]] = detail
+        if kind in ("device", "running_app"):
+            current["devices" if kind == "device" else "running_apps"][subject] = detail
+            for outcome in ("mismatch", "not_installed"):
+                for found in newest_readbacks(db, scope, groups, kind, subject, f"AND {READ_OUTCOME} = ?", (outcome,)):
+                    if subject not in conflicts or found["id"] > conflicts[subject]["id"]:
+                        conflicts[subject] = {"id": found["id"], "observed_at": found["time"]}
         else:
-            current[row["kind"]] = detail
-    attempts = db.execute(scoped + """SELECT kind,subject,data,time FROM scoped WHERE id IN (
-        SELECT MAX(id) FROM scoped GROUP BY kind,subject
-    )""", parameters)
-    for row in attempts:
-        current["latest_attempts"].setdefault(row["kind"], {})[row["subject"]] = {
-            "observed_at": row["time"], **json.loads(row["data"])}
+            current[kind] = detail
+        current["latest_attempts"].setdefault(kind, {})[subject] = {"observed_at": latest["time"], **json.loads(latest["data"])}
     if release["platform"] == "android":
         from stores import play_track_name
         kind = "production_store" if release["track"] == "production" else "test_store"
         latest = current["latest_attempts"].get(kind, {}).get("")
         if latest:
             # A successful API lookup cannot confirm which page is open in Chrome.
-            screen = db.execute(scoped + """SELECT data FROM scoped WHERE kind=?
-                AND json_extract(data,'$.source') IN ('console','play_screen') ORDER BY id DESC LIMIT 1""",
-                                (*parameters, kind)).fetchone()
+            screens = [row for subject in current["latest_attempts"][kind] for source in ("console", "play_screen")
+                       for row in newest_readbacks(db, scope, groups, kind, subject, f"AND {READ_SOURCE} = ?", (source,))]
+            screen = max(screens, key=lambda row: row["id"], default=None)
             evidence = [latest] + ([json.loads(screen["data"])] if screen else [])
             current[kind] = latest
             for fact in reversed(evidence):
@@ -1078,17 +1127,13 @@ def saved_readbacks(db, target, release, *, include_history=True):
                                  "observed_at": latest["observed_at"],
                                  "message": fact.get("message") or "トラックとビルドの自動照合が必要です。"}
                 break
-    current["identity_conflicts"] = {
-        row["subject"]: {"id": row["id"], "observed_at": row["time"]}
-        for row in db.execute(scoped + """SELECT id,subject,time FROM scoped WHERE id IN (
-          SELECT MAX(id) FROM scoped WHERE kind IN ('device','running_app')
-          AND json_extract(data,'$.outcome') IN ('mismatch','not_installed') GROUP BY subject)""", parameters)
-    }
+    current["identity_conflicts"] = conflicts
     if include_history:
+        rows = [row for kind, subject in groups for row in newest_readbacks(db, scope, groups, kind, subject, limit=20)]
         return {**current, "history": [
             {"id": row["id"], "kind": row["kind"], "subject": row["subject"], "observed_at": row["time"],
              "release_id": row["release"], **json.loads(row["data"])}
-            for row in db.execute(scoped + "SELECT * FROM scoped ORDER BY id DESC LIMIT 20", parameters)
+            for row in sorted(rows, key=lambda row: row["id"], reverse=True)[:20]
         ]}
     return current
 
@@ -1403,6 +1448,23 @@ def start_session(folder, db, args):
     return {"start": report}
 
 
+def replace_file(path, content):
+    """Write a whole file or nothing: a stop halfway leaves the file as it was, never a cut-off one."""
+    path = path.resolve()  # a link stays a link; the file it points to is replaced
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    partial = path.with_name(f".{path.name}.{os.getpid()}.partial")
+    try:
+        with open(partial, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if path.exists():
+            shutil.copymode(path, partial)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def write_start_files(folder, db, draft):
     """Write the profile, the release files and an empty listing from a draft's answers. A listing file that exists is
     never overwritten. Returns the saved draft, the app ID, the folder, the release file names and the files created."""
@@ -1410,16 +1472,16 @@ def write_start_files(folder, db, draft):
     refuse_taken_id(db, folder, app, profile)
     target_folder = folder / "starts" / app
     target_folder.mkdir(parents=True, exist_ok=True)
-    (target_folder / "profile.json").write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n")
+    replace_file(target_folder / "profile.json", json.dumps(profile, ensure_ascii=False, indent=2) + "\n")
     for name, release in releases.items():
-        (target_folder / name).write_text(json.dumps(release, ensure_ascii=False, indent=2) + "\n")
+        replace_file(target_folder / name, json.dumps(release, ensure_ascii=False, indent=2) + "\n")
     # 掲載原稿の雛形。本人が書いた原稿を消さないよう、すでにあるファイルは上書きしない。
     created = []
     for name, text in guide.listing_files(draft["answers"]).items():
         path = target_folder / name
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+            replace_file(path, text)
             created.append(name)
     (target_folder / guide.PACK_DIR).mkdir(exist_ok=True)
     draft = {**draft, "written": app, "written_token": fingerprint({"profile.json": profile, **releases})}
@@ -1515,7 +1577,7 @@ def fill_build_settings(folder, db, app, *, account=False, given=None):
                                            for key, value in found["values"].items()], "open": found["open"]}
         for path, data in written.items():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+            replace_file(path, data)
         if updated != profile:
             updated, _ = save_targets(folder, db, app, profile, updated)
         for row in list(db.execute("SELECT data FROM releases WHERE json_extract(data,'$.app')=?", (app,))):
@@ -1835,7 +1897,8 @@ def archive_releases(folder, db, args):
         if not args.confirm_delete:
             return {"archive": {"state": "confirm_required", "releases": ids,
                                 "message": "完全な削除です。版の記録・証跡・読み戻し・テスト結果と、この版について画面から読み戻した申告・条件を台帳から消し、元に戻せません"
-                                           "（プロファイル、ファイル、アカウント・契約などアプリ単位の読み戻しは残ります）。"
+                                           "（プロファイル、ファイル、アカウント・契約などアプリ単位の読み戻しは残ります。"
+                                           "台帳の自動の控えには、控えが入れ替わるまで残ります）。"
                                            "一覧から外すだけなら `archive` だけで足ります。消すなら同じIDを --confirm-delete に渡してください。"}}
         if args.confirm_delete != args.id:
             raise ValueError("--confirm-delete には、対象と同じIDを渡してください。")
@@ -2244,7 +2307,7 @@ def update_basis(release, source, artifact):
 def apple_size_classes(platform, images):
     """A report beside the screenshots check: which Apple device size each accepted image can be treated as. It never
     changes the check's state or message."""
-    rows = size_report(images) if platform in APPLE_SCREENSHOT_PLATFORMS else []
+    rows = size_report(images) if images and platform in APPLE_SCREENSHOT_PLATFORMS else []
     return {"size_classes": rows} if rows else {}
 
 
@@ -2259,7 +2322,11 @@ def required_sizes(target, release, images):
                          platform=target["platform"])
 
 
-def capture_history(db, release, stage=None, rows=()):
+# How many entries of a log that only grows a list or status view carries. The commands that show a log show all of it.
+VIEW_HISTORY = 100
+
+
+def capture_history(db, release, stage=None, rows=(), limit=None):
     """A local event log, scoped to this exact release. A later success never upgrades an earlier review."""
     key = "screens:" + release["id"]
     if stage:
@@ -2269,7 +2336,9 @@ def capture_history(db, release, stage=None, rows=()):
                 event = {**row, "stage": stage, "at": now(), "event": identity}
                 db.execute("INSERT OR IGNORE INTO settings VALUES (?, ?)", (key + ":" + identity, encoded(event)))
     return [json.loads(row["data"]) for row in db.execute(
-        "SELECT data FROM settings WHERE id GLOB ? ORDER BY rowid DESC", (key + ":*",))]
+        "SELECT data FROM settings WHERE rowid IN (SELECT rowid FROM settings WHERE id >= ? AND id < ? "
+        "ORDER BY rowid DESC LIMIT ?) ORDER BY rowid DESC",
+        (*id_range(key + ":"), -1 if limit is None else limit))]
 
 
 def record_capture(folder, db, args):
@@ -2334,13 +2403,38 @@ def import_capture(db, args):
 
 def repo_reads(memo, repo):
     """git_source and declaration_source of one repository, read once per view (a list reads several releases of the
-    same app). Without a memo every call reads the repository again."""
+    same app). A repository that cannot be read is tried once per view as well: with a folder that does not answer, each
+    try waits for git's time limit. Without a memo every call reads the repository again."""
     if memo is None:
         return git_source(repo), declaration_source(repo)
     cached = memo.setdefault("repos", {})
     if repo not in cached:
-        cached[repo] = (git_source(repo), declaration_source(repo))
+        try:
+            cached[repo] = (git_source(repo), declaration_source(repo))
+        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            cached[repo] = exc
+    if isinstance(cached[repo], Exception):
+        raise cached[repo]
     return cached[repo]
+
+
+REPO_READERS = 8
+
+
+def read_repos(memo, repos):
+    """Fill `memo` for several repositories at the same time. Reading one waits mostly for git, so a list of many apps
+    takes about as long as its slowest repository instead of the sum of all."""
+    def read(repo):
+        try:
+            repo_reads(memo, repo)
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            pass  # kept in the memo; the release that needs it reports it
+    memo.setdefault("repos", {})
+    repos = list(dict.fromkeys(repos))
+    if len(repos) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(min(REPO_READERS, len(repos))) as pool:
+            list(pool.map(read, repos))
 
 
 def snapshot(db, profile, release, *, rules=None, memo=None):
@@ -2784,8 +2878,12 @@ def list_releases(db, folder=None):
     registered = []
     rules = None
     memo = {}
-    for row in db.execute("SELECT data FROM releases WHERE COALESCE(json_extract(data,'$.archived'),0)=0 ORDER BY id").fetchall():
-        release = json.loads(row["data"])
+    releases = [json.loads(row["data"]) for row in db.execute(
+        "SELECT data FROM releases WHERE COALESCE(json_extract(data,'$.archived'),0)=0 ORDER BY id")]
+    used = {release["app"] for release in releases}
+    read_repos(memo, [Path(repo) for app, repo in db.execute("SELECT id, json_extract(data,'$.repo') FROM profiles ORDER BY id")
+                      if app in used and repo])
+    for release in releases:
         profile = None
         try:
             if rules is None:
@@ -2806,8 +2904,11 @@ def list_releases(db, folder=None):
             if target:
                 state.update(incomplete_snapshot(db, target, release, str(exc)))
                 state["console"] = STORES[release["platform"]][1]
-        if history := capture_history(db, release):
-            state["capture_history"] = history
+        if events := capture_history(db, release, limit=VIEW_HISTORY):
+            state["capture_history"] = events
+            if len(events) == VIEW_HISTORY:
+                state["capture_history_total"] = db.execute("SELECT COUNT(*) FROM settings WHERE id >= ? AND id < ?",
+                                                            id_range(f"screens:{release['id']}:")).fetchone()[0]
         registered.append(state)
     legacy = []
     for row in db.execute("SELECT id,data FROM legacy_mac ORDER BY id"):
@@ -2837,9 +2938,23 @@ def history(db, release, action):
                            (release["id"], action)))
 
 
+VIEW_OPERATIONS = 20
+
+
 def operation_statuses(db, release):
+    """The newest operations of each kind. A store check adds a row whenever the store answers something new, so a view
+    carries a fixed number per kind; the ledger keeps every row."""
     operations = []
-    for row in db.execute("SELECT action,state,time,data FROM operations WHERE release=? ORDER BY time DESC", (release["id"],)):
+    actions, last = [], ""
+    # One jump per kind of operation; SELECT DISTINCT would read every row of the release.
+    while row := db.execute("SELECT action FROM operations WHERE release=? AND action>? ORDER BY action LIMIT 1",
+                            (release["id"], last)).fetchone():
+        last = row["action"]
+        actions.append(last)
+    rows = [row for action in actions for row in db.execute(
+        "SELECT action,state,time,CASE action WHEN 'store-status' THEN data END AS data FROM operations "
+        "WHERE release=? AND action=? ORDER BY time DESC LIMIT ?", (release["id"], action, VIEW_OPERATIONS))]
+    for row in sorted(rows, key=lambda row: row["time"], reverse=True):
         entry = {name: row[name] for name in ("action", "state", "time")}
         if row["action"] == "store-status":
             entry["remoteState"] = json.loads(row["data"]).get("state")
@@ -2872,7 +2987,7 @@ def linked_test_statuses(db, target, release):
     if release["platform"] != "android" or release["track"] != "production":
         return []
     prefix = "/".join(release[name] for name in ("app", "platform", "version", "build")) + "/"
-    rows = db.execute("SELECT data FROM releases WHERE substr(id,1,?)=? ORDER BY id", (len(prefix), prefix))
+    rows = db.execute("SELECT data FROM releases WHERE id >= ? AND id < ? ORDER BY id", id_range(prefix)).fetchall()
     tests = []
     for row in rows:
         sibling = json.loads(row["data"])
@@ -2902,9 +3017,15 @@ def play_return(db, target, release):
     """Keep a rejection through draft edits, but never across a later review or another target."""
     if release["track"] != "production":
         return None
-    rows = db.execute("""SELECT id,data FROM readbacks WHERE release=? AND scope=? AND kind='production_store'
-                         AND json_extract(data,'$.outcome')='observed' ORDER BY id DESC""",
-                      (release["id"], readback_scope(target)))
+    owner = (release["id"], readback_scope(target))
+    if not db.execute(f"SELECT 1 FROM readbacks WHERE release=? AND scope=? AND kind='production_store' AND {READ_STATE}=? LIMIT 1",
+                      (*owner, PLAY_REJECTED)).fetchone():
+        return None
+    subjects = [subject for kind, subject in readback_subjects(db, *owner) if kind == "production_store"]
+    # Read from the newest backwards and only as far as the loop goes, however many readings there are.
+    rows = heapq.merge(*(db.execute(f"""SELECT id,data FROM readbacks WHERE release=? AND scope=? AND kind='production_store'
+                                        AND subject=? AND {READ_OUTCOME}='observed' ORDER BY id DESC""", (*owner, subject))
+                         for subject in subjects), key=lambda row: row["id"], reverse=True)
     rejected = None
     for row in rows:
         fact = json.loads(row["data"])
@@ -4213,6 +4334,10 @@ def build_parser():
     commands.add_parser("list")
     commands.add_parser("worker", help="macOSアプリが使う常駐の配信エンジン。1行のJSON要求ごとに1行のJSONで答え、標準入力が閉じると終わる")
     commands.add_parser("migrate")
+    safety = commands.add_parser("ledger-backup", help="台帳の自動の控えを一覧する。--now で今すぐ作り、--restore で控えの時点へ戻す")
+    safety.add_argument("--now", action="store_true", help="控えを今すぐ1つ作る")
+    safety.add_argument("--restore", metavar="名前", help="戻す控えの名前。--confirm がなければ、何が起きるかを示すだけ")
+    safety.add_argument("--confirm", metavar="名前", help="--restore と同じ名前を渡したときだけ、今の台帳を写して残したうえで戻す")
     migration = commands.add_parser("migrate-workspace", help="改名前（StoreGate）の保存先を、新しい保存先（LaunchTower）へ引き継ぐ。"
                                     "既定は予行で何も書かない。--apply でコピー・比較・切替までを行い、旧保存先には触れない")
     migration.add_argument("--apply", action="store_true", help="予行ではなく、実際にコピー・比較・切替を行う")
@@ -4791,6 +4916,8 @@ def execute(folder, db, args, *, already_locked=False):
     if command == "list":
         drafts = open_start_drafts(db)
         drafts = {"start_drafts": drafts} if drafts else {}
+        if warned := ledger_backup.warning(folder):
+            drafts["ledger_warning"] = warned
         result = {**list_releases(db, folder), **drafts}
         try:
             added = migrate(db, folder / "delivery-workspace.json")
@@ -5282,7 +5409,27 @@ def run_migration(args):
         return 1, {"error": "移行を止めました。旧保存先も新しい保存先も変わっていません。権限と空き容量を確認してください。" + detail}
 
 
+LEDGER_DAMAGED = ("案件の保存ファイルが壊れています。上書きはしていません。`ledger-backup` で自動の控えを一覧し、"
+                  "`ledger-backup --restore <名前>` で戻せます（今のファイルは別に残します）。")
+
+
+def run_ledger_backup(args):
+    folder = args.workspace.resolve()
+    if args.confirm and not args.restore:
+        raise ValueError("--confirm は --restore と一緒に指定してください。")
+    if args.restore:
+        return ledger_backup.restore(folder, args.restore, args.confirm)
+    if args.now:
+        ledger_backup.create(folder)
+    return ledger_backup.describe(folder)
+
+
+# The workspace whose ledger the last command opened, for the backup made after its answer.
+USED_WORKSPACE = None
+
+
 def run_parsed(args):
+    global USED_WORKSPACE
     try:
         if args.command == "chrome-trial":
             import chrome_trial
@@ -5300,7 +5447,11 @@ def run_parsed(args):
                 args.repo, args.archive, args.publisher, args.item, args.resume_revision, args.resume_crx, args.evidence_dir,
                 upload_images=args.upload_images, apply_privacy=args.apply_privacy,
                 apply_distribution=args.apply_distribution, create_new=args.create_new)}
-        with database(args.workspace.resolve()) as db:
+        if args.command == "ledger-backup":
+            # 台帳を開かない。壊れて開けない台帳を戻すためのコマンドなので。
+            return 0, {"ledger_backup": run_ledger_backup(args)}
+        USED_WORKSPACE = args.workspace.resolve()
+        with database(USED_WORKSPACE) as db:
             result = execute(args.workspace.resolve(), db, args)
         return 0, result
     except Blocked as exc:
@@ -5318,8 +5469,8 @@ def run_parsed(args):
         message = {
             13: "案件の保存先に空き容量を確保して再実行してください。",
             5: "別の処理が案件を保存中です。終了を待って再実行してください。",
-            11: "案件の保存ファイルが壊れています。上書きせずに控えを取り、バックアップから復元してください。",
-            26: "案件の保存ファイルが壊れています。上書きせずに控えを取り、バックアップから復元してください。",
+            11: LEDGER_DAMAGED,
+            26: LEDGER_DAMAGED,
         }.get(code & 0xFF, "案件の保存先の権限、空き容量、実行中のLaunch Towerを確認してください。")
         return 1, {"error": message}
     except (ValueError, KeyError, OSError, TypeError, AttributeError) as exc:
@@ -5453,6 +5604,8 @@ def worker_request(raw, default_workspace, parser=None, listener=None):
 
 def serve_worker(default_workspace, requests, answers):
     """Answer each request line with one line of JSON until the requests end. Returns the exit code."""
+    global USED_WORKSPACE
+
     def answer(payload):
         answers.write(response_line(payload).encode("utf-8") + b"\n")
         answers.flush()
@@ -5468,6 +5621,7 @@ def serve_worker(default_workspace, requests, answers):
             if not raw.endswith(b"\n"):
                 break  # cut off: whoever sent it is gone, and part of a command is never run
             payload, stop = worker_request(raw, default_workspace, parser, progress)
+            folder, USED_WORKSPACE = USED_WORKSPACE, None
             if stop:
                 # Close the requests before answering: once the answer arrives, any later request fails to be written
                 # instead of being taken in and never answered, so the caller knows it was not run.
@@ -5476,6 +5630,8 @@ def serve_worker(default_workspace, requests, answers):
                 answer(payload)
             if stop:
                 break
+            if folder:
+                ledger_backup.create_if_due(folder)  # 答えを返した後なので、画面は待たない。
     except BrokenPipeError:
         pass  # whoever asked is gone; nothing is left to answer
     except KeyboardInterrupt:
@@ -5493,7 +5649,9 @@ def main():
         code, payload = run_migration(args)
     else:
         code, payload = run_parsed(args)
-    print(response_line(payload))
+    print(response_line(payload), flush=True)
+    if USED_WORKSPACE:
+        ledger_backup.create_if_due(USED_WORKSPACE)
     return code
 
 
