@@ -97,21 +97,23 @@ Then install. For one tool, find its row below and use that command, for example
 
 ChatGPT and other chats have nothing to install. Use the [one time check](#one-time-check-no-install) instead.
 
+**Read only the row for your own tool.** The rows are in alphabetical order. Not in this table? Look in [tools the installer does not wire](#tools-the-installer-does-not-wire-and-what-to-do-instead).
+
 | Tool | Command | What it gets | One thing to do after |
 |---|---|---|---|
+| Augment Auggie | `install.sh --tool auggie` | Hook, skill | Start a new Auggie session |
 | Claude Code | `install.sh` | Hook, skill, `/launchtower-audit` | Restart Claude Code |
 | Codex CLI | `install.sh --tool codex` | Hook, skill | Run `/hooks` in Codex once and approve the new hook. Codex runs no new hook until you do |
-| Gemini CLI | `install.sh --tool gemini` | Hook, skill, `/launchtower-audit` | Restart Gemini CLI. The hook works from 0.22, the skill needs 0.24 or later |
-| OpenCode | `install.sh --tool opencode` | Plugin, skill, `/launchtower-audit` | Restart OpenCode |
 | Cursor | `install.sh --tool cursor` | Hook, skill | Restart Cursor |
+| Factory Droid | `install.sh --tool droid` | Hook, skill | Start a new Droid session |
+| Gemini CLI | `install.sh --tool gemini` | Hook, skill, `/launchtower-audit` | Restart Gemini CLI. The hook works from 0.22, the skill needs 0.24 or later |
 | GitHub Copilot CLI and Copilot in VS Code | `install.sh --tool copilot` | Hook, skill | Start a new Copilot CLI session and reload VS Code |
 | GitHub Copilot cloud agent and Copilot in JetBrains | `install.sh --tool copilot-repo --repo "/path/to/your/app"` | Hook in your app's `.github/hooks` | Commit `.github/hooks` to your default branch. The cloud agent reads hooks only from there |
 | Grok | `install.sh --tool grok` | Hook, skill | Start a new Grok session |
-| Qwen Code | `install.sh --tool qwen` | Hook, skill, in `$QWEN_HOME` when it is set | Restart Qwen Code |
 | Kimi Code | `install.sh --tool kimi` | Hook, skill | Restart Kimi Code |
 | Kiro | `install.sh --tool kiro` | Hook, skill | Start a new Kiro CLI session, or restart Kiro. The global hook in `~/.kiro/hooks/` needs Kiro CLI V3 |
-| Factory Droid | `install.sh --tool droid` | Hook, skill | Start a new Droid session |
-| Augment Auggie | `install.sh --tool auggie` | Hook, skill | Start a new Auggie session |
+| OpenCode | `install.sh --tool opencode` | Plugin, skill, `/launchtower-audit` | Restart OpenCode |
+| Qwen Code | `install.sh --tool qwen` | Hook, skill, in `$QWEN_HOME` when it is set | Restart Qwen Code |
 | Windsurf | `install.sh --tool windsurf` | Hook, skill | Restart Windsurf |
 
 Every run ends with `Install verified.` only after it has checked the installed payload and fed submit commands to the hook in that tool's own format, including a privacy-manifest finding that requires the installed validator. Without Python 3, or without node for OpenCode, the run says `Installed, but not fully verified.` and names the remaining check. Install the missing runtime and run `doctor`. If you see a `FAIL` line, fix that line and run the same command with `doctor` added.
@@ -229,6 +231,19 @@ A second developer shared their App Store Connect approval mail in a community c
 
 > I just got the mail from the Apple Store that my app is "finally" approved! [...] Thanks for your compliance repo.
 
+### Your first release counts too
+
+Neither story above is from someone who says it was their first app, and we will not make one up. What a first release looks like from the inside is a row of small steps, and each one is real progress.
+
+| When you have | You have already |
+|---|---|
+| Seen the last line of your first scan, even `BLOCKED.` | Found what a reviewer might have found, before you submitted |
+| Fixed one finding and run the scan again | Learned the whole loop. The rest is the same loop |
+| Written the review notes with a working test login | Handled one of the most common causes of rejection |
+| Pressed submit | Finished your part. What comes next is the store's turn |
+
+Was yours a first release? [Tell us how it went](https://github.com/TaigaShinohara/LaunchTower/issues/new?template=question.md), including where you got stuck. With your permission it can go here.
+
 ## Found this useful? Three taps that help a lot
 
 - **Star** the repo so more developers find it before they get rejected.
@@ -329,19 +344,20 @@ python3 scripts/monitor.py --project /path/to/your/app --simulate "In-App Purcha
 
 ### Other continuous monitors
 
-Eight more commands watch other tracks the same way. Run them from the playbook folder. Start with the one that matches your platform.
+Eight more commands cover other tracks. Run them from the playbook folder. Start with the one that matches your platform.
 
-```
-cd ~/repositories/LaunchTower
-python3 scripts/monitor-regulatory.py --project /path/to/your/app   # EU/UK/US/CA/AU/SG, source-trust classified
-python3 scripts/monitor-android.py --dir /path/to/your/app          # Android and Google Play requirements
-python3 scripts/monitor-ai-policy.py --dir /path/to/your/app        # generative AI policy (Apple and Google)
-python3 scripts/release-audit.py /path/to/your/app --metadata ./metadata   # release readiness compliance audit
-python3 scripts/accessibility-audit.py /path/to/your/app            # accessibility compliance audit
-python3 scripts/monitor-privacy.py --dir /path/to/your/app          # mobile and web privacy requirements
-python3 scripts/monitor-security.py --dir /path/to/your/app         # 17 mobile security requirements
-python3 scripts/generate-timeline.py                                # chronological regulatory timeline
-```
+**Most of these print samples, not news.** Look at the last column before you act on what you read. A sample shows what a migration task looks like. It does not mean that a rule changed. Every monitor also prints one `Data.` line that says whether its items are live or sample.
+
+| Command | What it covers | What you see |
+|---|---|---|
+| `python3 scripts/monitor-android.py --dir /path/to/your/app` | Android and Google Play requirements | Sample. Add `--live` for real announcements |
+| `python3 scripts/monitor-ai-policy.py --dir /path/to/your/app` | Generative AI policy, Apple and Google | Sample. Add `--live` for real announcements |
+| `python3 scripts/monitor-privacy.py --dir /path/to/your/app` | Mobile and web privacy requirements | Sample. Add `--live` for real announcements |
+| `python3 scripts/monitor-regulatory.py --project /path/to/your/app` | EU, UK, US, Canada, Australia and Singapore, source-trust classified | Sample only. No live feed |
+| `python3 scripts/monitor-security.py --dir /path/to/your/app` | 17 mobile security requirements | Sample only. No live feed |
+| `python3 scripts/release-audit.py /path/to/your/app --metadata ./metadata` | Release readiness | Your own app |
+| `python3 scripts/accessibility-audit.py /path/to/your/app` | Accessibility | Your own app |
+| `python3 scripts/generate-timeline.py` | Regulatory deadlines in date order | The deadlines recorded in this playbook |
 
 What to expect, measured on 30 September 2026.
 
@@ -354,8 +370,6 @@ What to expect, measured on 30 September 2026.
 | `release-audit.py` | It checks your app and the full listing passed with `--metadata <dir>`. `--self-check` first runs the playbook's own validation and tests, which takes about ten minutes in a full checkout. Exit 2 is blocked on a critical or high finding; otherwise exit 3 means manual verification remains. It cannot approve a submission because it does not receive runtime, account or legal evidence | `RELEASE-READINESS-REPORT.md` in your app folder |
 | `generate-timeline.py` | The open deadlines, then one completion line | Rewrites `docs/REGULATORY-TIMELINE.md` in the playbook folder |
 | `deadline-checker.py` | About 175 lines of detail. Add `--brief` for one line per open deadline | No |
-
-Every monitor prints one `Data.` line that says whether its items are live or sample. The monitors other than `monitor.py` read built-in sample announcements unless you pass `--live`, so treat that output as a worked example of the migration tasks, not as news. `monitor-regulatory.py` and `monitor-security.py` have no live feed.
 
 ### Citation integrity
 
@@ -424,7 +438,8 @@ Store and legal words, such as notarization, PKCE or provider, are in [store and
 | `docs/GLOBAL-REGULATORY-2026.md` | The USA and other-global legal hard rules with dated sources. US COPPA and the state app-store age laws, the external-link rules, plus the UK, Australia, Brazil, and other jurisdictions, and what Apple tells developers to do per region |
 | `docs/PLATFORM-MECHANICS-2026.md` | The platform-mechanics and newer-policy hard rules with dated sources. macOS notarization, Guideline 4.2 and 4.3 with the June 2026 saturation tightening, reader-app entitlement, France ANSSI encryption, visionOS and watchOS and tvOS specifics, plus Android developer verification, Foreground Service types, Play Integrity, Play Billing v8, target API, Health Connect, and the cross-cutting CSAM, UGC, accessibility, sanctions, and PCI items |
 | `docs/CROSS-PLATFORM-FRAMEWORKS.md` | What the guard covers for Flutter, React Native, Expo, Capacitor, Ionic, Cordova, Unity, .NET MAUI, Tauri mobile, and Kotlin Multiplatform apps, and why it scans the built artifact surface rather than framework source |
-| `docs/BY-APP-TYPE.md` | The rejection map routed by app type. Universal, subscriptions, social, kids, health, games, macOS, AI, crypto and finance, VPN |
+| `docs/BY-APP-TYPE.md` | The rejection map routed by app type. Universal, subscriptions, social, kids, health, games, macOS, AI, crypto and finance, VPN. A table at the top says which sections to read for dating, shopping, streaming, education and more |
+| `docs/CRYPTO-PLAY-COUNTRIES.md` | The licence Google Play asks for, by country, for crypto exchange and wallet apps |
 | `docs/COMPETITIVE-GAP-ANALYSIS.md` | A survey of the other open source compliance repositories, what each publishes and why, the gaps they surfaced, and what was folded in here |
 | `docs/REGULATORY-GAP-REPORT-2026.md` | Global and regional regulatory compliance gap analysis prepared by the Senior Compliance Officer, evaluating modern and upcoming frameworks |
 | `docs/OPEN-SOURCE-PATTERNS.md` | What the community already codified. The fastlane precheck metadata rule set, the Android Play Policy Insights and security lints, community rejection repositories, and the Google Play pre-launch report, folded in |

@@ -1,6 +1,28 @@
 # Rejection Map by App Type
 
-A games app and a finance app fail review for very different reasons. This doc routes each app type to the guidelines that actually hit it, so you check the right things instead of all things. Adopted from the structure of the most popular open source preflight skill. Run the universal set for every app, then the set that matches your app type.
+A games app and a finance app fail review for very different reasons. This doc routes each app type to the guidelines that actually hit it, so you check the right things instead of all things. Adopted from the structure of the most popular open source preflight skill. Run the universal set for every app, then the set that matches your app type. The other sections are not yours, so skip them.
+
+### Find your kind of app
+
+Every app reads [Universal](#universal-every-app). Then read the sections in your row. If your app fits two rows, read both.
+
+| Your app | Read these sections | Also check |
+|---|---|---|
+| Dating | [Social](#social-and-user-generated-content), [Subscriptions](#subscriptions-and-in-app-purchase) if you sell a plan | Apple 4.3(b) names dating as a well established kind of app and does not accept a new one unless it offers a meaningfully different or improved experience. Google Play asks Social and Dating apps for [child safety standards](PLATFORM-MECHANICS-2026.md#32-ugc-minimum-requirements-and-child-safety-standards-store) |
+| Shopping, food delivery, booking, rides | Universal is enough unless you also sell digital items | Physical goods, and services used outside the app, are paid by card or Apple Pay, not in app purchase. Apple 3.1.3(e). Reviews and chat between users bring in [Social](#social-and-user-generated-content) |
+| Video, music, books, news | [Subscriptions](#subscriptions-and-in-app-purchase) | [Reader app rules](PLATFORM-MECHANICS-2026.md#13-reader-apps-the-external-link-account-entitlement-guideline-313a) if people open content they bought elsewhere. You need the rights to what you stream, and authorization to save media from services such as YouTube. Apple 5.2.3 |
+| Education, language learning | [Subscriptions](#subscriptions-and-in-app-purchase) if you sell lessons, [Kids](#kids-category-and-families) if children use it | A live lesson between two people may be paid outside in app purchase. One teacher to several students may not. Apple 3.1.3(d) |
+| Productivity, notes, calendar, tools | [Subscriptions](#subscriptions-and-in-app-purchase) if you sell a plan | A simple app is at risk under Apple 4.2 and 4.3. See [minimum functionality](PLATFORM-MECHANICS-2026.md#12-guideline-42-minimum-functionality-and-43-spam-or-duplicate-hard-top-rejection-bucket) |
+| Chat, community, photo or video sharing | [Social](#social-and-user-generated-content) | |
+| A chatbot, or an image or text generator | [AI](#ai-and-generative-apps), and [Social](#social-and-user-generated-content) because the output needs moderation | [Which EU AI Act duties are yours](EU-REGULATORY-2026.md#15-provider-versus-deployer-scope-the-obligation-correctly) |
+| Fitness, diet, sleep, medical | [Health](#health-fitness-and-medical) | |
+| Bank, budget, loans, trading, crypto | [Finance](#crypto-finance-and-trading) | |
+| Game | [Games](#games), and [Kids](#kids-category-and-families) if it is made for children | |
+| Anything for children | [Kids](#kids-category-and-families) | |
+| Mac app | [macOS](#macos-and-the-mac-app-store) | |
+| VPN, ad blocker, network tool | [VPN](#vpn-and-networking) | |
+
+Your kind is not here? Read Universal, then add a section for each thing your app does: sells something, lets people post, uses AI, handles health or money. The Apple rules in this table were read in the [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) on 24 December 2026.
 
 ## Universal. Every app
 
@@ -22,7 +44,7 @@ A games app and a finance app fail review for very different reasons. This doc r
 - Terms of Use or EULA and Privacy Policy links present in the app and the metadata. Apple 3.1.2.
 - Restore Purchases control for non consumables. Apple 3.1.1.
 - Loot boxes and random rewards disclose odds before purchase. Apple 3.1.1, Google random items disclosure.
-- Physical goods use external payment, not in app purchase. Apple 3.1.5(a).
+- Physical goods use external payment, not in app purchase. Apple 3.1.3(e).
 
 ## Social and user generated content
 
@@ -91,36 +113,10 @@ A games app and a finance app fail review for very different reasons. This doc r
 
 ### Google Play
 
-Read on 27 November 2026 from [Understanding Google Play's Cryptocurrency Exchanges and Software Wallets Policy](https://support.google.com/googleplay/android-developer/answer/16329703?hl=en). The October 2026 change log on that page says the article was updated to accept the Virtual Asset Trading Platform (VATP) license for Hong Kong, to accept a license from the Capital Market Authority (CMA) for the United Arab Emirates, and to add an "Additional Options" section for apps qualifying for local regulatory exemptions. The [policy announcement of 29 October 2026](https://support.google.com/googleplay/android-developer/answer/18100766) lists this under clarifications, and the sentence is: "Cryptocurrency: Expanded Hong Kong licensing requirements to include the Virtual Asset Trading Platform license, and introduced an "Additional Options" section for apps qualifying for local regulatory exemptions." The heading on that list says enforcement standards and practices remain the same. The Capital Market Authority change is stated on the policy page change log.
-
-Declare the app under App Content, in the Financial Features Declaration, as a cryptocurrency exchange and/or software wallet. The page says: "If you don't have the required registration or licensing information for certain locations and none of the additional options apply to you, remove the relevant locations from your app's distribution countries/regions." It also says: "If your distribution country/region is not on the list, you may continue to make your cryptocurrency exchange and software wallet apps available there." Developers are still expected to obtain any additional licensure required per local laws, and Google Play may ask for further information on a jurisdiction that is not listed.
-
-The table is the country list on that page on the read date. Where the software wallet cell says "Same as exchanges", the page uses one cell across both columns, so the exchange wording applies to software wallets as well. Hong Kong and Thailand are the rows with their own software wallet cell, and both say "Not required".
-
-| Country or region | Cryptocurrency exchanges | Cryptocurrency software wallets |
-|---|---|---|
-| Bahrain | The developer must hold the appropriate Crypto-Asset Services licence from the Central Bank of Bahrain (CBB). | Same as exchanges |
-| Canada | The developer must be registered with FINTRAC (CANAFE) as a money services business. | Same as exchanges |
-| Hong Kong | The developer must be licensed by the Securities and Futures Commission (SFC) of Hong Kong and obtain one or both of the following, subject to the token classifications on the exchange: (1) a type 1 (dealing in securities) licence and type 7 licence (providing automated trading services), (2) a formal Virtual Asset Trading Platform (VATP) licence. The developer must only offer tokens permitted by the license(s). | Not required |
-| Indonesia | The developer must hold the appropriate license from the Otoritas Jasa Keuangan (OJK) as a Digital Financial Asset Trading Provider. | Same as exchanges |
-| Israel | The developer must be either (a) licensed by the CMISA (רשות שוק ההון, ביטוח וחיסכון) as a Financial Services Provider or (b) licensed by the Bank of Israel (בנק ישראל) as a banking corporation. | Same as exchanges |
-| Japan | The developer must be duly registered as a crypto asset exchange service provider with the Financial Services Agency (金融庁) of Japan. | Same as exchanges |
-| Philippines | The developer must have obtained a certificate of authority as a Money Services Business from the Philippine Central Bank (BSP). | Same as exchanges |
-| South Africa | The developer must be registered with the Financial Sector Conduct Authority (FSCA). | Same as exchanges |
-| South Korea | The developer must have successfully filed a virtual asset service providers (VASP) Report with the Commissioner of the Korea Financial Intelligence Unit (KoFIU). | Same as exchanges |
-| Thailand | The developer must have obtained the relevant Digital Asset Business licence from the Securities and Exchange Commission (SEC) of Thailand. | Not required |
-| United Arab Emirates | The developer must be licensed by (a) the Financial Services Regulatory Authority (FSRA), (b) the Virtual Asset Regulatory Authority (VARA) or (c) the Dubai Financial Services Authority (DFSA), (d) Capital Market Authority (CMA). | Same as exchanges |
-| United Kingdom | The developer must be registered with the Financial Conduct Authority (FCA). | Same as exchanges |
-| United States | The developer must be either (a) registered with FinCEN as a Money Services Business and with a state as a money transmitter or (b) a federal or state chartered bank entity. | Same as exchanges |
-| European Union. Austria, Belgium, Bulgaria, Croatia, Cyprus, Czechia, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Ireland, Italy, Latvia, Lithuania, Luxemburg, Malta, Netherlands, Poland, Portugal, Romania, Slovakia, Slovenia, Spain, and Sweden. Starting July 2026: Liechtenstein, Iceland, and Norway | The developer must be authorized as a crypto-asset service provider (CASP) under the markets in crypto-assets (MiCA) regulation by a relevant national competent authority. Any other local legal requirements, including any national-level restrictions or requirements beyond MiCA, must also be complied with. Developers from Liechtenstein, Iceland, and Norway. Starting July 2026, developers authorized as a crypto-asset service provider (CASP) under the markets in crypto-assets (MiCA) regulation by a relevant national competent authority from Liechtenstein, Iceland, and Norway, may also distribute to the European Union Member States. | Same as exchanges |
-
-Additional Options. If you do not hold the required local license or registration, and one of the following options applies to your app, select the corresponding option in the Financial Features Declaration. You are responsible for maintaining all relevant supporting documentation and adhering to any additional requirements. The page's preview of those options is:
-
-- I confirm that my app is a non-custodial software wallet.
-- I confirm that my app does not offer the purchase, holding, or exchange of cryptocurrencies in this country/region and I have applied the necessary geo-restriction measures.
-- I confirm that the availability of my app in this country/region does not require a local license or registration, or is permitted under a valid statutory exemption under applicable local law. I hold supporting documentation and agree to provide this to Google upon request. The app also meets Google Play's mandatory safety requirements: the Full Description for that country includes a disclosure clarifying the entity providing the service and its regulatory status, and at least one of the following is true. 2.1, a valid cryptocurrency exchange or software wallet license in at least one other listed jurisdiction, and/or 2.2, the cryptocurrency services are offered by a publicly traded entity listed on a recognized stock exchange, with the ISIN (International Securities Identification Number) entered. Fulfilling those safety requirements does not impact the app's legal status in that country, and does not substitute any required license, registration, or statutory exemption. The developer has verified compliance with local law and made any necessary adjustments or feature restrictions.
-
-If the regulatory exemption option is selected, acceptable documentation is a formal letter, email, or communication from the local competent regulatory authority confirming the exemption and expressly stating the allowed scope of cryptocurrency exchange and/or software wallet activities, or a legal memorandum or opinion from qualified counsel in that country confirming eligibility for an exemption. Google Play may ask to review it. If the exemption relies on passive availability, the page says not every country recognizes that claim, and the country can be deselected in Play Console.
+- Declare the app under App Content, in the Financial Features Declaration, as a cryptocurrency exchange, a software wallet, or both.
+- Google Play lists the licence or registration it requires for 14 countries and regions, including the United States, the European Union, Japan and the United Kingdom.
+- Without the licence for a listed place, pick the matching Additional Option on the declaration, or do not offer the app there.
+- The country table, the options and the documents Google Play may ask for are in [Google Play crypto rules by country](https://github.com/TaigaShinohara/LaunchTower/blob/main/docs/CRYPTO-PLAY-COUNTRIES.md).
 
 ## VPN and networking
 

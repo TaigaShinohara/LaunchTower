@@ -1,5 +1,13 @@
 # Accessibility for App Store and Google Play apps
 
+**In a hurry? Go to the [pre-ship checklist](#10-pre-ship-checklist).** It is everything to do before you submit. The short version:
+
+- The stores do not reject an app today for missing screen reader support. Laws in the EU, the UK, the US and Canada can still require accessibility, depending on what you sell and to whom.
+- At the least, label every button and image, let text grow, keep contrast readable, and finish your main task once with VoiceOver or TalkBack on.
+- Declare an accessibility feature on the App Store only after you have tested it.
+
+Sections 1 to 9 are the reasons and the detail. Open one when a checklist line is unclear.
+
 Neither store rejects an app today for missing VoiceOver or TalkBack support, so accessibility is mostly a legal and quality duty rather than a review gate. The binding pressure comes from the law (the European Accessibility Act in the EU, the DOJ ADA Title II rule for US public entities, the Equality Act in the UK) and from what each store asks you to declare or shows you in its own test reports. This document covers the store-side declarations and checks, the per-platform implementation bar, the legal layer outside the EU, how to run the repo's static accessibility scan, and, in section 12, the accessibility of this repository itself.
 
 Every item below was checked against a primary source on 7 November 2026. Anything that could not be confirmed is listed in section 11 and was left out of the body.
@@ -254,7 +262,17 @@ GitHub reads an `ACCESSIBILITY.md` file from `.github`, the repository root, or 
 - Several documents use wide tables, which are slow to read with a screen reader and scroll sideways on a narrow screen.
 - The Pages site and the script output have not been tested with VoiceOver, NVDA, or JAWS, and no WCAG conformance claim is made for either.
 
-**Reporting a barrier.** Open an issue on [TaigaShinohara/LaunchTower](https://github.com/TaigaShinohara/LaunchTower/issues). For a script, use the guard or monitor bug template and include the command and its output. Name the assistive technology you use if you are comfortable doing so.
+**Ways around a barrier today.**
+
+| If this is hard to use | Use this instead |
+|---|---|
+| Wide tables of rejection rules | [The rule files](https://github.com/TaigaShinohara/LaunchTower/tree/main/references/rules). One heading and a short list per rule, no tables |
+| The long deadline table | `python3 scripts/deadline-checker.py --brief` prints one line per open deadline |
+| Any page on the site | The same Markdown file on GitHub, or the raw text of it |
+
+**What will be tested, and when.** No date is set. The order is: the home page, [First steps](FIRST-STEPS.md) and [the checklist](PRE-SUBMISSION-CHECKLIST.md) with VoiceOver in Safari and NVDA in Firefox, then the output of the scan, then Launch Tower Desktop with VoiceOver on a Mac. Each result, good or bad, replaces the matching line above with the date and the versions used. If you use one of these tools, a short report on any of them helps.
+
+**Reporting a barrier.** Open an issue on [TaigaShinohara/LaunchTower](https://github.com/TaigaShinohara/LaunchTower/issues). For a script, use the guard or monitor bug template and include the command and its output. Name the assistive technology you use if you are comfortable doing so. A confirmed barrier is added to the list above and stays there until it is fixed.
 
 Sources. [Creating a default community health file](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file), [Adding an accessibility page to your repository](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-an-accessibility-page-to-your-repository).
 

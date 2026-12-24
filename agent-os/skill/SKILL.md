@@ -24,7 +24,12 @@ When the app is already on a store and a new version is being prepared, start wi
 
 ## How to run it
 
+The times are rough estimates for one app, except the scan time. Tell the user which step you are on and what is left.
+
 ### Step 1. Locate the project and the reference
+
+- Time. About 5 minutes. Do not read every file below. Load the checklist, the section for the app's type, and a regional document only when the app ships there.
+- Done when you have the project path, the platforms, the app type, the regions, and the list of files you will use.
 
 The compliance reference lives in the `app-store-compliance` repo. The key files are.
 
@@ -71,6 +76,9 @@ The monitor determines repository impact, identifies affected files, generates m
 
 ### Step 2. Run the automated scan
 
+- Time. About a second for a small project, up to a minute for a large one.
+- Done when you have the guard's last line (`BLOCKED.`, `REVIEW.`, `CLEAR.`, `WEB ONLY.` or `NOT CHECKED.`) and its ranked findings. `NOT CHECKED.` means this step is not done.
+
 Run the guard against the project root. Use the copy the install put in your tool's hooks folder.
 
 | Tool | Guard |
@@ -99,6 +107,9 @@ It detects iOS and Android, scans for the rejection patterns, and prints finding
 
 ### Step 3. Run the human checks the scanner cannot see
 
+- Time. An hour or two for a first pass, most of it waiting for the user's answers. It can be split over days.
+- Done when every item below has a yes, a no, or a reason why it does not apply, and what nobody could confirm is written down as unverified.
+
 Some rejection causes are not visible in code. Walk these by hand against the project.
 
 - Is the production backend live and will it stay up during the entire review window.
@@ -113,9 +124,15 @@ Some rejection causes are not visible in code. Walk these by hand against the pr
 
 ### Step 4. Produce the fix plan
 
+- Time. About 10 minutes.
+- Done when the user has one ranked table and a verdict that follows the output contract below.
+
 For every finding, output a table row. The pattern id, the platform, the cited guideline, the severity, the concrete fix, and the file or setting to change. Order by severity. Mark each critical as a release blocker.
 
 ### Step 5. If the app was already rejected
+
+- Time. About 10 minutes to find the cause, then however long the fix takes. Skip this step when there was no rejection.
+- Done when you have the cited guideline, the cause, the changed build or setting, and a reply ready to send.
 
 Read the exact guideline number the store cited, find the matching pattern in `data/rejection-patterns.json`, apply the fix, then follow the appeal playbook in `docs/MISTAKE-PATTERNS.md`. Never resubmit an unchanged build. On Google, a careless resubmit moves the account toward suspension.
 
