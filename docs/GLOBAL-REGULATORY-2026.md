@@ -68,7 +68,7 @@ These put duties on both the store and the developer, separate from broader soci
 
 | State | Bill | Signed | Effective |
 |---|---|---|---|
-| Utah | SB 142 | 26 March 2025 | store and developer duties from 6 May 2026, some operational parts delayed to 6 May 2027, private right of action from 31 December 2026 |
+| Utah | SB 142 | 26 March 2025 | duties from 6 May 2027 after HB 498 (2026) moved them, see the status note below |
 | Texas | SB 2420 | 2025 | statutory 1 January 2026, enjoined 23 December 2025, injunction stayed 28 May 2026 so now in effect while litigation continues |
 | Louisiana | HB 977 (Act 185 of 2026), replacing HB 570 | 2026 | 1 July 2027. HB 570 (Act 481 of 2025) never takes effect |
 | Alabama | HB 161 (Ala. Acts No. 2026-59) | 2026, signing date unverified | 1 January 2027 (Section 15), accounts existing on 2 October 2026 brought into compliance before 1 October 2027 |

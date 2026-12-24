@@ -11,6 +11,7 @@
 - What triggers it. ITSAppUsesNonExemptEncryption is not set in Info.plist, so each submission stalls in Missing Compliance and never reaches review.
 - How to fix it. Set ITSAppUsesNonExemptEncryption in Info.plist. The exempt answer applies to a standard HTTPS only app.
 - Present means handled. ITSAppUsesNonExemptEncryption
+- Source. https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations, read 2026-12-24. The page says to set ITSAppUsesNonExemptEncryption, with NO for an app that uses no encryption or only exempt encryption. Without the key App Store Connect asks the questions for each version. HTTPS through URLSession is typically exempt.
 
 How to detect.
 

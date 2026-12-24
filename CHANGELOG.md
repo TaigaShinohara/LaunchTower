@@ -4,6 +4,12 @@ All notable changes to this playbook are recorded here. The format follows Keep 
 
 ## Unreleased
 
+- ジオフェンスにフォアグラウンドサービスを使えなくなる期限（2027年1月27日）を、API 37 を対象にするアプリだけの話のように書いていたのを直しました。Google のページには対象APIレベルの条件がなく、すべてのアプリに当てはまります。
+- 残りの拒否パターン45件にも、根拠のページ・読んだ日・そのページに書いてあることと書いていないことを加えました（#261）。129件すべてに根拠が付き、根拠のない規則を足すと `scripts/validate.py` が失敗します。
+  - Android の `EncryptedSharedPreferences` は security-crypto 1.1.0 で非推奨になっています。トークンの保存は、Android Keystore の鍵で暗号化してから DataStore に入れる案内に直しました。ガードは、Tink を Android Keystore の鍵で使うアプリを報告しません。
+  - アプリの外から読み込むコードの決まりの番号を、開発者契約の現在の番号 3.3.1(B) に直しました。ブラジルの賭博の免許は 5.3.4、EUの撤回ボタンは指令 2011/83/EU の第11a条です。
+  - ユタ州の法律の義務が始まる日を、同じ文書の中で食い違っていた 2026年5月6日 から 2027年5月6日 に直しました。
+
 - 導入されるスキルの名前を `launchtower` に変えました（#243）。
   - 入れ先は `skills/launchtower/` です。以前の `skills/app-store-compliance/` は、もう一度 `install.sh` を実行すると置き換わります。`~/.agents/skills/` を複数のAIツールで使っているときは、最後のツールを入れ直すまで以前のフォルダを残します。自分で加えたファイルと、このインストーラが入れた記録のないフォルダは消しません。
   - `install.sh --version`、ガードの見出しとメッセージ、試験の結果の行も Launch Tower の名前にしました。Codex の案内は、承認するフックをコマンド名 `launchtower-guard.sh` で示します。

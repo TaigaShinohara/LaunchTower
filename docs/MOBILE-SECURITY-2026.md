@@ -20,7 +20,7 @@ Sensitive information (session tokens, passwords, personal data, API keys, priva
 
 #### Android: Secure Storage
 - **Unsecure Options:** Plain `SharedPreferences`, standard internal/external storage files, or standard SQLite databases.
-- **Secure Option:** Use **EncryptedSharedPreferences** and **EncryptedFile** (from the Jetpack Security library), which automatically handle key management and encryption of storage components using AES-256 (for files) and AES-256-SIV (for keys/values).
+- **Secure Option:** Encrypt each value with [Tink](https://developers.google.com/tink) under a key held in the Android Keystore, and store only the ciphertext in DataStore. Google's [migration guide](https://developer.android.com/agents/skills/migration/ios-to-android/references/preferences-datastore) says this and says not to use `EncryptedSharedPreferences`, which has been [deprecated since security-crypto 1.1.0](https://developer.android.com/reference/androidx/security/crypto/EncryptedSharedPreferences) (both read 24 December 2026). Keep it only to read data an earlier version wrote, and move that data over.
 - **Database Encryption:** If using SQLite or Room, encrypt the database with **SQLCipher for Android**, using a hardware-backed master key generated in the Android Keystore.
 
 ---
@@ -340,5 +340,5 @@ Tokens (Access Tokens, Refresh Tokens, JWTs) are sensitive authorization credent
 
 ### 17.2 Secure Implementation Recommendations
 - **No Disk Leakage:** Never write tokens to regular files, unencrypted SQLite databases, standard logs, or console output (`NSLog`, `print`, `Log.d`).
-- **Secure Vaulting:** Store tokens strictly inside the **iOS Keychain** or **Android EncryptedSharedPreferences** / Keystore-encrypted database.
+- **Secure Vaulting:** Store tokens strictly inside the **iOS Keychain** or **Android storage encrypted under an Android Keystore key**.
 - **Refresh Token Isolation:** Refresh tokens have long lifetimes and must be protected with additional security constraints (e.g., biometrics required or scoped to `ThisDeviceOnly`). Access tokens should be short-lived (e.g., 15 minutes), with refresh tokens rotated on each use.

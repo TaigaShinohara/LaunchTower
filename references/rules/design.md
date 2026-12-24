@@ -12,6 +12,7 @@
 - How to fix it. Accept both privaterelay.appleid.com and private.icloud.com everywhere email addresses are validated, allowlisted, or matched, server and client.
 - Detection signals. privaterelay.appleid.com
 - Present means handled. private.icloud.com
+- Source. https://developer.apple.com/news/?id=1ptvdtcm, read 2026-12-24. The notice, updated 24 August 2026, asks developers to accept private.icloud.com as well as privaterelay.appleid.com and says existing addresses keep working. It names no guideline number and does not mention rejection.
 
 How to detect.
 
@@ -29,6 +30,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Switch to the current age-rating declaration read and update endpoints, and set socialMedia and socialMediaAgeRestricted where the app has social features. Re-run the pipeline against a TestFlight build before the next release.
 - Detection signals. appStoreVersions/, /ageRatingDeclaration, relationships/ageRatingDeclaration
 - Present means handled. ageRatingDeclarations/
+- Source. https://developer.apple.com/documentation/appstoreconnectapi/app-store-connect-api-4-4-release-notes, read 2026-12-24. The 4.4 release notes list both appStoreVersions age-rating reads as removed. They do not mention socialMedia, which belongs to the 4.3 notes and was not read for this entry.
 
 How to detect.
 
@@ -46,6 +48,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Use the name and email from the Apple credential, do not re ask, use the standard SIWA button, keep SIWA at least as prominent as other logins, and accept private relay emails. Source. truongduy2611 sign_in_with_apple rule.
 - Detection signals. ASAuthorizationAppleIDProvider, SignInWithApple
 - Present means handled. ASAuthorizationAppleIDButton, privaterelay.appleid.com
+- Source. https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple, read 2026-12-24. The page says to make the button no smaller than other sign-in buttons and visible without scrolling, to avoid asking for a personal email when a relay address was supplied, and not to ask for a password. This is design guidance and names no guideline number.
 
 How to detect.
 

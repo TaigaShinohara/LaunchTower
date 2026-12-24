@@ -16,12 +16,12 @@ This report is continuously generated and updated by `scripts/monitor-security.p
 ### 1. [secure storage] Secure Storage Update: Deprecating Insecure SharedPreferences and Plaintext Databases
 - **Published Date**: Mon, 15 Jun 2026 10:00:00 PDT
 - **Official Resource**: [https://developer.android.com/topic/security/data](https://developer.android.com/topic/security/data)
-- **Description**: Mobile applications must encrypt all sensitive localized data. Standard SharedPreferences and plain SQLite databases are declared insecure on rooted devices, requiring migration to SQLCipher or EncryptedSharedPreferences.
+- **Description**: Mobile applications must encrypt all sensitive localized data. Standard SharedPreferences and plain SQLite databases are declared insecure on rooted devices, requiring migration to SQLCipher or storage encrypted under an Android Keystore key.
 
 ### 2. [root detection] Secure Storage Update: Deprecating Insecure SharedPreferences and Plaintext Databases
 - **Published Date**: Mon, 15 Jun 2026 10:00:00 PDT
 - **Official Resource**: [https://developer.android.com/topic/security/data](https://developer.android.com/topic/security/data)
-- **Description**: Mobile applications must encrypt all sensitive localized data. Standard SharedPreferences and plain SQLite databases are declared insecure on rooted devices, requiring migration to SQLCipher or EncryptedSharedPreferences.
+- **Description**: Mobile applications must encrypt all sensitive localized data. Standard SharedPreferences and plain SQLite databases are declared insecure on rooted devices, requiring migration to SQLCipher or storage encrypted under an Android Keystore key.
 
 ### 3. [Keychain] iOS Keychain Security Enhancement: Enforcing ThisDeviceOnly Protection Classes
 - **Published Date**: Wed, 17 Jun 2026 11:00:00 PDT
@@ -117,7 +117,7 @@ This report is continuously generated and updated by `scripts/monitor-security.p
 
 ### Tasks for secure storage
 - **Regulatory Impact**: High priority. Security audit mandates action.
-- [ ] **Task 1**: Update standard preferences to EncryptedSharedPreferences on Android.
+- [ ] **Task 1**: Encrypt sensitive preferences under an Android Keystore key on Android.
 - [ ] **Task 2**: Test local database encryption with SQLCipher.
 
 ### Tasks for root detection

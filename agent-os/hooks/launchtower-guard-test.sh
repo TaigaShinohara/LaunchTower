@@ -4054,6 +4054,12 @@ fun save(t: String) { secure.edit().putString("authToken", t).apply() }')"
 OUT="$(secure_storage "$D")"
 [ -z "$OUT" ] && ok "SS-4 a project that uses EncryptedSharedPreferences is not reported" || bad "SS-4 a project that uses EncryptedSharedPreferences is not reported ($OUT)"
 rm -rf "$D"
+D="$(mk_prefs_android 'val prefs = context.getSharedPreferences("settings", 0)
+val keys = AndroidKeysetManager.Builder().withMasterKeyUri("android-keystore://master").build()
+fun save(t: String) { prefs.edit().putString("authToken", seal(keys, t)).apply() }')"
+OUT="$(secure_storage "$D")"
+[ -z "$OUT" ] && ok "SS-4b a project that encrypts with Tink under an Android Keystore key is not reported" || bad "SS-4b a project that encrypts with Tink under an Android Keystore key is not reported ($OUT)"
+rm -rf "$D"
 D="$(mk_ios_clean)"
 printf 'let d = UserDefaults.standard\nfunc seen() { d.set(true, forKey: "onboardingSeen") }\nstruct Wifi { let password: String }\n' > "$D/App/S.swift"
 OUT="$(secure_storage "$D")"

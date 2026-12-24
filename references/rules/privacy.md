@@ -133,6 +133,7 @@ grep -qE '"react-native"|"expo"' package.json 2>/dev/null && grep -rn --exclude-
 - How to fix it. Implement a compliant Cookie Consent banner that blocks non-essential cookies until the user gives explicit consent.
 - Detection signals. document.cookie, setCookie, cookieStore, js-cookie, cookieConsent
 - Present means handled. cookieBanner, cookieConsentBanner, acceptCookies, cookiePreferences
+- Source. https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02002L0058-20091219, read 2026-12-24. Article 5(3) allows storing information on a device, or reading it, only with consent after clear information, except where strictly necessary for the service the user asked for. It does not name a banner.
 
 How to detect.
 
@@ -272,6 +273,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. Building a persistent device fingerprint from hardware or settings to identify users. Apple bans this regardless of ATT consent.
 - How to fix it. Do not fingerprint. Use the platform advertising identifier with consent where tracking is genuinely needed.
 - Detection signals. fingerprint, deviceFingerprint, canvas fingerprint, identifierForVendor cross app
+- Source. https://developer.apple.com/app-store/user-privacy-and-data-use/, read 2026-12-24. The page answers No to fingerprinting and says an app that does it, or that refers to an SDK that does, may be rejected. It is Apple's page. The Google side was not read for this entry.
 
 How to detect.
 
@@ -306,6 +308,7 @@ grep -rq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Subscribe to App Store Server Notifications, handle RESCIND_CONSENT by revoking the minor's session and deleting consent-scoped data, and build against the iOS 26.2 SDK with Xcode 26.2 (17C52) or later, which Apple requires for all age assurance technologies.
 - Detection signals. DeclaredAgeRange, AgeRangeService
 - Present means handled. RESCIND_CONSENT, rescindConsent
+- Source. https://developer.apple.com/support/age-assurance, read 2026-12-24. The page says to use RESCIND_CONSENT in App Store Server Notifications and that Apple prevents the app from launching once consent is withdrawn. It does not tell the developer to delete data, which is this playbook's advice.
 
 How to detect.
 
@@ -321,3 +324,4 @@ grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - Severity. medium
 - What triggers it. Automated. The guard flags a button titled Allow or Allow plus a noun (SwiftUI Button with a string title, UIKit or Objective-C setTitle, or a React Native Button title) in an Apple source file that also requests a permission. It ignores comments in the common forms and Android-only files. A comment marker inside a Swift multiline raw string or a JavaScript regex literal can hide a button, and a comment inside a template literal interpolation can still be read. A button and a request in one file is evidence, not proof, so the finding is reported as possible. A permission requested from another file, and a SwiftUI button whose label is a separate Text view, are not seen. Manual. A Close or Cancel action on the pre-alert screen, an incentive, or an image of the system alert. Apple's Human Interface Guidelines say a custom screen that takes advantage of quick taps to influence the choice leads to rejection.
 - How to fix it. Give the pre-alert screen one button titled Continue or Next that opens the system alert, with no incentive and no image of the alert. Do not offer Close or Cancel there, unless the screen also collects legally required consent, which Apple allows. Where possible, offer a way to use the app without the permission (5.1.1(iv)). A Settings toggle or a plain label that says Allow is fine. Sources. https://developer.apple.com/design/human-interface-guidelines/privacy, https://developer.apple.com/app-store/review/guidelines/#5.1.1
+- Source. https://developer.apple.com/design/human-interface-guidelines/privacy, read 2026-12-24. The page says a custom screen before the system alert has one button, titled Continue or Next and not Allow, and no close or cancel action unless legal consent is needed.

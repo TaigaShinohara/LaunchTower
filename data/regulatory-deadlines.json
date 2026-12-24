@@ -748,7 +748,7 @@
       "id": "GOOGLE-CONTACTS-LOCATION-FGS-API37",
       "jurisdiction": "Google Play (Global)",
       "law": "Contacts Permissions, Location Permissions, and Foreground Service policy changes for apps targeting Android 17, API level 37 (Play Console Help answers 16909972 and 16965181)",
-      "requirement": "Apps targeting API 37 or later may request READ_CONTACTS only when the Android Contact Picker is insufficient for core functionality (declaration required), must implement the Android location button with the onlyForLocationButton manifest flag for location-button scope, and may no longer use a foreground service for geofencing (use the Geofence API). Pre-review checks flag contacts and location issues in Play Console from 27 October 2026.",
+      "requirement": "Apps targeting API 37 or later may request READ_CONTACTS only when the Android Contact Picker is insufficient for core functionality (declaration required), must implement the Android location button with the onlyForLocationButton manifest flag for location-button scope. Separately, and with no target API level named, geofencing stops being an approved foreground service use case for any app (use the Geofence API). Pre-review checks flag contacts and location issues in Play Console from 27 October 2026.",
       "effective_date": "2026-10-27",
       "grace_period": "until 27 January 2027",
       "mandatory_date": "2027-01-27",
@@ -757,7 +757,7 @@
       "priority": "high",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16909972?hl=en",
       "verified_on": "2026-12-13",
-      "source_note": "Play Console Help (the store operator's own pages, primary for Google Play's rules only). The Developer Program Deadlines table 12921780 lists 27 January 2027 for the contacts, location button, and geofencing foreground-service changes, announced 15 April 2026. Policy page 16909972 says effective 27 January 2027. Both read on 2026-12-13.",
+      "source_note": "Play Console Help (the store operator's own pages, primary for Google Play's rules only). The Developer Program Deadlines table 12921780 lists 27 January 2027 for the contacts, location button, and geofencing foreground-service changes, announced 15 April 2026. Policy page 16909972 says effective 27 January 2027. Both read on 2026-12-13. The geofencing row and its preview page 16965181 name no target API level (read on 2026-12-24).",
       "absorbed_into": "docs/GOOGLE-PLAY.md 2026 policy rounds you must act on"
     },
     {
