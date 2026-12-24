@@ -122,6 +122,10 @@ struct OnboardingView: View {
                 .accessibilityHidden(store.state.index == 0)
             Spacer()
             HStack(spacing: 8) {
+                Text(store.state.progressText)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(Color.subtle)
+                    .padding(.trailing, 4)
                 ForEach(Array(store.state.dots), id: \.self) { index in
                     let size: CGFloat = abs(index - store.state.index) > 1 ? 5 : 7
                     Capsule()
@@ -131,7 +135,8 @@ struct OnboardingView: View {
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.state.index)
-            .accessibilityHidden(true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(store.state.progressSpokenText)
             Spacer()
             Button(store.problem == nil ? "スキップ" : "保存せず閉じる") {
                 if store.problem != nil || store.finish(.skipped) { close(.projects) }
@@ -208,6 +213,8 @@ private struct OnboardingArtwork: View {
     let focus: OnboardingFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lifted = false
+    // 文字の大きさの設定に合わせて、絵記号も同じ割合で変える。
+    @ScaledMetric(relativeTo: .largeTitle) private var symbolSize: CGFloat = 48
 
     // 説明用の見本。実案件の確認結果には一切触れない。
     private var illustration: Flight {
@@ -298,7 +305,7 @@ private struct OnboardingArtwork: View {
 
     private func symbol(_ name: String, label: String) -> some View {
         VStack(spacing: 12) {
-            Image(systemName: name).font(.system(size: 48, weight: .light))
+            Image(systemName: name).font(.system(size: symbolSize, weight: .light))
             Text(label).font(.callout)
         }
     }

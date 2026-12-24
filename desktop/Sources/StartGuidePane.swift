@@ -335,6 +335,7 @@ struct StartGuidePane: View {
         } else if report.state == "registered" {
             Text("ロケットが発射台に立ちました").font(.headline)
             Text((report.releases ?? []).joined(separator: "\n")).textSelection(.enabled).font(.callout)
+            Text("打ち上げの準備が始まりました。公開までは、ここから一つずつ進めます。").font(.callout)
             Text("このMacに登録しました。一覧の更新後に点検を開始します。中断した場合は一覧から対象を選んで再開できます。").font(.callout)
             if report.quick == true, !(report.deferred ?? []).isEmpty {
                 Text("後回しにした質問は、アプリの画面の「詳細と操作」→「登録内容」にある「あとで答える質問に答える…」から答えます。")
