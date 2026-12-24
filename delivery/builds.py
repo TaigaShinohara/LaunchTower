@@ -56,7 +56,7 @@ def run(argv, cwd=None, timeout=120, env=None, merge=False):
 
 
 _DIGEST_CACHE = {}
-_DIGEST_CACHE_LIMIT = 2048
+_DIGEST_CACHE_LIMIT = 32768
 
 
 # Two writes close together can carry the same times: the clock a file system stamps files with moves in steps (up to
@@ -89,7 +89,8 @@ def digest(path, *, cached=True):
     value = result.hexdigest()
     if key is not None and key == _digest_key(path):
         if len(_DIGEST_CACHE) >= _DIGEST_CACHE_LIMIT:
-            _DIGEST_CACHE.clear()
+            # Only the oldest entry goes. Emptying the cache would make a view of many apps read every file each time.
+            _DIGEST_CACHE.pop(next(iter(_DIGEST_CACHE)), None)
         _DIGEST_CACHE[key] = value
     return value
 

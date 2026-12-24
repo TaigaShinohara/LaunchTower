@@ -39,6 +39,18 @@ bash desktop/run-ui-check.sh "$qa_dir/build/Launch Tower.app" "$qa_dir/workspace
 
 保存が競合した場合は「保存を再試行」で別案件への変更を反映できます。同じ案件で競合した場合は「変更を控えに保存して読み直す」で未保存の内容を別のJSONファイルに残し、最新の案件を開けます。アップロード後に別のアーカイブを使う場合は、Xcodeでビルド番号を更新してから再照合します。
 
+### 台帳の控えと復元
+
+案件の台帳（`delivery.sqlite3`）は、変更があれば1日1回、保存先の `ledger-backups/` に自動で控えます。控えは作ったその場で検査し、壊れた台帳の写しは残しません。残すのは新しい5つと、直近4週の各週1つです。台帳を開けなくなったときは、Launch Towerを終了してから次で戻します。2行目は何が起きるかを示すだけで、3行目で戻します。今の台帳は `ledger-backups/replaced-…/` に残ります。
+
+```bash
+python3 delivery/launchtower.py ledger-backup
+python3 delivery/launchtower.py ledger-backup --restore <名前>
+python3 delivery/launchtower.py ledger-backup --restore <名前> --confirm <名前>
+```
+
+控えは同じディスクにあるので、ディスクの故障や紛失には備えられません。保存先をTime Machineなどの対象に入れてください。戻した後は、ストアの状態を照会し直してください。
+
 従来のMac案件画面では、App Store Connectで行ったアップロード・審査・公開の結果を本人が記録します。ローカルの検査結果と、本人による申告・実機・ストア照合を画面で区別します。
 
 提出前には、ソース監査とアーカイブの保存済み結果が変わっていないことを再照合します。ソースの変更、基本情報の訂正、監査エンジンの更新に応じて再確認が必要です。古い保存データの掲載監査には一度再検査が必要です。審査中・公開済みの当時の確認履歴は、翌日や監査エンジン更新後も完了記録として保持します。

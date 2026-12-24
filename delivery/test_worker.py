@@ -394,12 +394,13 @@ class Phase3CacheAndWALTests(unittest.TestCase):
                 fk2 = db.execute("PRAGMA foreign_keys").fetchone()[0]
             self.assertEqual(fk2, 1)
 
-    def test_every_connection_sets_synchronous_normal(self):
+    def test_every_connection_keeps_the_last_commit_through_a_power_loss(self):
         with tempfile.TemporaryDirectory() as folder:
             ws = Path(folder)
             for _ in range(3):
                 with launchtower.database(ws) as db:
-                    self.assertEqual(db.execute("PRAGMA synchronous").fetchone()[0], 1)
+                    self.assertEqual(db.execute("PRAGMA synchronous").fetchone()[0], 2)
+                    self.assertEqual(db.execute("PRAGMA fullfsync").fetchone()[0], 1)
 
     def test_tables_dropped_or_a_ledger_replaced_in_place_are_created_again(self):
         import sqlite3
