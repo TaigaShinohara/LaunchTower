@@ -175,6 +175,8 @@ private struct SharedRelease: Decodable, Identifiable, Sendable {
     var checks: [SharedCheck]?
     let images: [SharedImage]?
     let capture_history: [ScreenshotRoute.Event]?
+    /// 記録が多く、新しいものだけを受け取ったときの全件数。
+    let capture_history_total: Int?
     let console: URL?
     let repo: String?
     var review_note: ReviewNote?
@@ -220,6 +222,8 @@ private struct SharedResponse: Decodable, Sendable {
     let state: String?
     let changed_inputs: [String]?
     let migrationError: String?
+    /// 台帳の自動の控えを作れていないときの知らせ。
+    let ledger_warning: String?
     let checks: [SharedCheck]?
     let testing: SharedTesting?
     let preflight: SharedPreflight?
@@ -641,10 +645,8 @@ struct SharedDeliveryView: View {
         let keys = items.map(\.key)
         let all = ReleaseListArrangement.arrange(keys, query: "", sort: sort, order: order.ids)
         cachedAllIDs = all.map(\.id)
-        var visibleKeys = query.trimmingCharacters(in: .whitespaces).isEmpty
-            ? all
-            : ReleaseListArrangement.arrange(keys, query: query, sort: sort, order: order.ids)
-        visibleKeys = visibleKeys.filter { key in byID[key.id].map { matchesScope(key, $0) } ?? false }
+        // 並べ替えは1回だけ。検索は、並んだ結果から残す行を選ぶ。
+        var visibleKeys = all.filter { key in key.matches(query) && (byID[key.id].map { matchesScope(key, $0) } ?? false) }
         if scopeFilter == "確認日順" {
             visibleKeys.sort { (dates[$0.id] ?? .distantFuture) < (dates[$1.id] ?? .distantFuture) }
         }
@@ -2169,6 +2171,9 @@ struct SharedDeliveryView: View {
     @ViewBuilder private func captureHistory(_ release: SharedRelease) -> some View {
         if let events = release.capture_history, !events.isEmpty {
             Text("この版の記録（新しい順）").font(.headline)
+            if let total = release.capture_history_total, total > events.count {
+                Text("全\(total)件のうち、新しい\(events.count)件を表示しています。残りも保存されています。").font(.caption)
+            }
             Text("プレビューは現在のファイルです。記録時の画像と同じかは取り込み時に再確認します。")
                 .font(.caption)
             LazyVStack(alignment: .leading) {
@@ -2459,14 +2464,17 @@ struct SharedDeliveryView: View {
             }
             do {
                 let first: Data
+                let reply: SharedResponse?
                 do {
-                    first = try await Task.detached {
-                        try Self.call(script, folder, arguments, control: control, onProgress: onProgress)
+                    // 応答の読み取りも画面の外で行う。案件が多いと一覧は数MBになり、画面側で読むと操作が引っかかる。
+                    (first, reply) = try await Task.detached { () throws -> (Data, SharedResponse?) in
+                        let data = try Self.call(script, folder, arguments, control: control, onProgress: onProgress)
+                        return (data, try? JSONDecoder().decode(SharedResponse.self, from: data))
                     }.value
                 } catch {
                     throw EngineFailure.launch
                 }
-                guard let decoded = try? JSONDecoder().decode(SharedResponse.self, from: first) else {
+                guard let decoded = reply else {
                     throw EngineFailure.unreadable
                 }
                 outcome = decoded.error != nil ? .failed : decoded.state == "approval_changed" ? .notRun : .finished
@@ -2551,7 +2559,7 @@ struct SharedDeliveryView: View {
                     }
                     return
                 }
-                message = decoded.error ?? decoded.migrationError
+                message = decoded.error ?? decoded.migrationError ?? decoded.ledger_warning
                 if arguments.first == "update", decoded.error == nil {
                     message = "次の版を登録しました。新しい版で監査結果と未回答項目を確認してください。"
                 } else if decoded.state == "approval_saved" {

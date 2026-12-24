@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+import ledger_backup
 import workspace_location as location
 
 SIDECARS = tuple(location.LEDGER + suffix for suffix in ("-wal", "-shm", "-journal"))
@@ -35,11 +36,14 @@ class MigrationStopped(ValueError):
 # ----- 中身の一覧 -----
 
 def entries(folder):
-    """(相対パス, 種類) の並び。種類は dir・file・link・other。台帳の補助ファイルは台帳と一緒に扱うので入れない。"""
+    """(相対パス, 種類) の並び。種類は dir・file・link・other。台帳の補助ファイルは台帳と一緒に扱うので入れない。
+    台帳の自動の控えも入れない。中のパスが旧保存先のままなので、新しい保存先で戻すと旧保存先を指してしまう。"""
     folder = Path(folder)
     found = []
     for root, dirs, files in os.walk(folder):
         base = Path(root)
+        if base == folder and ledger_backup.FOLDER in dirs:
+            dirs.remove(ledger_backup.FOLDER)
         for name in list(dirs):
             path = base / name
             relative = path.relative_to(folder).as_posix()
