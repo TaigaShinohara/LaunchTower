@@ -14,14 +14,14 @@ A gate with no evidence is not a pass. An unchecked item counts as a failure, an
 
 ## Part 1. Start using Launch Tower (entry)
 
-Start early. A scan on a rough build costs minutes, and the same finding costs days once it comes back as a rejection. All four hold:
+New to releasing? [First steps](FIRST-STEPS.md) gives the whole order, and this part is its step 4. Start early. A scan on a rough build costs minutes, and the same finding costs days once it comes back as a rejection. All four hold:
 
 - A build that launches on a simulator or device exists. It does not have to be finished.
 - The target platforms (iOS, Android, or both) are chosen.
-- You know whether the app has purchases, login, AI features, location or other sensitive permissions, tracking or advertising SDKs, or user-generated content.
+- You know whether the app has purchases, login, AI features, location or other sensitive permissions, tracking or advertising SDKs, or user-generated content. If you are not sure, start anyway: `start` reads the app folder and suggests answers with the files it found them in. It never says a feature is absent, so confirm what it did not find with whoever, or whichever AI tool, built the app.
 - You know the type of developer account (for Google Play, personal or organization).
 
-First step: `python3 delivery/launchtower.py start`. It asks the platforms first, keeps answers as a resumable draft, and sends nothing to a store.
+To begin tracking the release: `python3 delivery/launchtower.py start`. It asks the app folder first, then the platforms, keeps answers as a resumable draft, and sends nothing to a store.
 
 After that, run `bash agent-os/hooks/launchtower-guard.sh <app folder>` at each milestone. Run it again whenever you add a permission, an SDK, a purchase, or an AI feature.
 

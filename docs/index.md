@@ -16,8 +16,11 @@ description: How to avoid common App Store and Google Play rejections. Rejection
 
 日本語で読む方は、[日本語の案内](ja.md)から始めてください。初めての提出と、リジェクトされた直後の手順があります。
 
+First release? Follow [First steps](FIRST-STEPS.md), in order. It starts with the developer account, because that is the longest wait: enrollment can take weeks, and a new personal Google Play account needs 12 testers for 14 days in a row. If you stopped halfway, it also shows [how to pick up again](FIRST-STEPS.md#come-back-after-a-break).
+
 | You are | Read this |
 |---|---|
+| Releasing for the first time | [First steps](FIRST-STEPS.md) |
 | About to submit | [Pre-submission checklist](PRE-SUBMISSION-CHECKLIST.md) |
 | Deciding whether to submit | [Go/No-Go criteria](GO-NO-GO.md) |
 | Rejected on the App Store | [Apple rejection map](APPLE.md) |
@@ -63,6 +66,8 @@ More answers in the [full question index](questions.md) and the [Q&A discussions
 git clone https://github.com/TaigaShinohara/LaunchTower ~/repositories/LaunchTower
 bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh "/path/to/your/app"
 ```
+
+On Windows, or if a command does not start, see [First steps](FIRST-STEPS.md#step-3-scan-your-app), which also shows a sample run.
 
 Replace `/path/to/your/app` with your app's folder. The scan does not install hooks or change your app. `BLOCKED` names critical findings to fix; `REVIEW` means high findings remain and the app is not ready to submit; `NOT CHECKED` means required checks did not finish; `CLEAR` means this static scan found no critical or high findings. After `CLEAR`, complete the [pre-submission checklist](PRE-SUBMISSION-CHECKLIST.md) for the listing, runtime and account checks. A clean code scan does not approve a submission.
 

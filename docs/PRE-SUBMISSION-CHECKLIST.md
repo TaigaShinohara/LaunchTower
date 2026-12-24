@@ -7,9 +7,9 @@ Not applicable is allowed one item at a time, and only with a one-line reason wr
 - The privacy declaration matches what the app really collects at runtime, every SDK included.
 - A privacy policy URL is published and reachable from inside the app.
 
-## Start here. Two checks, about five minutes
+## Step 2. Two checks, about five minutes
 
-These two stop most rejections on both stores. Do them before anything else.
+This is step 2 of [First steps](FIRST-STEPS.md). Step 1 is the developer account, because it is the longest wait. If you have one already, start here. These two stop most rejections on both stores.
 
 - [ ] A working demo account with a live backend is in the review notes, and the login works today.
 - [ ] The privacy declaration (Apple privacy labels, Google Data Safety form) matches what the app really collects at runtime, every SDK included.

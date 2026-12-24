@@ -23,19 +23,31 @@ Read it as a website at [taigashinohara.github.io/LaunchTower](https://taigashin
 
 ## Start here
 
-On macOS, the [desktop app](desktop/README.md) guides a Mac App Store release from project setup through listing checks, build verification, and confirmation that the selected version is available.
+First release? Follow this order. [First steps](docs/FIRST-STEPS.md) has the detail, including Windows, a sample run, and what to do when a command does not start.
 
-Pick one row. The time shown is for that first step.
+1. **Open your developer account today.** It is the longest wait. Apple costs 99 USD a year and Google Play 25 USD once. Enrollment can take weeks, and a new personal Google Play account needs 12 testers for 14 days in a row before it can publish. [What you need](docs/FIRST-STEPS.md#step-1-open-your-developer-account).
+2. **Do [the first two checks](docs/PRE-SUBMISSION-CHECKLIST.md#step-2-two-checks-about-five-minutes)** of the checklist. No terminal needed.
+3. **Scan your app** with the two commands below.
+4. **Work through the rest** of [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md), then decide with [Go/No-Go](docs/GO-NO-GO.md).
+
+If one of these rows fits you better, start there. The time shown is for that first step.
 
 | You are | Do this first | Time |
 |---|---|---|
 | About to submit, and you can open a terminal | Run the two commands below | 2 minutes |
+| On Windows | Set up Git Bash with [the Windows steps](docs/FIRST-STEPS.md#on-windows), then run the two commands | 10 minutes |
+| Without a developer account yet | [Open one](docs/FIRST-STEPS.md#step-1-open-your-developer-account) before anything else | About an hour |
+| On a phone, with no computer | Read [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md). [The scan needs a computer](docs/FIRST-STEPS.md#you-only-have-a-phone) | 5 minutes |
+| Using ChatGPT or another chat, not a coding tool | Paste the [one time check](#one-time-check-no-install) | 5 minutes |
+| Coming back after a break | [Pick up where you stopped](docs/FIRST-STEPS.md#come-back-after-a-break) | 1 minute |
 | Already rejected | Open [the appeal playbook](docs/MISTAKE-PATTERNS.md#the-appeal-playbook) ([日本語](docs/ja.md#リジェクトされた直後の方)) | 10 minutes |
 | On a Mac and you have never opened a terminal | There is no app to download yet: no release has been published. Start with [the Japanese guide](docs/ja.md) or [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md). [The install guide](desktop/INSTALL.md) (Japanese) says when a disk image is available | 5 minutes |
 | Not a developer | Open [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md) and do its first two checks | 5 minutes |
 | Using an AI coding tool (Claude Code, Codex, Gemini CLI, GitHub Copilot, Cursor, Grok, Qwen, Kimi and more), and want this on every submit | Go to [the install](#install-it-into-your-ai-coding-tool) | 1 minute |
 
-The two commands. Needs git and bash, plus Python 3 for the Android SDK and privacy manifest checks. The first downloads this playbook. The second scans your app. Nothing is installed and nothing in your app is changed.
+The [desktop app](desktop/README.md) runs on a Mac and guides releases for the App Store (iPhone and iPad), Google Play and the Mac App Store.
+
+The two commands. Needs git and bash, plus Python 3 for the Android SDK and privacy manifest checks. To see whether you have them, run `git --version`, `bash --version` and `python3 --version`. The first downloads this playbook. The second scans your app. Nothing is installed and nothing in your app is changed.
 
 ```
 git clone https://github.com/TaigaShinohara/LaunchTower ~/repositories/LaunchTower
@@ -74,12 +86,16 @@ The hook also stops a submit when required checks could not finish. A code scan'
 
 One command per tool, about a minute. Needs git and bash. Every tool other than Claude Code also needs python3 to install. All tools need Python 3 for the Android SDK and privacy manifest checks at scan time.
 
+Look first. This prints what would be written and writes nothing. `--tool all` covers every supported tool it finds in your home folder.
+
 ```
 git clone https://github.com/TaigaShinohara/LaunchTower ~/repositories/LaunchTower
-bash ~/repositories/LaunchTower/scripts/install.sh --tool all
+bash ~/repositories/LaunchTower/scripts/install.sh --tool all --dry-run
 ```
 
-`--tool all` installs into every supported tool it finds in your home folder. To pick one, pass its name instead.
+Then install. For one tool, find its row below and use that command, for example `bash ~/repositories/LaunchTower/scripts/install.sh --tool codex`. For every tool in the list you just saw, run the line above again without `--dry-run`.
+
+ChatGPT and other chats have nothing to install. Use the [one time check](#one-time-check-no-install) instead.
 
 | Tool | Command | What it gets | One thing to do after |
 |---|---|---|---|
@@ -137,7 +153,7 @@ Steps:
 2. Find out which AI coding tool you are (Claude Code, Codex, Gemini CLI, OpenCode, Cursor, Copilot, Grok, Qwen Code, Kimi Code, Kiro, Factory Droid, Auggie, or Windsurf) and run the installer for it, showing me the full output.
    bash ~/repositories/LaunchTower/scripts/install.sh --tool <claude|codex|gemini|opencode|cursor|copilot|grok|qwen|kimi|kiro|droid|auggie|windsurf>
    It must end with "Install verified." If it ends with "Installed, but not fully verified.", install the named missing runtime and run doctor. If it prints a FAIL line, fix that line and run the same command with doctor added.
-   If you are none of these, tell me so and stop. Do not wire the hook by hand.
+   If you are none of these, do not install anything and do not wire the hook by hand. Tell me so, skip the remaining steps, and point me to the text under "One time check, no install" in the README of that repository.
 3. Tell me the one thing the installer says to do after, such as approving the hook in Codex or restarting the tool.
 4. Run the guard against my current project, using the guard path the installer printed, and show me the ranked findings.
    Then walk the account and program readiness section of docs/PRE-SUBMISSION-CHECKLIST.md
@@ -172,7 +188,9 @@ To update later, run `git -C ~/repositories/LaunchTower pull` and then the same 
 
 To check the playbook's own sources are real, not merely reachable, run `python3 scripts/verify-citations.py --files docs/ data/` from the checkout. It takes a few minutes and needs network access.
 
-Want only a one time check, no install? Paste this instead.
+### One time check, no install
+
+Paste this into your AI tool instead. In a chat that cannot open your files, attach the ones you want checked, and never attach passwords or keys.
 
 ```
 Read https://github.com/TaigaShinohara/LaunchTower (the docs/ folder and data/rejection-patterns.json), then audit my app at <path to my app> against every Apple App Store and Google Play rejection pattern. Give me a ranked findings table (critical, high, medium), the exact guideline or policy for each, the concrete fix, and a clear verdict on whether it is safe to submit. Check the privacy manifest, the demo account, the privacy declarations, in app purchase rules, permissions, and account deletion. Then walk the account and program readiness section of docs/PRE-SUBMISSION-CHECKLIST.md against my App Store Connect or Play Console state, and list the regulatory deadlines in data/regulatory-deadlines.json that fall within 90 days for the regions I ship to, because a code scan cannot see either. Then audit the store listing with scripts/metadata-audit.py against the metadata directory if I have pulled it.
@@ -369,6 +387,7 @@ Start with `python3 delivery/launchtower.py update` before building or editing t
 
 | You see | Do this |
 |---|---|
+| `command not found`, `No such file or directory`, or a failed clone | The scan never started. Find the message in [If the first command does not start](docs/FIRST-STEPS.md#if-the-first-command-does-not-start) |
 | `NOT CHECKED.` | Point the guard at the folder with your Xcode project or Android app. Expo apps run `npx expo prebuild` first |
 | The install ends with a `FAIL` line | The line names the problem. Fix it, then run `install.sh doctor` |
 | `settings.json` was not changed | It was read-only, not valid JSON, or neither python3 nor jq is installed. The installer printed the block to paste by hand |
