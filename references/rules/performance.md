@@ -11,6 +11,7 @@
 - What triggers it. The app uses CloudKit or iCloud but the schema and containers are only in the development environment, so the feature fails for the reviewer on the production build.
 - How to fix it. Deploy the CloudKit schema and containers to production before submitting. Source. lukylab checklist.
 - Detection signals. CKContainer, CloudKit, NSUbiquitousKeyValueStore, iCloud
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.1(a) asks for a final version that was tested on a device, with the back-end service turned on. It does not name CloudKit, so the schema check is this playbook's reading.
 
 How to detect.
 
@@ -27,6 +28,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. Login or auth code present (SignInWithApple, OAuth, Auth, login view) but no demo account note found in review metadata or fastlane review_information.
 - How to fix it. Add a working demo account and a live test path to the Notes for Review field before submission.
 - Detection signals. LoginView, signIn, AuthService, OAuth, Firebase Auth
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.1(a) asks for demo account info and a running back-end service when the app includes a login. A built-in demo mode needs prior approval by Apple.
 
 How to detect.
 
@@ -43,6 +45,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. API base URL in the release config contains localhost, 127.0.0.1, staging, dev, or ngrok.
 - How to fix it. Point the release build at the live production backend and confirm it stays up during review.
 - Detection signals. localhost, 127.0.0.1, staging., dev., ngrok, http://
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.1(a) asks for fully functional URLs and a back-end service that is turned on. It does not name staging or localhost addresses, which App Review may be unable to reach.
 
 How to detect.
 
@@ -59,6 +62,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. The literal UIWebView symbol appears anywhere in the built sources, often pulled in transitively by a stale Capacitor or Cordova plugin.
 - How to fix it. Apple auto-rejects (ITMS-90809) any binary statically linking UIWebView. Update every plugin to a WKWebView-based version.
 - Detection signals. UIWebView
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.5.1 asks developers to phase out deprecated features, frameworks and technologies. It does not name UIWebView.
 
 How to detect.
 
@@ -91,6 +95,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - Severity. critical
 - What triggers it. Manual check. The binary carries functionality App Review cannot see or that the user is not told about, such as a server flag that turns on a different app after approval, a secret gesture or menu, or code obfuscated to hide a feature. Guideline 2.5.19, added 16 October 2026, moves this policy out of 2.3.1 and names bait-and-switch (misrepresenting functionality during review, then adding features after approval). Checked by hand, a remote flag alone is not a violation.
 - How to fix it. Ship every feature visible to review, describe each one in Notes for Review, keep remote configuration to tuning and staged rollout of reviewed features, and never obfuscate code to hide functionality. A violation is grounds for removal from the App Store and termination of the developer account. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.5.19 bars hidden, dormant or undocumented features and names removal of the app and termination of the developer account.
 
 ## ANDROID-DEBUGGABLE-RELEASE
 
@@ -117,6 +122,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. Debug menus, test logins, or developer backdoors left visible in the release build rather than gated behind a debug only flag.
 - How to fix it. Hide debug and test features behind a debug only compile flag so they never ship in production. Source. lukylab checklist.
 - Detection signals. debug menu, debugMenu, test login, skip login, bypass auth, DEBUG_BYPASS
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.1(a) asks for a final version, and 2.5.19 bars hidden, dormant or undocumented features. Neither names debug menus, so this is the playbook's reading of both.
 
 How to detect.
 
@@ -133,6 +139,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. Strings such as lorem ipsum, TODO, FIXME, placeholder, dummy, test data, example.com found in shipped resources.
 - How to fix it. Replace all placeholder text and assets with real content before submission.
 - Detection signals. lorem ipsum, placeholder, TODO, FIXME, dummy, example.com
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.1(a) says placeholder text, empty websites and other temporary content should be scrubbed before submission.
 
 How to detect.
 
@@ -164,6 +171,7 @@ use templates/REVIEW-NOTES-TEMPLATE.md and fill all six sections
 - What triggers it. References to known private API selectors or deprecated frameworks found in the binary or code.
 - How to fix it. Use only documented public APIs and current frameworks.
 - Detection signals. respondsToSelector private, UIWebView, performSelector hidden
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.5.1 says apps may only use public APIs, and asks developers to phase out deprecated features, frameworks and technologies.
 
 How to detect.
 
@@ -195,6 +203,7 @@ grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedDat
 - Severity. high
 - What triggers it. Manual check. A bundled SDK requests permissions, tracks users, or behaves in ways the app does not declare. The developer is responsible for SDK behavior.
 - How to fix it. Vet every SDK, keep them current, and remove any that collect or share data the app does not declare.
+- Source. https://developer.apple.com/support/third-party-SDK-requirements/, read 2026-12-24. The Apple page says the developer is responsible for all the code that an SDK includes in the app. Google says the same about third-party code in its User Data policy.
 
 ## BOTH-SECURE-STORAGE
 
@@ -339,6 +348,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. Guideline 4.5.3 now names Live Activities alongside Game Center and Push Notifications as surfaces that may not be used to spam, phish, or send unsolicited messages. A Live Activity that carries marketing, upsells, or content unrelated to the ongoing activity is rejected.
 - How to fix it. Keep every Live Activity tied to a real, user-initiated, time-bound activity. No promotions, no engagement bait, no unrelated content in the Dynamic Island or Lock Screen presentation.
 - Detection signals. ActivityKit, Activity.request, LiveActivity
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 4.5.3 bars using Apple Services, including Live Activities and Push Notifications, to spam, phish or send unsolicited messages.
 
 How to detect.
 
@@ -372,6 +382,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. Apple is discontinuing the ImageCreator class. It will no longer work in iOS 27, iPadOS 27, macOS 27, and visionOS 27 or later (Apple Developer news, 11 June 2026, https://developer.apple.com/news/?id=dz9wvq0r). Apple included the class so an app could generate images programmatically with the on-device image generation model. On a beta OS the code still compiles and Xcode warns, TestFlight builds do not function, and the call causes a runtime error. On a public OS the code does not compile, and features that use ImageCreator do not work. The class page marks ImageCreator Deprecated on iOS 18.4-27.0, iPadOS 18.4-27.0, Mac Catalyst 18.4-27.0, macOS 15.4-27.0, and visionOS 2.4-27.0, and says to use ImagePlaygroundViewController or imagePlaygroundSheet (https://developer.apple.com/documentation/imageplayground/imagecreator). Apple also says to present the Image Playground sheet, or to integrate another image generation service. ImageCreator is a Swift-only API, so the guard reports ImageCreator( and ImageCreator. only in a Swift file that imports ImagePlayground, or in any Swift file when the app re-exports it with @_exported. A comment, a string, only the sheet, an app type of the same name, or code that only runs below version 27 (under #unavailable(iOS 27) or in the else of #available(iOS 27)) does not match. Code after if #available(iOS 27) { return } counts as running below 27 too. A file that uses both the call and the sheet still matches.
 - How to fix it. Before the public release of iOS 27, iPadOS 27, macOS 27, and visionOS 27, stop calling ImageCreator. Present the Image Playground sheet with ImagePlaygroundViewController or imagePlaygroundSheet, or integrate another image generation service.
 - Detection signals. ImageCreator(, ImageCreator.
+- Source. https://developer.apple.com/news/?id=dz9wvq0r, read 2026-12-24. The notice says ImageCreator no longer works in iOS 27, iPadOS 27, macOS 27 and visionOS 27 or later, and offers the Image Playground sheet or another service instead.
 
 How to detect.
 
@@ -422,6 +433,7 @@ echo 'manual. open developer.apple.com/account, confirm Membership is Active, ev
 - How to fix it. Raise the deployment target to iOS 13.0 or later in the project, the app target and the Podfile.
 - Detection signals. IPHONEOS_DEPLOYMENT_TARGET = 12, platform :ios, '12
 - Present means handled. IPHONEOS_DEPLOYMENT_TARGET = 13, IPHONEOS_DEPLOYMENT_TARGET = 1[4-9]
+- Source. https://developer.apple.com/support/upcoming-requirements/, read 2026-12-24. The page says that since 9 September 2026 iOS and iPadOS apps uploaded to App Store Connect must target iOS 13 or later.
 
 How to detect.
 
@@ -519,6 +531,7 @@ python3 scripts/accessibility-audit.py . --rule APPLE-ACCESSIBILITY-VOICEOVER
 - How to fix it. Use getaddrinfo, Network.framework or URLSession, avoid hardcoded IPv4 literals, and test on a NAT64 network created with Mac Internet Sharing.
 - Detection signals. inet_addr(, inet_aton(, gethostbyname(
 - Present means handled. getaddrinfo, NWConnection, URLSession
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.5.5 says apps must be fully functional on IPv6-only networks. The review network itself is not described on this page.
 
 How to detect.
 
@@ -535,6 +548,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. Guideline 5.1.3(ii) bars storing personal health information in iCloud. An app that reads HealthKit and also writes to CloudKit, NSUbiquitousKeyValueStore or an NSPersistentCloudKitContainer needs a check that no health data takes that path.
 - How to fix it. Keep HealthKit and other health data on device or in a backend you control, and exclude it from any CloudKit or iCloud key-value sync.
 - Detection signals. HKHealthStore, CKContainer, NSUbiquitousKeyValueStore, NSPersistentCloudKitContainer
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.3(ii) says apps may not store personal health information in iCloud.
 
 How to detect.
 

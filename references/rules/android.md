@@ -8,10 +8,11 @@
 - Platform. google
 - Guideline or policy. Permissions and APIs
 - Severity. critical
-- What triggers it. Accessing Health Connect client or querying health permissions (e.g. steps, heart rate) without proper declaration or dedicated health privacy policy.
-- How to fix it. Declare Health Connect permissions, complete the console Health Connect form, and maintain a dedicated health privacy policy.
+- What triggers it. Accessing Health Connect client or querying health permissions (e.g. steps, heart rate) without the Play Console declaration or a privacy policy that covers the health data.
+- How to fix it. Declare Health Connect permissions, complete the console Health Connect form, and cover the health data in the privacy policy.
 - Detection signals. HealthConnectClient, com.google.android.gms.permission.HealthConnect, READ_STEPS, READ_HEART_RATE
 - Present means handled. healthConnectConsent, healthPrivacyPolicy, Health Connect
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. The policy limits Health Connect to approved use cases, asks for a declaration form in Play Console, and requires a comprehensive privacy policy. It does not say that the privacy policy has to be a separate, health-only document.
 
 How to detect.
 
@@ -29,6 +30,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Provide a prominent in-app disclosure before collecting sensitive personal data, and obtain explicit user consent.
 - Detection signals. READ_CONTACTS, WRITE_CONTACTS, READ_SMS, SEND_SMS, RECEIVE_SMS, READ_CALL_LOG, WRITE_CALL_LOG, GET_ACCOUNTS, MANAGE_EXTERNAL_STORAGE
 - Present means handled. prominent disclosure, user consent, privacy consent, accept policy, prominentDisclosure, disclosureDialog, consentDialog, showDisclosure, requestConsent
+- Source. https://support.google.com/googleplay/android-developer/answer/10144311, read 2026-12-24. The User Data policy requires an in-app disclosure right before the consent request, and an affirmative user action, when the data use may not be within the reasonable expectation of the user.
 
 How to detect.
 
@@ -45,6 +47,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. Analytics, ads, or tracking SDKs are present that collect or share data not declared in the Data Safety section. This is the number one Google rejection cause.
 - How to fix it. Audit every SDK and runtime data flow and declare every collection, sharing, and security practice accurately in the Data Safety form.
 - Detection signals. firebase-analytics, com.google.android.gms.ads, facebook, appsflyer, adjust
+- Source. https://support.google.com/googleplay/android-developer/answer/10787469, read 2026-12-24. The page makes the developer responsible for complete and accurate declarations, including data handled by third-party SDKs, and says Google may take action when app behavior and the declaration differ.
 
 How to detect.
 
@@ -61,6 +64,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. An app declared for children uses an ad SDK that is not Families certified, or shows behavioral ads to minors.
 - How to fix it. Use only Families certified ad SDKs and remove behavioral advertising to minors.
 - Detection signals. children, Designed for Families, kids
+- Source. https://support.google.com/googleplay/android-developer/answer/9893335, read 2026-12-24. The policy allows only Families Self-Certified Ads SDKs, and no interest-based advertising or remarketing, for ads shown to children or users of unknown age.
 
 How to detect.
 
@@ -75,8 +79,9 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - Guideline or policy. Permissions and APIs
 - Severity. critical
 - What triggers it. BIND_ACCESSIBILITY_SERVICE declared in an app that is not an accessibility tool.
-- How to fix it. Use accessibility APIs only for genuine accessibility features and declare the use, or remove the service.
+- How to fix it. Use a narrower API where one exists, or remove the service. If the app keeps it without being an accessibility tool, document the use in the listing, show a prominent disclosure, get consent, and complete the Play Console declaration.
 - Detection signals. BIND_ACCESSIBILITY_SERVICE, AccessibilityService
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. The policy does not ban every other use. An app that is not an accessibility tool may use the API if it documents the use in the listing, shows a prominent disclosure, gets consent and completes the declaration. Deceptive use, remote call recording and autonomous action are barred.
 
 How to detect.
 
@@ -93,6 +98,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. MANAGE_EXTERNAL_STORAGE declared in AndroidManifest.
 - How to fix it. Use scoped storage. Request all files access only for a qualifying use case with the required declaration.
 - Detection signals. MANAGE_EXTERNAL_STORAGE
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. For apps that target Android 11 or higher, the policy allows MANAGE_EXTERNAL_STORAGE only if platform intents are not sufficient for core functionality, and asks for a Play Console declaration.
 
 How to detect.
 
@@ -109,6 +115,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. ACCESS_BACKGROUND_LOCATION declared in AndroidManifest with no clear core feature or prominent disclosure.
 - How to fix it. Use foreground location where possible, or justify background use with a core feature and a prominent disclosure and the permission declaration.
 - Detection signals. ACCESS_BACKGROUND_LOCATION
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. The policy allows background location only for features that benefit the user and are relevant to core functionality, and asks for a Play Console declaration.
 
 How to detect.
 
@@ -125,6 +132,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. READ_SMS, SEND_SMS, RECEIVE_SMS, READ_CALL_LOG, or WRITE_CALL_LOG declared without an approved use case. From 27 January 2027 account verification via phone call is no longer a permitted use case for READ_CALL_LOG (Play Console Help answers 10208820 and 18100766). Until that date the exceptions table still lists it. Use the Digital Credentials API, either directly or through a verification provider built upon it, the SMS Retriever API, or the SMS User Consent API.
 - How to fix it. Use the permissions declaration form for an approved core use case, or drop the permission. From 27 January 2027, phone-call account verification is not a permitted use case for READ_CALL_LOG (Play Console Help answers 10208820 and 18100766). Use the Digital Credentials API, either directly or through a verification provider built upon it, the SMS Retriever API, or the SMS User Consent API.
 - Detection signals. READ_SMS, SEND_SMS, RECEIVE_SMS, READ_CALL_LOG, WRITE_CALL_LOG
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. The policy requires the app to be the registered default SMS, Phone or Assistant handler, with exceptions listed on a separate Help Center page. The 27 January 2027 change is on the pages named in the fix, not on this one.
 
 How to detect.
 
@@ -141,6 +149,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. targetSdkVersion in build.gradle is below the current Google Play requirement. From 31 August 2026, new apps and updates must target Android 16, API level 36, or higher. A Play Console extension to 1 November 2026 is available. Wear OS and Automotive OS must target API 35 or higher, TV and XR API 34 or higher. The guard also reads the `targetSdkVersion(35)` method form, but only when no `targetSdk = 35` form exists, only inside the `android { }` block and never as a call on another object, skipping it inside comments, strings and string templates, reading a Groovy leading-zero number as octal, and only when `python3` is available. The grep recipe below does none of that, so check each hit by eye.
 - How to fix it. Build against the current required Android target API level. From 31 August 2026 that is API 36 or higher. Submissions below the threshold are rejected automatically.
 - Detection signals. targetSdkVersion, targetSdk
+- Source. https://support.google.com/googleplay/android-developer/answer/11926878, read 2026-12-24. The page requires API 36 for new apps and updates from 31 August 2026, with an extension to 1 November 2026 on request. Wear OS, Android Automotive OS, Android TV and Android XR have lower levels.
 
 How to detect.
 
@@ -157,6 +166,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. From 30 September 2026 financial products and services (banking, loans, trading, investment funds, crypto wallets and exchanges), health apps (medical, human subjects research), apps approved to use VpnService, and government apps must be published from an organization account with a D-U-N-S number consistent with the Dun and Bradstreet profile. Detection is heuristic on VpnService, Health Connect, and finance signals.
 - How to fix it. Convert or create an organization developer account, obtain a D-U-N-S number, keep the account details identical to the Dun and Bradstreet profile, and transfer the app through the official Transfer ownership workflow before 30 September 2026.
 - Detection signals. VpnService, HealthConnect, health.connect, BankAccount, loan, cryptocurrency, wallet
+- Source. https://support.google.com/googleplay/android-developer/answer/10788890, read 2026-12-24. The page lists the four categories that must register as an organization, and asks for a D-U-N-S number consistent with the Dun & Bradstreet profile. The 30 September 2026 date is not on this page.
 
 How to detect.
 
@@ -173,6 +183,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. Every Play app package name must be registered in Play Console for Android developer verification by 30 September 2026. This leg is global. Unregistered apps risk global removal from Google Play. Detection is manual in Play Console. Development-build package names that are never distributed do not need registration.
 - How to fix it. Open Play Console, complete developer verification, register every distributed package name, and re-check after adding a new applicationId or product flavor.
 - Detection signals. applicationId
+- Source. https://support.google.com/googleplay/android-developer/answer/10788890, read 2026-12-24. Section 3.4 of the page requires app package names to be registered in Play Console before submission. The 30 September 2026 date and the removal of unregistered apps are not on this page.
 
 How to detect.
 
@@ -207,6 +218,7 @@ grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Enable the Play Console minor-blocking tools, set the age rating and target audience to exclude children, publish CSAE standards, add in-app reporting, and designate a child-safety contact.
 - Detection signals. random chat, anonymous chat, chat with strangers, Omegle, stranger
 - Present means handled. ageGate, minorBlock, csae
+- Source. https://support.google.com/googleplay/android-developer/answer/17134731, read 2026-12-24. The announcement of 15 July 2026 says anonymous and random chat apps have new requirements and may not target children. The details are in the policies it links to, and the date is in the policy deadlines table.
 
 How to detect.
 
@@ -224,6 +236,7 @@ grep -rqi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Declare the AD_ID permission in AndroidManifest.xml and handle user opt-out or deletion requests in full compliance with Google Play policy.
 - Detection signals. com.google.android.gms.permission.AD_ID, AD_ID, getAdvertisingIdInfo
 - Present means handled. opt-out, reset AD_ID, advertisingIdConsent, delete AD_ID
+- Source. https://support.google.com/googleplay/android-developer/answer/6048248, read 2026-12-24. The page requires apps that target Android 13 or higher to declare the AD_ID permission, and says the ID becomes zeros when the user deletes it. It does not ask for an opt-out inside the app, which is this playbook's advice.
 
 How to detect.
 
@@ -240,6 +253,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. DexClassLoader, PathClassLoader from a downloaded file, or downloading and executing code at runtime. For apps targeting API 37, every native library loaded with System.load() must be read-only or the system throws UnsatisfiedLinkError.
 - How to fix it. Ship all code in the package. Server side changes must be data, not executable code.
 - Detection signals. DexClassLoader, PathClassLoader, loadDex, createPackageContext
+- Source. https://support.google.com/googleplay/android-developer/answer/16559646, read 2026-12-24. The Device and Network Abuse policy bars downloading executable code such as dex, JAR or .so files from a source other than Google Play. Code that runs in a virtual machine or interpreter with only indirect access to Android APIs, such as JavaScript in a webview, is exempt.
 
 How to detect.
 
@@ -257,6 +271,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Disable backups with allowBackup="false", or configure dataExtractionRules / fullBackupContent to exclude sensitive credentials and SQLite databases.
 - Detection signals. allowBackup="true"
 - Present means handled. dataExtractionRules, fullBackupContent, allowBackup="false"
+- Source. https://developer.android.com/privacy-and-security/risks/backup-best-practices, read 2026-12-24. This is a security recommendation, not a Google Play rejection rule. The page recommends excluding particularly sensitive data from backups or requiring end-to-end encryption. It also says the standard backup system encrypts data in transit and at rest.
 
 How to detect.
 
@@ -273,6 +288,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. SYSTEM_ALERT_WINDOW or application overlay declared, especially combined with AccessibilityService.
 - How to fix it. Remove overlay abuse. The overlay plus accessibility combination is a strong malware signal Google enforces against.
 - Detection signals. SYSTEM_ALERT_WINDOW, TYPE_APPLICATION_OVERLAY
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. The policy names SYSTEM_ALERT_WINDOW as an example of a special permission that the user grants in system settings, and bars using permissions in violation of the malware policy. It does not mention tapjacking or the combination with accessibility, which is this playbook's reading.
 
 How to detect.
 
@@ -289,6 +305,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. QUERY_ALL_PACKAGES declared in AndroidManifest.
 - How to fix it. Declare specific packages with a queries element, or qualify for a permitted use case.
 - Detection signals. QUERY_ALL_PACKAGES
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. The policy restricts QUERY_ALL_PACKAGES to cases where awareness of any and all apps is required for the app to function, bars it when targeted queries are enough, and asks for a declaration form.
 
 How to detect.
 
@@ -306,6 +323,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Check permissions dynamically at runtime, show a clear rationale if denied, and handle denials gracefully.
 - Detection signals. requestPermissions(, ActivityResultContracts.RequestPermission, ActivityResultContracts.RequestMultiplePermissions
 - Present means handled. permission explanation, showPermissionRationale, explainPermission, shouldShowRequestPermissionRationale
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. The policy asks for requests in context so that users understand the reason, and for a reasonable effort to accommodate users who decline. It does not require a particular rationale screen or API.
 
 How to detect.
 
@@ -323,6 +341,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Use the Android photo picker for one-off selection. Keep broad access only for a core gallery-style feature and complete the Photo and Video Permissions declaration in Play Console. Reference https://support.google.com/googleplay/android-developer/answer/14115180
 - Detection signals. READ_MEDIA_IMAGES, READ_MEDIA_VIDEO
 - Present means handled. PickVisualMedia, ACTION_PICK_IMAGES, PhotoPicker, photo_picker
+- Source. https://support.google.com/googleplay/android-developer/answer/16558241, read 2026-12-24. For apps that target Android 13 or higher, the policy allows READ_MEDIA_IMAGES and READ_MEDIA_VIDEO only if system pickers are not sufficient for core functionality, and asks for a Play Console declaration.
 
 How to detect.
 
@@ -336,8 +355,9 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - Platform. google
 - Guideline or policy. Closed testing requirement
 - Severity. high
-- What triggers it. Manual check. New personal developer accounts need at least 12 testers for 14 consecutive days of closed testing before production.
+- What triggers it. Manual check. Personal developer accounts created after 13 November 2023 need at least 12 testers opted in for 14 consecutive days of closed testing before production.
 - How to fix it. Run the closed test with at least 12 testers over 14 consecutive days, or use an organization account where appropriate.
+- Source. https://support.google.com/googleplay/android-developer/answer/14151465, read 2026-12-24. The page requires at least 12 testers opted in continuously for at least 14 days. It applies to personal developer accounts created after 13 November 2023.
 
 ## GOOGLE-MISLEADING-LISTING
 
@@ -347,6 +367,7 @@ grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - Severity. high
 - What triggers it. Manual check. The store listing, screenshots, and description must match the app's actual functionality.
 - How to fix it. Make the listing match the build exactly, with screenshots of real in app screens.
+- Source. https://support.google.com/googleplay/android-developer/answer/9898842, read 2026-12-24. The policy bars misleading metadata in the description, title, icon, screenshots and promotional images, and asks that it accurately reflect the functionality of the app.
 
 ## GOOGLE-PLAY-AGE-SIGNALS-MISUSE
 
@@ -375,6 +396,7 @@ grep -rln --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Either remove the donation entry point from the Play build (a build flavor is enough), route it through Play billing as a one-time product, or, if the recipient is a tax-exempt charity, keep proof of that status in the review notes. Do not argue the case in the appeal, Google has already stated 501(c)(6) does not qualify.
 - Detection signals. opencollective.com, ko-fi.com, patreon.com, buymeacoffee.com, github.com/sponsors, liberapay.com, paypal.com/donate, Donate
 - Present means handled. BillingClient, com.android.billingclient, 501(c)(3)
+- Source. https://support.google.com/googleplay/android-developer/answer/9858738, read 2026-12-24. Section 3 of the Payments policy names tax exempt donations among the payments that must not use Google Play's billing system, and section 4 bars leading users to other payment methods outside the listed exceptions. It does not name donation sites or define tax exempt.
 
 How to detect.
 
@@ -392,6 +414,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Replace READ_CONTACTS with the Contact Picker for one-off selection. Keep the permission only for a genuine core use (a dialer, a contacts manager) and file the declaration.
 - Detection signals. READ_CONTACTS, targetSdk 37, targetSdkVersion 37
 - Present means handled. ContactsContract.Intents.Insert, ACTION_PICK, ContactPicker
+- Source. https://support.google.com/googleplay/android-developer/answer/16909972, read 2026-12-24. The policy preview allows READ_CONTACTS for apps that target API 37 or higher only if the Contact Picker is not sufficient, asks for a declaration, and is effective 27 January 2027.
 
 How to detect.
 
@@ -409,6 +432,7 @@ grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Scope one-shot location use to the location button with the onlyForLocationButton flag and keep the broad permission only for continuous features that justify it.
 - Detection signals. ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, targetSdk 37
 - Present means handled. onlyForLocationButton
+- Source. https://support.google.com/googleplay/android-developer/answer/16909972, read 2026-12-24. The policy preview requires the location button and the onlyForLocationButton flag when an app that targets API 37 or higher needs precise location only for one-time, user-initiated actions. It is effective 27 January 2027 and does not restrict coarse location this way.
 
 How to detect.
 
@@ -420,12 +444,13 @@ grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 
 - Title. Foreground service used for geofencing
 - Platform. google
-- Guideline or policy. Foreground service requirements for apps targeting API 37 (Play Console Help answer 16965181)
+- Guideline or policy. Foreground service requirements, policy preview (Play Console Help answer 16965181)
 - Severity. high
-- What triggers it. Geofencing is removed as an approved foreground service use case for apps targeting API 37. An app declaring FOREGROUND_SERVICE_LOCATION whose only location use is geofencing is rejected from 27 January 2027.
+- What triggers it. Geofencing is removed as an approved foreground service use case from 27 January 2027. An app declaring FOREGROUND_SERVICE_LOCATION whose only location use is geofencing no longer has an approved use case.
 - How to fix it. Move to the Geofence API (GeofencingClient) and drop FOREGROUND_SERVICE_LOCATION if geofencing was its only use.
 - Detection signals. FOREGROUND_SERVICE_LOCATION, geofence, Geofence
 - Present means handled. GeofencingClient, addGeofences
+- Source. https://support.google.com/googleplay/android-developer/answer/16965181, read 2026-12-24. The policy preview removes geofencing from the approved foreground service use cases, effective 27 January 2027, and points to the Geofence API. It names no target API level.
 
 How to detect.
 
@@ -443,6 +468,7 @@ grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Declare android.permission.ACCESS_LOCAL_NETWORK, request it at runtime before any LAN discovery or connection, and degrade gracefully when denied.
 - Detection signals. NsdManager, MulticastSocket, _tcp.local, mDNS, 192.168.
 - Present means handled. ACCESS_LOCAL_NETWORK
+- Source. https://developer.android.com/about/versions/17/behavior-changes-17, read 2026-12-24. For apps that target API 37 or higher the page gives two paths: request ACCESS_LOCAL_NETWORK at runtime, or use a system device picker, which needs no permission prompt.
 
 How to detect.
 
@@ -454,11 +480,12 @@ grep -rqn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 
 - Title. App published or updated with no content rating
 - Platform. google
-- Guideline or policy. Content Ratings policy clarification (Play Console Help answer 17134731, 26 August 2026)
+- Guideline or policy. Content Ratings policy clarification (Play Console Help answer 17134731, 15 July 2026)
 - Severity. high
 - What triggers it. Google clarified that unrated apps are not allowed on Google Play. An incomplete or expired IARC content rating questionnaire blocks publishing. Detection is manual in Play Console.
 - How to fix it. Complete the content rating questionnaire for every app and re-answer it when features change (chat, UGC, gambling, AI generation).
 - Detection signals. contentRating
+- Source. https://support.google.com/googleplay/android-developer/answer/17134731, read 2026-12-24. The announcement of 15 July 2026 says unrated apps are not allowed on Google Play, and lists this as a clarification with unchanged enforcement.
 
 How to detect.
 
@@ -476,6 +503,7 @@ echo 'manual. open Play Console, App content, Content rating, and confirm the qu
 - How to fix it. Add the subtype property inside the service and complete the Play Console declaration, or move to a specific service type.
 - Detection signals. foregroundServiceType="specialUse"
 - Present means handled. PROPERTY_SPECIAL_USE_FGS_SUBTYPE
+- Source. https://support.google.com/googleplay/android-developer/answer/16965181, read 2026-12-24. The page asks for a type and a Play Console declaration for each foreground service, and allows TYPE_SPECIAL_USE when no other type fits. The subtype property is Android platform documentation and is not named here.
 
 How to detect.
 
@@ -493,6 +521,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Add arm64-v8a, and x86_64 when x86 ships, to abiFilters.
 - Detection signals. abiFilters, armeabi-v7a
 - Present means handled. arm64-v8a
+- Source. https://developer.android.com/google/play/requirements/64-bit, read 2026-12-24. The page says that for each native 32-bit architecture an app supports, it must include the corresponding 64-bit one. Apps with only Java or Kotlin code already comply.
 
 How to detect.
 
@@ -590,6 +619,7 @@ python3 scripts/accessibility-audit.py . --rule ANDROID-ACCESSIBILITY-TALKBACK
 - How to fix it. Subscribe to real-time developer notifications, handle PendingRefundReviewNotification, and call the Review Refund API within 24 hours with the refund preference and purchase-usage evidence so Google Play can contest illegitimate chargebacks. Reconcile chargeback fees in your revenue model.
 - Detection signals. BillingClient, com.android.billingclient, purchases.subscriptions, purchases.products
 - Present means handled. PendingRefundReviewNotification, ReviewRefund, reviewrefund, pendingRefundReviewNotification
+- Source. https://support.google.com/googleplay/android-developer/answer/17068375, read 2026-12-24. The page says that for orders placed after 3 August 2026 the developer bears the purchase price less the service fee, plus the chargeback fee. It calls the Review Refund API optional and gives no typical fee amount.
 
 How to detect.
 
@@ -607,6 +637,7 @@ grep -rq --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Enable R8 in the release build type (isMinifyEnabled = true, isShrinkResources = true), fix keep rules, and verify the app bundle explorer percentages before 15 February 2027. A small app under the DEX threshold needs nothing.
 - Detection signals. minifyEnabled false, isMinifyEnabled = false
 - Present means handled. minifyEnabled true, isMinifyEnabled = true
+- Source. https://support.google.com/googleplay/android-developer/answer/18852573, read 2026-12-24. The page sets 25% for optimization, shrinking and obfuscation from 15 February 2027, for apps with more than 10 MB and games with more than 50 MB of DEX code. R8 is one way to reach it.
 
 How to detect.
 

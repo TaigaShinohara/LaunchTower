@@ -11,6 +11,7 @@
 - What triggers it. No privacy policy URL in App Store Connect metadata and no in app privacy link reference in the codebase.
 - How to fix it. Publish a privacy policy, link it in App Store Connect, and reach it from inside the app.
 - Detection signals. privacyPolicy, privacy-policy, PrivacyPolicyURL
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.1(i) requires a link to the privacy policy in App Store Connect and within the app in an easily accessible manner.
 
 How to detect.
 
@@ -27,6 +28,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. A sensitive framework or API is referenced in code but the matching NSxUsageDescription key is absent from Info.plist.
 - How to fix it. Add the matching usage description key with a specific reason for every sensitive framework used.
 - Detection signals. AVCaptureDevice, CLLocationManager, PHPhotoLibrary, CNContactStore, HKHealthStore
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.1(ii) requires consent for data collection and purpose strings that clearly and completely describe the use of the data. That a missing key also stops the API is platform behavior, not stated on this page.
 
 How to detect.
 
@@ -44,6 +46,7 @@ for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLib
 - How to fix it. Add an in app account deletion flow for any app that supports account creation.
 - Detection signals. signUp, createAccount, register
 - Present means handled. deleteAccount, delete_account, account deletion
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.1(v) says an app that supports account creation must also offer account deletion within the app.
 
 How to detect.
 
@@ -61,6 +64,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Add a PrivacyInfo.xcprivacy with NSPrivacyAccessedAPITypes and approved reason codes, list NSPrivacyTrackingDomains, and confirm every third party SDK ships its signed manifest.
 - Detection signals. NSFileManager, UserDefaults, systemUptime, ProcessInfo, Firebase, Alamofire
 - Present means handled. PrivacyInfo.xcprivacy, NSPrivacyAccessedAPITypes
+- Source. https://developer.apple.com/support/third-party-SDK-requirements/, read 2026-12-24. The page lists the SDKs that need a privacy manifest, and a signature when used as a binary dependency. The duty to give approved reasons for listed APIs, since 1 May 2024, is on the Upcoming Requirements page.
 
 How to detect.
 
@@ -77,6 +81,7 @@ find . -not -path '*/node_modules/*' -not -path '*/Pods/*' -not -path '*/build/*
 - What triggers it. pubspec.yaml present, a plugin known to touch required-reason APIs (permission_handler, image_picker, geolocator, device_info_plus, package_info_plus, shared_preferences, sqflite, firebase_*) is a dependency, and no PrivacyInfo.xcprivacy exists anywhere in the project.
 - How to fix it. Add an app-level PrivacyInfo.xcprivacy and confirm each Flutter plugin ships its own (Flutter 3.19+ plugins mostly do). A missing plugin-level manifest is invisible to Apple unless the app manifest also declares that plugin reason code.
 - Detection signals. pubspec.yaml, permission_handler, image_picker, firebase_
+- Source. https://developer.apple.com/support/third-party-SDK-requirements/, read 2026-12-24. The list names Flutter and plugins such as device_info_plus, geolocator_apple, image_picker_ios, package_info_plus, shared_preferences_ios and sqflite. It does not name permission_handler. A manifest shipped inside the plugin also counts.
 
 How to detect.
 
@@ -93,6 +98,7 @@ grep -q 'permission_handler\|image_picker\|geolocator\|firebase_' pubspec.yaml 2
 - What triggers it. No privacy policy URL set in the Play Console store listing, or no link or text for the policy inside the app (Play Console Help answer 10144311).
 - How to fix it. Publish a privacy policy, set its URL in the Play Console store listing, and add a link or the text inside the app (for example Settings or Help). The in-app part needs a rebuild and a new release.
 - Detection signals. privacyPolicy, privacy-policy, privacy_policy, https://.../privacy
+- Source. https://support.google.com/googleplay/android-developer/answer/10144311, read 2026-12-24. The User Data policy requires a privacy policy link in Play Console and a link or text within the app, also for apps that do not access personal and sensitive user data.
 
 How to detect.
 
@@ -109,6 +115,7 @@ grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedDat
 - What triggers it. package.json depends on react-native or expo, native modules with required-reason API usage are present (Firebase, AsyncStorage, expo-file-system), and no PrivacyInfo.xcprivacy exists.
 - How to fix it. Add an app-level PrivacyInfo.xcprivacy. Native modules bundled transitively via JS deps each need their own manifest aggregated in the final IPA.
 - Detection signals. @react-native-firebase, AsyncStorage, expo-file-system
+- Source. https://developer.apple.com/support/third-party-SDK-requirements/, read 2026-12-24. The list names hermes and many Firebase SDKs. It does not name React Native, AsyncStorage or expo-file-system. A manifest shipped inside the SDK also counts.
 
 How to detect.
 
@@ -143,6 +150,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Provide in app account deletion and set a public data deletion URL in the Play Console listing.
 - Detection signals. signUp, createAccount, register
 - Present means handled. deleteAccount, delete_account, account deletion
+- Source. https://support.google.com/googleplay/android-developer/answer/10144311, read 2026-12-24. The User Data policy requires a readily discoverable way to start account deletion both inside the app and outside it, with the web link entered in the Play Console field, when users can create an account in the app. Freezing an account does not count.
 
 How to detect.
 
@@ -159,6 +167,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. A registration or onboarding form requires phone number, gender, marital status, date of birth, or home address when it is not essential to the core feature. Relevance is contextual.
 - How to fix it. Make non essential personal fields optional. Require only data directly relevant to the core feature. Source. truongduy2611 unnecessary_data rule.
 - Detection signals. phone, gender, marital, date of birth, birthdate, address
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.1(iii) and (v) limit required personal information to what is directly relevant to the core functionality or required by law.
 
 How to detect.
 
@@ -175,6 +184,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. An NSxUsageDescription key in Info.plist is empty or carries a generic value such as needs access or required.
 - How to fix it. Write a specific purpose string naming the real feature that uses each permission.
 - Detection signals. NSCameraUsageDescription, NSLocationWhenInUseUsageDescription, NSPhotoLibraryUsageDescription, NSMicrophoneUsageDescription, NSContactsUsageDescription
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.1(ii) requires purpose strings that clearly and completely describe the use of the data.
 
 How to detect.
 
@@ -192,6 +202,7 @@ for k in NSCameraUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLib
 - How to fix it. Show a consent modal naming the AI provider and data types before any personal data leaves the app.
 - Detection signals. OpenAI, anthropic, gemini, completion, chat/completions
 - Present means handled. consent, data sharing modal
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.2(i) requires clear disclosure of where personal data is shared with third parties, including third-party AI, and explicit permission before doing so. It does not prescribe a modal.
 
 How to detect.
 
@@ -209,6 +220,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Call the ATT prompt before any cross app tracking and add the tracking usage description.
 - Detection signals. AppsFlyer, Adjust, Branch, FacebookSDK, IDFA, ASIdentifierManager
 - Present means handled. ATTrackingManager, NSUserTrackingUsageDescription
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.2(i) requires explicit permission through the App Tracking Transparency APIs to track activity.
 
 How to detect.
 
@@ -225,6 +237,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. The only account removal path is a mailto link, a web form the user must leave the app to reach, or a deactivate that does not delete.
 - How to fix it. Provide genuine in app deletion of the account and its data, not a deactivate or an external form.
 - Detection signals. mailto:, deactivate, contact us to delete
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 5.1.1(v) requires account deletion within the app. The page does not discuss mail links or deactivation; it links to Apple's account deletion page for the detail.
 
 How to detect.
 
@@ -242,6 +255,7 @@ grep -rl --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - How to fix it. Update the app privacy manifest (PrivacyInfo.xcprivacy) with NSPrivacyCollectedDataTypes and complete corresponding Nutrition Labels in App Store Connect.
 - Detection signals. email, phoneNumber, userName, location, coordinates
 - Present means handled. NSPrivacyCollectedDataTypes, privacyNutritionLabels, privacy-nutrition-labels
+- Source. https://developer.apple.com/support/upcoming-requirements/, read 2026-12-24. The page says that since 8 December 2020 privacy practices, including those of third-party partners, must be provided in App Store Connect. The answers live there, so a missing file in the project is only a hint.
 
 How to detect.
 
@@ -274,6 +288,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. Capacitor/Cordova plugins are present and no PrivacyInfo.xcprivacy exists anywhere in the project.
 - How to fix it. Capacitor plugin manifest support is less standardized than Flutter's. Verify each plugin wrapping a native SDK (camera, geolocation, ads) ships PrivacyInfo.xcprivacy, and add the app-level one.
 - Detection signals. @capacitor/, Capacitor.
+- Source. https://developer.apple.com/support/third-party-SDK-requirements/, read 2026-12-24. The list names Capacitor and Cordova. A manifest shipped inside the SDK also counts, so a project without its own file is only a hint.
 
 How to detect.
 
