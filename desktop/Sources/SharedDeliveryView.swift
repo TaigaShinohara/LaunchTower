@@ -709,6 +709,12 @@ struct SharedDeliveryView: View {
         ["Mac App Store", project.scope.version].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// 提出と公開の確認のチェックに出す対象。管理用の ID ではなく、確認票と同じアプリ名・配信先・バージョン・ビルドで示す。
+    private func sendTarget(_ id: String) -> String {
+        guard let release = releases.first(where: { $0.id == id }) else { return id }
+        return "\(release.app)　\(release.platformTitle)　\(release.version)（ビルド \(release.build)）"
+    }
+
     private struct ArrangeTrigger: Equatable {
         let releasesRevision: Int
         let projects: [DeliveryProject]
@@ -1222,7 +1228,7 @@ struct SharedDeliveryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .launchTowerCheckID("approval-content")
-                SendConfirmation(publishing: item.arguments[0] == "publish", target: item.arguments.dropFirst().first ?? "") { confirmed in
+                SendConfirmation(publishing: item.arguments[0] == "publish", target: sendTarget(item.arguments.dropFirst().first ?? "")) { confirmed in
                     HStack {
                         Spacer()
                         Button("戻る", role: .cancel) { pending = nil }.keyboardShortcut(.cancelAction)
@@ -1638,7 +1644,7 @@ struct SharedDeliveryView: View {
                             Text("Play Console の「公開の概要」で、この版と一緒に送られる変更、公開の管理がオンかを確認してください。オフの場合は審査通過後に自動公開されることがあります。確認してから審査に提出してください。")
                             if let url = release.console { Link("Play Consoleを開く", destination: url) }
                         } else if let confirmed {
-                            SendConfirmation(publishing: false, target: release.id) { ready in
+                            SendConfirmation(publishing: false, target: sendTarget(release.id)) { ready in
                                 FittingRow {
                                     Button("承認だけ保存") { submitReviewed(confirmed, saveOnly: true) }
                                         .launchTowerCheckID("simple-review-save")
@@ -3284,8 +3290,8 @@ private struct SendConfirmation<Buttons: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle(publishing ? "上の内容を読み、\(target) を一般に公開することを確かめました"
-                              : "上の内容を読み、\(target) を実際に審査へ提出することを確かめました", isOn: $confirmed)
+            Toggle(publishing ? "上の内容を読みました。\(target) を公開します。"
+                              : "上の内容を読みました。\(target) を審査に提出します。", isOn: $confirmed)
                 .toggleStyle(.checkbox)
                 .launchTowerCheckID("send-confirm")
             buttons(confirmed)
