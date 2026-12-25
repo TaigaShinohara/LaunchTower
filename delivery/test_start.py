@@ -62,6 +62,96 @@ class StartTests(unittest.TestCase):
         self.start({"platforms": platforms, "app_source": "new", "name": "Simple Timer"})
         return self.start({"bundle": "dev.storegatetest.simpletimer"})
 
+    # F03-01: 全角スペースは通す。改行・タブは理由を言って断る。
+    def test_a_wide_space_is_taken_in_the_folder_the_name_and_the_holder(self):
+        wide = self.repo.parent / "開発\u3000アプリ"
+        wide.mkdir()
+        self.assertEqual(str(wide.resolve()), guide.clean("repo", str(wide)))
+        for space in ("\u3000", "\u00a0"):
+            self.assertEqual(f"かんたん{space}タイマー", guide.clean("name", f"かんたん{space}タイマー", {"platforms": "ios"}))
+            self.assertEqual(f"山田{space}太郎", guide.clean("copyright_holder", f"山田{space}太郎"))
+        self.folder_reset()
+        saved = self.start({"repo": str(wide)})
+        self.assertEqual(str(wide.resolve()), saved["answers"]["repo"])
+        self.answer_all(repo=str(wide), name="かんたん\u3000タイマー", copyright_holder="山田\u3000太郎", bundle="dev.storegatetest.kantan")
+        self.start(finish=True)
+        self.assertEqual("registered", self.start(register=True)["state"])
+        with database(self.folder) as db:
+            profile = fetch(db, "profiles", "kantan")
+        self.assertEqual(("かんたん\u3000タイマー", "山田\u3000太郎"), (profile["name"], profile["targets"]["ios"]["copyright_holder"]))
+
+    def test_a_line_break_or_a_tab_is_refused_with_the_reason(self):
+        for key, value in (("name", "Simple\tTimer"), ("copyright_holder", "Example\nInc."), ("name", "Simple\u200bTimer")):
+            with self.assertRaisesRegex(ValueError, "改行・タブなどの見えない文字は使えません") as caught:
+                guide.clean(key, value)
+            self.assertIn(guide.FIELDS[key]["title"], str(caught.exception))
+        with self.assertRaisesRegex(ValueError, "300文字以内"):
+            guide.clean("name", "a" * 301)
+
+    # F03-02: ビルド番号は、選んだストアが受け付ける形をすべて通し、断るときは範囲を言う。
+    def test_a_ten_digit_build_number_is_taken_and_the_limit_is_said(self):
+        android, apple, both = ({"platforms": value} for value in ("android", "ios", "android,ios"))
+        for value in ("1", "2026122401", "2100000000"):
+            for values in (android, apple, both, {}):
+                self.assertEqual(value, guide.clean("build", value, values))
+        for value in ("2100000001", "1.2", "12345678901"):
+            for values in (android, both):
+                with self.assertRaisesRegex(ValueError, "2100000000 以下の整数"):
+                    guide.clean("build", value, values)
+        with self.assertRaisesRegex(ValueError, "ピリオドは使えません"):
+            guide.clean("build", "1.2", both)
+        for value in ("1.2", "1.2.3"):
+            self.assertEqual(value, guide.clean("build", value, apple))
+        for value in ("1.2.3.4", "1.", "v1", "１"):
+            with self.assertRaisesRegex(ValueError, "数字とピリオド"):
+                guide.clean("build", value, apple)
+
+    def test_a_build_number_answered_before_the_store_is_checked_again(self):
+        self.folder_reset()
+        self.answer_all(platforms="ios", build="1.2", bundle="dev.storegatetest.simpletimer")
+        self.assertEqual("ready", self.start()["state"])
+        report = self.start({"platforms": "android,ios"})
+        self.assertIn("ビルド番号（選んだストアでは使えません。答え直してください）", report["blockers"])
+        self.assertIn("build", report["repair_required"])
+
+    # F03-06
+    def test_another_default_language_needs_a_listing_language_before_the_files(self):
+        self.folder_reset()
+        report = self.answer_all(default_language="other", locales="pending")
+        self.assertEqual("incomplete", report["state"])
+        self.assertIn("locales", report["repair_required"])
+        self.assertTrue(any("最初に選んだ言語が既定" in text for text in report["blockers"]))
+        with self.assertRaises(ValueError):
+            self.start(finish=True)
+        ready = self.start({"locales": "fr-FR,ja"})
+        self.assertEqual("ready", ready["state"])
+        _, profile, _ = guide.files(ready["answers"])
+        self.assertEqual("fr-FR", profile["targets"]["android"]["locales"][0])
+        self.assertIn("最初に印を付けた言語が既定", guide.FIELDS["locales"]["choice_hint"])
+
+    # F03-08
+    def test_a_language_without_a_region_is_taken_when_the_stores_list_one_and_named_when_several(self):
+        values = {"platforms": "android,ios"}
+        self.assertEqual("ja,de-DE,nl-NL", guide.clean("locales", "ja,de,nl", values))
+        for code, near in (("fr", "fr-CA・fr-FR"), ("es", "es-419・es-ES・es-MX・es-US"), ("pt", "pt-BR・pt-PT")):
+            with self.assertRaisesRegex(ValueError, near):
+                guide.clean("locales", code, values)
+        with self.assertRaisesRegex(ValueError, "どちらの掲載言語の一覧にもありません"):
+            guide.clean("locales", "xx", values)
+
+    # F03-11・F02-08: 「使うアプリ」は聞かない。古い回答に残っていても受け取り、保存しない。
+    def test_the_unused_question_is_not_asked_and_an_old_answer_to_it_is_taken_and_dropped(self):
+        self.assertNotIn("app_source", [item["key"] for _, _, items in guide.ROUNDS for item in items])
+        self.assertIn("app_source", guide.FIELDS)
+        saved = self.start({"platforms": "ios", "app_source": "existing", "name": "Simple Timer"})
+        self.assertNotIn("app_source", saved["answers"])
+        self.assertEqual("ids", saved["round"]["key"])
+        old = {"id": guide.DRAFT_ID, "answers": {"repo": str(self.repo), "platforms": "ios", "app_source": "pending", "name": "Simple Timer"}}
+        report = guide.report(old, screen=True)
+        self.assertNotIn("使うアプリ", report["undecided"])
+        self.assertNotIn("app_source", [item["key"] for item in report["repair"]])
+        self.assertNotIn("app_source", guide.update(old, {"bundle": "dev.storegatetest.simpletimer"})["answers"])
+
     def test_the_store_basics_are_asked_right_after_the_id(self):
         report = self.basics_draft("android")
         self.assertEqual("basics", report["round"]["key"])
@@ -626,7 +716,7 @@ class StartTests(unittest.TestCase):
     def test_first_round_asks_for_platforms_first_with_at_most_three_questions(self):
         report = self.start()
         self.assertEqual("in_progress", report["state"])
-        self.assertEqual(["platforms", "app_source", "name"], [q["key"] for q in report["round"]["questions"]])
+        self.assertEqual(["platforms", "name"], [q["key"] for q in report["round"]["questions"]])
         self.assertEqual(2, report["round"]["number"])
 
     def test_coming_soon_stores_are_listed_with_the_choices_but_cannot_be_chosen(self):

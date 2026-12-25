@@ -5,7 +5,8 @@ from pathlib import Path
 
 from assets import PLAY_COUNTS, SLOTS
 from builds import digest
-from intake import APP_DECLARATIONS, CODE_LISTS, code_list, declaration_questions, identity as intake_identity
+from intake import (
+    APP_DECLARATIONS, CODE_LISTS, CONTROL_REFUSAL, code_list, declaration_questions, has_control, identity as intake_identity)
 from lazy import LazyModule
 from ledger import (
     absolute, encoded, fields_only, fingerprint, manifest_path, read_json, save_config, saved_setting, token)
@@ -115,8 +116,10 @@ def profile_from(source, profile=None):
                 or any(not isinstance(item, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", item) for item in categories)):
             raise ValueError("カテゴリは PRODUCTIVITY のようなIDを、主・副の順に2つまで指定してください。")
         holder = target.get("copyright_holder", "")
-        if not isinstance(holder, str) or len(holder) > 100 or any(not c.isprintable() for c in holder):
+        if not isinstance(holder, str) or len(holder) > 100:
             raise ValueError("著作権表示の権利者名は100文字以内で指定してください。")
+        if has_control(holder):
+            raise ValueError(f"著作権表示の権利者名に、{CONTROL_REFUSAL}")
         locales = target.get("locales", ["ja"])
         if not isinstance(locales, list) or not locales or len(set(locales)) != len(locales):
             raise ValueError("掲載言語を確認してください。")
@@ -358,8 +361,10 @@ def settings_by_hand(profile, values):
         if not isinstance(given, dict) or not given or given.keys() - set(allowed):
             raise ValueError(f"{platform}に指定できる項目は {', '.join(allowed)} です。IDや証明書は store-ids で登録します。")
         for key, value in given.items():
-            if not isinstance(value, str) or not value.strip() or len(value) > 400 or not value.isprintable():
+            if not isinstance(value, str) or not value.strip() or len(value) > 400:
                 raise ValueError("値の形式を確認してください。")
+            if has_control(value):
+                raise ValueError(f"{key} に、{CONTROL_REFUSAL}")
             if key == "gradle_task" and not build_settings.TASK.match(value):
                 raise ValueError("gradle_task は :app:bundleRelease のような、AABを作るタスクを指定してください。")
             if key in ("project", "workspace", "export_options") and not Path(absolute(profile["repo"], value)).exists():

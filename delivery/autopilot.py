@@ -175,7 +175,9 @@ def ask_list(values, signs):
     for _, _, fields in guide.ROUNDS:
         for field in fields:
             key = field["key"]
-            if key in group or key in ("bundle_confirm", "locales") or not guide.unanswered(field, values):
+            # 掲載する言語は既定の言語から決まるので聞かない。既定の言語が「その他」のときだけは、決める材料がないので聞く。
+            follows = key == "locales" and values.get("default_language") != "other"
+            if key in group or key == "bundle_confirm" or follows or not guide.unanswered(field, values):
                 continue
             row = plain(field)
             if signs.get(key):

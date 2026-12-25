@@ -547,6 +547,7 @@ def start_session(folder, db, args):
         draft = ({**archive.pop(resume), "session_id": resume} if resume is not None else
                  {"id": guide.DRAFT_ID, "answers": {}, "quick": screen})
     adopting = getattr(args, "adopt_proposal", False)
+    resumed_title = None
     try:
         answers = json.loads(args.answers_json) if args.answers_json is not None else {}
     except ValueError:
@@ -555,9 +556,17 @@ def start_session(folder, db, args):
         raise ValueError("回答をJSONオブジェクトで指定してください。")
     old_repo = draft["answers"].get("repo")
     if ("repo" in answers and old_repo not in (None, guide.PENDING)
-            and guide.clean("repo", answers["repo"], draft["answers"]) != old_repo):
-        archive[draft.get("session_id") or os.urandom(12).hex()] = draft
-        draft = {"id": guide.DRAFT_ID, "answers": {}, "quick": screen}
+            and (new_repo := guide.clean("repo", answers["repo"], draft["answers"])) != old_repo):
+        # フォルダを選んだだけの途中の回答は控えない（選び直すたびに増えるため）。ほかに答えがあれば控える。
+        if set(draft["answers"]) - {"repo"}:
+            archive[draft.get("session_id") or os.urandom(12).hex()] = draft
+        # 同じフォルダの控えがあれば、新しく作らずにそれを再開する（いちばん新しいもの）。
+        back = next((key for key in reversed(archive) if not archive[key].get("registered")
+                     and archive[key].get("answers", {}).get("repo") == new_repo), None)
+        draft = ({**archive.pop(back), "session_id": back} if back is not None else
+                 {"id": guide.DRAFT_ID, "answers": {}, "quick": screen})
+        if back is not None:
+            resumed_title = start_draft_row(back, draft)["title"]
         switching = True
     if getattr(args, "app_id", None) is not None:
         draft = guide.choose_id(draft, args.app_id)
@@ -583,6 +592,8 @@ def start_session(folder, db, args):
                   drafts=[start_draft_row(key, item) for key, item in archive.items()], **discard)
     if added := registered_here(db, values.get("repo")):
         report["registered_apps"] = added
+    if resumed_title is not None:
+        report["resumed_note"] = f"このフォルダで前に答えた途中の回答（{resumed_title}）を再開しました。"
     confirmation = getattr(args, "confirm_files", None)
     created = []
     if report["state"] == "ready" or args.finish:
@@ -1260,8 +1271,47 @@ def start_missing(folder, db, args):
             finally:
                 check.unlink(missing_ok=True)
             carried = replace_profile(db, args.app, profile, updated)
-        return {"start_missing": {**guide.declaration_editor(updated, release), "added": added,
-                                  "kept_unchanged": kept, "releases_updated": carried}}
+        written = regions_to_releases(db, updated, added)
+        result = {**guide.declaration_editor(updated, release), "added": added, "kept_unchanged": kept,
+                  "releases_updated": carried}
+        if written:
+            result.update(regions_written=written,
+                          regions_note="配信する国・地域の答えを、まだ決まっていなかったバージョンの配信地域に入れました。"
+                                       "すでに配信地域を決めたバージョンは変えていません。")
+        if kept:
+            result.update(kept_answers=guide.kept_words(updated, kept),
+                          kept_note="すでに決めた答えは変えていません。" + guide.DECIDED_NOTE)
+        return {"start_missing": result}
+
+
+def regions_to_releases(db, profile, added):
+    """An answer to "which countries", given after the app was registered, put on the versions that have no countries
+    yet, the way registering with the answer would have written it. Only the production and closed versions of the store
+    the answer was added for, and only where neither countries nor "worldwide" is set and the version's own checklist
+    has no answer: a version whose countries were decided, by hand or with an approval, is never changed. Returns the
+    version IDs written."""
+    stores = {name.split(".")[0] for name in added if name.split(".", 1)[-1] in ("distribution", "distribution_countries")}
+    written = []
+    for row in list(db.execute("SELECT data FROM releases WHERE json_extract(data,'$.app')=? ORDER BY id", (profile["id"],))):
+        release = json.loads(row["data"])
+        platform, target = release["platform"], profile["targets"].get(release["platform"])
+        answered = (release.get("intake") or {}).get("answers", {}).get("regions")
+        if (platform not in stores or not target or release.get("track") not in ("production", "closed")
+                or release.get("regions") or release.get("region_scope") or answered not in (None, "", guide.PENDING)):
+            continue
+        # 追加のときと同じ材料で、除く国を決める: アプリ全体の答えと、このバージョンの課金の有無。
+        values = {**guide._saved_answers(profile), "distribution": target.get("distribution"),
+                  "distribution_countries": ",".join(target.get("distribution_countries") or [])}
+        if type(release.get("purchases")) is bool:
+            values["purchases"] = "yes" if release["purchases"] else "no"
+        fields = distribution.release_fields(values, platform, release["track"])
+        if not fields:
+            continue
+        release.update(fields)
+        release["regions"] = sorted(set(release.get("regions") or []))
+        save_config(db, "releases", release)
+        written.append(release["id"])
+    return written
 
 
 def version_scopes(db, release):

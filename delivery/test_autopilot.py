@@ -51,6 +51,17 @@ class GoTests(unittest.TestCase):
                    if key in self.keys(page) or key in changes}
         return self.go(repo, "--no-build", "--accept", page["confirmation"], "--answers-json", json.dumps(answers))
 
+    # F03-06: 既定の言語が「その他」なら、掲載する言語を聞く。日本語を既定として登録しない。
+    def test_another_default_language_asks_the_listing_languages_before_registering(self):
+        page = self.go(self.repo)
+        self.assertNotIn("locales", self.keys(page))
+        again = self.register(default_language="other")
+        self.assertEqual(("answers_needed", ["locales"]), (again["state"], self.keys(again)))
+        self.assertEqual([], self.rows("profiles"))
+        done = self.go(self.repo, "--no-build", "--accept", again["confirmation"], "--answers-json", json.dumps({"locales": "fr-FR"}))
+        self.assertEqual("in_progress", done["state"])
+        self.assertEqual(["fr-FR"], self.rows("profiles")[0]["targets"]["android"]["locales"])
+
     def rows(self, table):
         with launchtower.database(self.workspace) as db:
             return [json.loads(row["data"]) for row in db.execute(f"SELECT data FROM {table} ORDER BY id")]

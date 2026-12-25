@@ -133,6 +133,36 @@ class DraftSessionTests(unittest.TestCase):
         self.assertEqual("simple-timer", restored["internal_id"])
         self.assertEqual("Simple Timer", restored["answers"]["name"])
 
+    # F02-02・F03-10
+    def test_a_folder_that_was_only_chosen_is_not_set_aside_when_another_is_chosen(self):
+        other = self.repo.parent / "other"
+        other.mkdir()
+        self.start({"repo": str(self.repo)}, screen=True)
+        for folder in (other, self.repo, other):
+            report = self.start({"repo": str(folder)}, screen=True)
+            self.assertEqual([], report["drafts"])
+            self.assertNotIn("resumed_note", report)
+        self.assertEqual([str(other.resolve())], [row["repo"] for row in self.listed()])
+
+    def test_going_back_to_a_folder_resumes_its_answers_instead_of_a_second_draft(self):
+        other = self.repo.parent / "other"
+        other.mkdir()
+        self.start({"repo": str(self.repo)}, screen=True)
+        self.start({"name": "Simple Timer"}, screen=True)
+        away = self.start({"repo": str(other)}, screen=True)
+        self.assertEqual(["Simple Timer"], [row["title"] for row in away["drafts"]])
+        self.assertEqual({"repo"}, set(away["answers"]))
+        back = self.start({"repo": str(self.repo)}, screen=True, revision=away["draft_revision"])
+        self.assertEqual("Simple Timer", back["answers"]["name"])
+        self.assertIn("Simple Timer", back["resumed_note"])
+        self.assertEqual([], back["drafts"], "the other folder was only chosen, and this one is in use again")
+        self.assertEqual([True], [row["active"] for row in self.listed()])
+        # 「新しく追加」で始めたときは、同じフォルダでも別のアプリとして始められる。
+        fresh = self.start(new_draft=True, screen=True)
+        again = self.start({"repo": str(self.repo)}, screen=True, revision=fresh["draft_revision"])
+        self.assertEqual({"repo"}, set(again["answers"]))
+        self.assertEqual(["Simple Timer"], [row["title"] for row in again["drafts"]])
+
     def parsed(self, *argv):
         import launchtower
         return launchtower.run_parsed(launchtower.parse(["--workspace", str(self.folder), "start", *argv]))
@@ -205,6 +235,8 @@ class DraftSessionTests(unittest.TestCase):
 
     def test_the_command_line_takes_the_two_discard_flags_and_says_the_kind_of_an_error(self):
         self.start({"repo": str(self.repo)}, screen=True)
+        # フォルダを選んだだけの回答は控えないので、控えに残るよう1つ答えておく。
+        self.start({"name": "Simple Timer"}, screen=True)
         other = self.repo.parent / "other"
         other.mkdir()
         self.start({"repo": str(other)}, screen=True)

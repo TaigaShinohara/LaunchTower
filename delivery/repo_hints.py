@@ -33,7 +33,9 @@ MARKETING = re.compile(r'(?m)^\s*MARKETING_VERSION\s*=\s*"?([0-9.]+)"?\s*;')
 PROJECT_VERSION = re.compile(r'(?m)^\s*CURRENT_PROJECT_VERSION\s*=\s*"?([0-9]+)"?\s*;')
 DISPLAY_NAME = re.compile(r'(?m)^\s*INFOPLIST_KEY_CFBundleDisplayName\s*=\s*"?([^";]+)"?\s*;')
 SDK = re.compile(r"(?m)^\s*(?:SDKROOT|SUPPORTED_PLATFORMS)\s*=\s*([^;]+);")
-TEST_BUNDLE = re.compile(r"(?i)tests?$")
+# A test target's ID as Xcode names it: the app's name followed by Tests or UITests, with the capital letter.
+TEST_BUNDLE = re.compile(r"Tests\Z")
+TEST_SUFFIX = re.compile(r"(?i)[._-]?(?:ui)?tests?\Z")
 
 
 def read(path):
@@ -170,8 +172,16 @@ def app_name(tree):
     return None
 
 
+def test_bundle(value, others):
+    """Whether a Bundle ID is a test target's. An app whose own ID ends in "test" (photocontest, speedtest) is not one:
+    only the Xcode form (AppTests, AppUITests), or an ID that is another found ID with a test ending added."""
+    return bool(TEST_BUNDLE.search(value)) or TEST_SUFFIX.sub("", value) in others - {value}
+
+
 def apple_bundle(tree):
-    found = [(value, path) for value, path in matches(tree, BUNDLE_ID, *xcproj.PROJECT_FILES) if not TEST_BUNDLE.search(value)]
+    every = matches(tree, BUNDLE_ID, *xcproj.PROJECT_FILES)
+    listed = {value for value, _ in every}
+    found = [(value, path) for value, path in every if not test_bundle(value, listed)]
     values = {value for value, _ in found}
     # 拡張機能のIDは本体のIDの下につくので、本体だけを残す。
     main = [(value, path) for value, path in found if not any(value.startswith(other + ".") for other in values)]
@@ -292,7 +302,6 @@ def find(repo):
     put("platforms", ",".join(chosen), list(stores.values()))
     if not chosen:
         return result
-    put("app_source", "existing", ["アプリのソースがあるフォルダを選んだため"])
     apple = bool(set(chosen) - {"android"})
     for key, found in (("framework", framework(tree, chosen)), ("name", app_name(tree))):
         if found:
