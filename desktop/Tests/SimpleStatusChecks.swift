@@ -26,6 +26,7 @@ struct SimpleStatusChecks {
         checkStages()
         try checkQuestion()
         checkStore()
+        checkWatchAndCoverage()
         try checkScreenSources()
 
         if failures > 0 {
@@ -152,7 +153,8 @@ struct SimpleStatusChecks {
         expect(nothing.kind == .turn && nothing.title == "状況を読み取れません", "turn: nothing to read is said plainly")
     }
 
-    /// 「打ち上げ成功」は、公開を確認できたときだけ。
+    /// 「打ち上げ成功」は、公開を確認できたときだけ。公開を確認した版は、後で確認が古くなっても打ち上げ成功のまま示す
+    /// （下に出る打ち上げの図・ボタンと題名を食い違わせない）。残りがあることは添え書きで伝える。
     static func checkDone() {
         let launched = display(step: step(state: "complete"), launched: true, phase: "production")
         expect(launched == SimpleStatus.Display(kind: .done, title: "打ち上げ成功", detail: "公開を確認しました。", attention: nil,
@@ -161,8 +163,28 @@ struct SimpleStatusChecks {
         expect(production.kind == .done && production.title == "本番配信は完了しています", "done: production without the launch word")
         let test = display(step: step(state: "complete"), launched: false, phase: "test")
         expect(test.kind == .done && test.title == "テスト配信は完了しています", "done: test")
-        let notDone = display(step: step(state: "ready"), launched: true, phase: "production")
-        expect(notDone.kind == .turn && notDone.title != "打ち上げ成功", "done: work left is never shown as a success")
+        let recheck = display(step: step("予定地域での入手を確認", state: "ready", category: "owner_action", code: "publication"),
+                              launched: true, phase: "production")
+        expect(recheck == SimpleStatus.Display(kind: .done, title: "打ち上げ成功", detail: "公開を確認しました。", attention: nil,
+                                               note: SimpleStatus.launchedOpenNote, locked: false),
+               "done: a confirmed publication stays a success, and what is open again is a note")
+        let recheckFailed = display(step: step(state: "blocked", code: "store_build"), launched: true, phase: "production",
+                                    last: SimpleStatus.Last(message: "公開を確認できませんでした。", failed: true))
+        expect(recheckFailed.title == "打ち上げ成功" && recheckFailed.attention == "公開を確認できませんでした。",
+               "done: a failed recheck is the reason under the success")
+        let recheckResult = display(step: step(state: "ready"), launched: true, phase: "production",
+                                    last: SimpleStatus.Last(message: "ストアを読み取りました。", failed: false))
+        expect(recheckResult.note == "ストアを読み取りました。", "done: the last result comes before the standing note")
+        // テストの工程では、打ち上げの言葉にしない。最初の質問と作業中は、打ち上げ成功より先。
+        let testPhase = display(step: step(state: "ready"), launched: true, phase: "test")
+        expect(testPhase.kind == .turn && testPhase.title == "ビルドを作る", "done: a test phase with work left is not a launch")
+        let unanswered = display(askIntake: true, step: step(state: "ready"), launched: true, phase: "production")
+        expect(unanswered.title == "最初の質問に答える", "done: unanswered questions come before the success")
+        let busyLaunched = display(release: ios, busy: true, running: ["verify-publication", ios], step: step(state: "ready"), launched: true,
+                                   phase: "production")
+        expect(busyLaunched.kind == .working && busyLaunched.title == "公開を確認中", "done: running work comes before the success")
+        let notLaunched = display(step: step(state: "ready"), launched: false, phase: "production")
+        expect(notLaunched.kind == .turn && notLaunched.title != "打ち上げ成功", "done: without a confirmed publication, never a success")
     }
 
     /// 直前の結果は、失敗なら理由として、それ以外は下の添え書きとして、1行だけ出す。
@@ -309,7 +331,10 @@ struct SimpleStatusChecks {
         }
 
         let waiting = display(busy: true, running: go, stage: stage("memory_wait"))
-        expect(waiting.title == "メモリの空き待ち" && waiting.detail?.contains("15秒") == true, "wait: reason and next check")
+        expect(waiting.title == "メモリの空き待ち" && waiting.detail == "何もしなくて大丈夫です。空いたら自動で始めます（最大10分待ちます）。",
+               "wait: the title says why, and the detail says nothing is needed, without the polling interval")
+        expect(display(busy: true, running: go, stage: stage("build_wait")).detail == SimpleStatus.buildWaitDetail
+               && !SimpleStatus.buildWaitDetail.contains("秒"), "wait: the same words while another build runs")
         let working = display(busy: true, running: go, stage: stage("build"))
         expect(working == SimpleStatus.Display(kind: .working, title: "ビルド中", detail: nil, attention: nil, note: nil, locked: false),
                "stage: the working screen shows the part and nothing else")
@@ -406,6 +431,18 @@ struct SimpleStatusChecks {
         expect(failed.attention == "ストアを読み取れませんでした。" && failed.note == nil, "store: a failed read is the reason")
         let result = display(step: account, last: SimpleStatus.Last(message: "ストアを読み取りました。", failed: false), store: "App Store Connect")
         expect(result.note == "ストアを読み取りました。", "store: the last result is a quiet note until the store is opened again")
+        // 開いた後に「外で済ませたので確認」を押した結果は、開いた記録の定型文に隠さない。
+        let afterOpen = display(step: account, last: SimpleStatus.Last(message: "ストアを読み取りました。変化はありません。", failed: false),
+                                store: "App Store Connect", storeOpened: true)
+        expect(afterOpen.note == "ストアを読み取りました。変化はありません。", "store: a result after opening comes before the standing note")
+        let unread = display(step: one, last: SimpleStatus.Last(message: "ストアを読み取れませんでした。\n認証が切れています。", failed: true),
+                             store: "Play Console", storeOpened: true)
+        expect(unread.attention == "ストアを読み取れませんでした。" && unread.note == SimpleStatus.storeOpenedNote,
+               "store: a read that could not confirm is the reason, and the open record stays below")
+        expect(SimpleStatus.resumeFailed(localIssue: "署名がありません。", outcomes: [])
+               && SimpleStatus.resumeFailed(localIssue: nil, outcomes: ["observed", "unconfirmed"])
+               && !SimpleStatus.resumeFailed(localIssue: nil, outcomes: ["observed", nil, "checked"]),
+               "store: only a result that could not be confirmed is shown as a failure")
         let locked = display(busy: true, running: ["go", "other"], step: account, store: "App Store Connect", storeOpened: true)
         expect(locked.locked && locked.note == SimpleStatus.lockedNote && !locked.list.isEmpty, "store: locked by another app's work")
         let reading = display(busy: true, running: ["resume", android, "--phase", "test", "--store"], step: one, store: "Play Console")
@@ -423,6 +460,52 @@ struct SimpleStatusChecks {
         }
         expect(SimpleStatus.confirmedByStore.contains("distribution") && SimpleStatus.confirmedByStore.contains("registration"),
                "store: a step the store can show is confirmed by reading it")
+    }
+
+    /// ストア待ちの自動の確認、実機での確認の件数、コマンド名の言い換え。
+    static func checkWatchAndCoverage() {
+        let off = SimpleStatus.watch(enabled: false, running: false, next: "10:30", failed: true, issue: "古い理由")
+        expect(off.start == "変わったら知らせる" && off.stop == nil && off.trouble == nil
+               && off.detail == "開いている間、30分ごとに状態を読み取り、変わったら通知します。",
+               "watch: off by default, with one button and what pressing it does")
+        let on = SimpleStatus.watch(enabled: true, running: false, next: "10:30", failed: false, issue: nil)
+        expect(on.start == nil && on.detail == "30分ごとに確認しています。次は 10:30。" && on.stop == "自動の確認をやめる" && on.trouble == nil,
+               "watch: on says when the next read is, and how to stop")
+        expect(SimpleStatus.watch(enabled: true, running: true, next: "10:30", failed: false, issue: nil).detail.contains("いま確認中"),
+               "watch: a read in progress is said")
+        expect(SimpleStatus.watch(enabled: true, running: false, next: "10:30", failed: true, issue: nil).trouble != nil
+               && SimpleStatus.watch(enabled: true, running: false, next: "10:30", failed: true, issue: "一覧を取得できませんでした。\n詳細").trouble
+                   == "一覧を取得できませんでした。", "watch: a failed read is one sentence")
+        for words in [off, on] {
+            expect(!words.detail.contains("%") && !words.detail.contains("残り"), "watch: no percentage or remaining time")
+        }
+
+        // 件数は、配信エンジンの題名と残りの行から読む。数が付いていれば、そちらを使う。
+        let partly = SimpleStatus.coverage(title: "実機QA　合格 1/3・保留 0・残り 2", remaining: ["Phone · 起動", "Tablet · 起動"])
+        expect(partly == SimpleStatus.Coverage(passed: 1, planned: 3, held: 0, open: 2), "coverage: read from the title and the rows")
+        expect(partly?.note == "実機での確認　合格 1/3・残り 2" && partly?.short == "実機 1/3", "coverage: the note and the short form")
+        let held = SimpleStatus.coverage(title: "実機QA　合格 2/3・保留 1・残り 0", remaining: ["Tablet · 起動（保留）"])
+        expect(held?.open == 0 && held?.held == 1 && held?.note == "実機での確認　合格 2/3・保留 1",
+               "coverage: a held operation is not counted as left, and is still said")
+        let all = SimpleStatus.coverage(title: "実機QA　合格 3/3・保留 0・残り 0", remaining: [])
+        expect(all?.note == nil && all?.short == "実機 3/3", "coverage: nothing is added when everything passed")
+        expect(SimpleStatus.coverage(title: "実機QAの計画なし", remaining: []) == nil, "coverage: no plan, nothing to show")
+        expect(SimpleStatus.coverage(title: "別の言葉", remaining: ["Phone · 起動"]) == nil, "coverage: an unreadable title is not guessed")
+        expect(SimpleStatus.coverage(title: "x", remaining: ["Phone · 起動", "Tablet · 起動（保留）"], planned: 4, passed: 2, held: 1, open: 1)
+               == SimpleStatus.Coverage(passed: 2, planned: 4, held: 1, open: 1), "coverage: numbers from the engine win")
+        expect(SimpleStatus.coverage(title: "x", remaining: [], planned: 0, passed: 0) == nil, "coverage: a plan of zero is no plan")
+
+        let asked = SimpleStatus.plainTask(code: "managed_publishing",
+                                           text: "Play ConsoleのPublishing overviewで読み、record-store-state の managed_publishing に on か off を記録する（24時間有効）。")
+        expect(!asked.contains("record-store-state") && !asked.contains("managed_publishing") && asked.contains("公開の管理がオンか"),
+               "words: a command name is not shown as what to do")
+        let turnOn = SimpleStatus.plainTask(code: "managed_publishing",
+                                            text: "Play Consoleの「公開の概要」で公開の管理をオンにし、record-store-state の managed_publishing に on と記録し直す（24時間有効）。")
+        expect(!turnOn.contains("record-store-state") && turnOn.contains("オンにします"), "words: turning it on keeps its own instruction")
+        expect(SimpleStatus.plainTask(code: "artifact", text: "ビルドを作って記録する。") == "ビルドを作って記録する。"
+               && SimpleStatus.plainTask(code: "managed_publishing", text: "公開の管理を確かめる。") == "公開の管理を確かめる。",
+               "words: other steps, and a text without a command name, are left as they are")
+        expect(SimpleStatus.askDetail == "AIアシスタントに頼めます。文面をコピーして、自分で渡します。", "ask: the request is handed over by the person")
     }
 
     /// 画面のファイルが、決めた書き方から外れていないか。
@@ -481,8 +564,9 @@ struct SimpleStatusChecks {
         if let work = body(of: "private func storeWork(") {
             expect(work.contains("if let phase, SimpleStatus.confirmedByStore.contains(step.code)")
                    && work.contains("perform([\"resume\", release.id, \"--phase\", phase, \"--store\"])")
-                   && work.contains("primaryButton(release, phase: phase, step: step)"),
-                   "screen: done reads the store, and a step the person records keeps its record button")
+                   && work.contains("primaryButton(release, phase: phase, step: step, quiet: !opened)")
+                   && work.contains(".modifier(NextButtonLook(quiet: opened))") && work.contains(".modifier(NextButtonLook(quiet: !opened))"),
+                   "screen: done reads the store, a step the person records keeps its record button, and only one of the two is the main button")
             expect(work.components(separatedBy: "perform(").count == 2, "screen: the store's work runs nothing but the store read")
             for forbidden in sending + ["attest", "record-"] {
                 expect(!work.contains(forbidden), "screen: pressing done records and sends nothing by itself (\(forbidden))")
@@ -493,6 +577,20 @@ struct SimpleStatusChecks {
         expect(screen.contains("[\"go\", \"resume\"].contains(arguments[0])") && screen.contains("onProgress: onProgress")
                && screen.contains("where runningControl === control"),
                "screen: the parts of a long run are asked for, and a late note is not shown on the next run")
+
+        // シンプル表示の上には、切り替えや件数の行を積まない。要る場面でだけ、ボタンの下に出す。
+        expect(screen.contains("if selected != nil, !simple { watchToggle }") && screen.contains(".launchTowerCheckID(\"watch-store\")"),
+               "screen: the watch toggle stays in the detailed view")
+        expect(screen.contains("if waiting { storeWatch(release) }")
+               && screen.contains("simpleExtras(release, phase: phase, waiting: display.kind == .waiting)")
+               && screen.contains("Button(start) { monitor.setEnabled(true) }\n                    .modifier(NextButtonLook(quiet: true))"),
+               "screen: the simple view offers the watch only while waiting for the store, and never as the main button")
+        expect(screen.contains("DisclosureGroup(\"点検の結果を見る\")") && !screen.contains("DisclosureGroup(result.reasons.first"),
+               "screen: the check results have a fixed heading, so the next step is said in one place")
+        expect(screen.contains("Menu(\"ほかの操作\")") && screen.contains(".modifier(NextButtonLook(quiet: question != nil))"),
+               "screen: secondary request actions are one quiet menu, and a follow-up question is the only main button")
+        expect(!screen.contains("操作の再送はせず") && !screen.contains("ほかの版の閲覧は続けられます"),
+               "screen: the notices say only what applies")
 
         // シンプル表示は見せ方だけ。操作の実行と、ストアへ送る引数は持たない。
         let view = try read("Sources/SimpleStatusView.swift")

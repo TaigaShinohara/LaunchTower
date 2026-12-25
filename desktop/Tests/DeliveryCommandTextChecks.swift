@@ -186,6 +186,35 @@ struct DeliveryCommandTextChecks {
         expect(setup.summary.contains("先に用意するもの: 証明書\n署名に使います。\n手順: ＋から選ぶ。"),
                "go: what signing needs is explained with its steps")
         expect(!report.summary.contains("任意") && !report.summary.contains("ストアの処理待ち"), "go: optional and empty groups are left out")
+        // 1行目は次の一手。内部のIDは出さず、見ているバージョンと同じなら名前も省く。
+        func first(_ text: String) -> String { String(text.split(separator: "\n").first ?? "") }
+        expect(first(report.summary) == "ios　1（ビルド 1）・production　止まった作業　ビルドできません"
+               && !report.summary.contains("a/ios/1/1/production"), "go: a stopped step names the version without its internal ID")
+        expect(first(report.summary(viewing: "a/ios/1/1/production")) == "止まった作業　ビルドできません",
+               "go: the version being viewed is not named again")
+        expect(first(report.summary(viewing: "a/android/1/1/closed", name: { _ in "A　Google Play　1（ビルド 1）" }))
+               == "A　Google Play　1（ビルド 1）　止まった作業　ビルドできません", "go: another version is named in the screen's words")
+        // 止まっていない作業（順番前、あなたの番）は「止まった作業」と呼ばない。1行目は残った作業の先頭。
+        let waiting = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"releases":[{"id":"a/android/1/3/closed","stops":["対象ビルドのテスト配信が未確認です。"],"progress":[{"check":"source","outcome":"checked"}]}],
+         "left":{"person":[{"code":"x","title":"任意","optional":true},{"code":"distribution","title":"テスト配信","optional":false}],
+                 "agent":[{"code":"metadata","title":"紹介文","optional":false}]}}
+        """#.utf8))
+        expect(first(waiting.summary) == "次は あなた: テスト配信" && !waiting.summary.contains("止まった作業")
+               && !waiting.summary.contains("a/android"), "go: a step that only waits is the next step, not a stop")
+        let agent = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"left":{"person":[],"agent":[{"code":"metadata","title":"紹介文","optional":false}]}}
+        """#.utf8))
+        expect(first(agent.summary) == "次は AIエージェント: 紹介文", "go: without the person's work, the agent's comes first")
+        // 署名に要るものだけが残るときも、1行目にその題が出る（シンプル表示は1行目だけを出す）。
+        expect(first(setup.summary) == "先に用意するもの: 証明書"
+               && setup.summary.components(separatedBy: "先に用意するもの: 証明書").count == 2, "go: what signing needs leads, once")
+        let held = try JSONDecoder().decode(GoReport.self, from: Data(#"{"build_held":"指摘が残っているので、ビルドを見送りました。"}"#.utf8))
+        expect(held.summary == "指摘が残っているので、ビルドを見送りました。", "go: a held build is the first line, once")
+        let nothing = try JSONDecoder().decode(GoReport.self, from: Data(#"{"left":{"store":[{"code":"review","title":"審査","optional":false}]}}"#.utf8))
+        expect(first(nothing.summary) == "自動でできるところまで進めました。", "go: nothing left for a person or an agent")
+        expect(GoReport.scope("a/ios/1.0/7/production") == "ios　1.0（ビルド 7）・production" && GoReport.scope("odd") == "odd",
+               "go: an ID is shown as platform, version, build and track")
 
         var reading = StoreWatch.Reading()
         let now = Date()

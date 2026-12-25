@@ -150,10 +150,14 @@ enum SimpleStatus {
     }
 
     static let lockedNote = "ほかのアプリの作業が終わると、操作できます。"
-    static let askDetail = "依頼文をコピーして、AIアシスタントに自分で渡します。自動送信はしません。"
+    static let askDetail = "AIアシスタントに頼めます。文面をコピーして、自分で渡します。"
     static let copiedNote = "コピーしました。AIアシスタントに貼り付けてください。"
     static let openedNote = "フォルダを開きました。"
     static let storeOpenedNote = "この工程で管理画面を開いた記録があります。操作結果は未確認です。"
+    /// ビルドの順番やメモリの空きを待っている間の説明。待つ理由は題名が言う。
+    static let buildWaitDetail = "何もしなくて大丈夫です。空いたら自動で始めます（最大10分待ちます）。"
+    /// 公開を確認した後で、確認し直した項目が済んでいないとき。打ち上げ成功は変えず、下に添える。
+    static let launchedOpenNote = "公開後に確認し直した項目に、未確認のものがあります。「詳細」で確かめられます。"
 
     /// - Parameters:
     ///   - release: 見ているバージョンのID（`アプリ/配信先/版/ビルド/トラック`）。
@@ -170,7 +174,7 @@ enum SimpleStatus {
         if busy, concerns(running, release: release) {
             let waiting = stage.map { ["build_wait", "memory_wait"].contains($0.name) &&
                 ($0.release.map { app(of: $0) == app(of: release) } ?? true) } ?? false
-            let detail = waiting ? "操作は不要です。約15秒ごとに再確認します。待機は既定で最大10分です。" : nil
+            let detail = waiting ? buildWaitDetail : nil
             return Display(kind: .working, title: workingTitle(running, stage: stage, release: release), detail: detail,
                            attention: nil, note: nil, locked: false)
         }
@@ -178,6 +182,12 @@ enum SimpleStatus {
         let message = busy ? nil : last.message.flatMap(firstLine)
         let failure = last.failed ? message : nil
         let note = busy ? lockedNote : (last.failed ? nil : message)
+        // 公開を確認した版は、後で確認が古くなっても「打ち上げ成功」のまま示す（下に出すのも打ち上げの図とボタン）。
+        // 残りがあることは添え書きで伝える。最初の質問と作業中はこれより先に見る。
+        if !askIntake, launched, phase == "production", step?.state != "complete" {
+            return Display(kind: .done, title: "打ち上げ成功", detail: "公開を確認しました。", attention: failure,
+                           note: note ?? (step == nil ? nil : launchedOpenNote), locked: busy)
+        }
         if !askIntake, let step, step.state == "complete" {
             if step.code == "test_complete" {
                 return Display(kind: .done, title: step.title, detail: step.reason, attention: failure, note: note, locked: busy)
@@ -215,7 +225,8 @@ enum SimpleStatus {
         }
         let blocked = step.state == "blocked" ? firstLine(step.reason) : nil
         if let store, !step.atStore.isEmpty {
-            let opened = busy ? lockedNote : storeOpened ? storeOpenedNote : note
+            // 直前の結果の文があれば、それを先に出す。開いた直後は結果の文がないので、開いた記録の文になる。
+            let opened = busy ? lockedNote : note ?? (storeOpened ? storeOpenedNote : nil)
             if step.atStore.count > 1 {
                 return Display(kind: .turn, title: "\(store)でやること", detail: nil, attention: failure ?? blocked,
                                note: opened, locked: busy, list: step.atStore)
@@ -234,12 +245,86 @@ enum SimpleStatus {
         return Display(kind: .turn, title: step.title, detail: detail, attention: failure ?? blocked, note: note, locked: busy)
     }
 
+    /// 「ストアの状態を確認」などの結果を、失敗として（橙の理由で）出すか。応答にエラーがなくても、
+    /// この Mac で止まった理由があるとき、確かめられなかった項目があるときは、済んだように見せない。
+    static func resumeFailed(localIssue: String?, outcomes: [String?]) -> Bool {
+        localIssue != nil || outcomes.contains("unconfirmed")
+    }
+
+    /// ストア待ちの間の、自動の確認の言葉。既定はオフ。オンにするのは本人が押したときだけ。
+    struct Watch: Equatable, Sendable {
+        /// オフのときに出すボタン。オンなら nil。
+        let start: String?
+        /// いまの状態、または押すと何が起きるか。
+        let detail: String
+        /// オンのときに出す、やめるボタン。
+        let stop: String?
+        /// 読み取れなかったときの1文。
+        let trouble: String?
+    }
+
+    /// - Parameters:
+    ///   - next: 次に確認する時刻（予定。予測ではない）。
+    ///   - failed: このバージョンの前回の自動の確認が、読み取れずに終わったか。
+    ///   - issue: 自動の確認の全体が止まった理由。
+    static func watch(enabled: Bool, running: Bool, next: String, failed: Bool, issue: String?) -> Watch {
+        guard enabled else {
+            return Watch(start: "変わったら知らせる", detail: "開いている間、30分ごとに状態を読み取り、変わったら通知します。",
+                         stop: nil, trouble: nil)
+        }
+        let trouble = issue.flatMap(firstLine) ?? (failed ? "前回の自動の確認では、ストアを読み取れませんでした。" : nil)
+        return Watch(start: nil, detail: running ? "30分ごとに確認しています。いま確認中です。" : "30分ごとに確認しています。次は \(next)。",
+                     stop: "自動の確認をやめる", trouble: trouble)
+    }
+
+    /// 実機での確認の件数。配信エンジンの `testing.coverage` から読む。
+    struct Coverage: Equatable, Sendable {
+        let passed: Int
+        let planned: Int
+        /// 保留にした操作。
+        let held: Int
+        /// 保留を除いた、まだ合格していない操作。
+        let open: Int
+
+        /// ボタンの下の添え書き。残りも保留もなければ nil（全部合格なら出さない）。
+        var note: String? {
+            guard open > 0 || held > 0 else { return nil }
+            return "実機での確認　合格 \(passed)/\(planned)" + (open > 0 ? "・残り \(open)" : "") + (held > 0 ? "・保留 \(held)" : "")
+        }
+
+        /// 一覧の行に足す短い形。
+        var short: String { "実機 \(passed)/\(planned)" }
+    }
+
+    /// 計画がないとき、件数を読み取れないときは nil。数が付いていればそれを使い、なければ題名（「合格 a/b」）と
+    /// 残りの行（保留は末尾に「（保留）」）から読む。
+    static func coverage(title: String, remaining: [String], planned: Int? = nil, passed: Int? = nil,
+                         held: Int? = nil, open: Int? = nil) -> Coverage? {
+        let heldRows = remaining.filter { $0.hasSuffix("（保留）") }.count
+        if let planned, let passed {
+            guard planned > 0 else { return nil }
+            return Coverage(passed: passed, planned: planned, held: held ?? heldRows, open: open ?? remaining.count - heldRows)
+        }
+        guard let mark = title.range(of: "合格 ") else { return nil }
+        let numbers = title[mark.upperBound...].prefix { $0.isNumber || $0 == "/" }.split(separator: "/").compactMap { Int($0) }
+        guard numbers.count == 2, numbers[1] > 0 else { return nil }
+        return Coverage(passed: numbers[0], planned: numbers[1], held: held ?? heldRows, open: open ?? remaining.count - heldRows)
+    }
+
+    /// 画面に出す「やること」。コマンドの名前が入っている工程の文は、ふつうの言葉に言い換える。
+    static func plainTask(code: String, text: String) -> String {
+        guard code == "managed_publishing", text.contains("record-store-state") else { return text }
+        let look = text.contains("オンにし") ? "Play Consoleの「公開の概要」で、公開の管理をオンにします。"
+                                             : "Play Consoleの「公開の概要」で、公開の管理がオンかを確かめます。"
+        return look + "結果の記録は、この画面からはできません。AIアシスタントに頼んで記録します（24時間有効）。"
+    }
+
     /// ストアの管理画面の名前。
     static func storeName(platform: String) -> String {
         platform == "android" ? "Play Console" : "App Store Connect"
     }
 
-    /// ストアの画面でする工程のうち、済んだことをストアの読み取りで確かめるもの。開いた後のボタンは「終わった」にする。
+    /// ストアの画面でする工程のうち、済んだことをストアの読み取りで確かめるもの。開いた後は「外で済ませたので確認」を主ボタンにする。
     /// それ以外（見て記録する工程）は、今までと同じ記録のボタンを出す。
     static let confirmedByStore: Set<String> = [
         "registration", "store_connection", "distribution", "test_approval", "production_access", "store_build", "store_state",

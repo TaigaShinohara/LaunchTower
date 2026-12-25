@@ -367,27 +367,87 @@ struct SharedDeliveryView: View {
         }
     }
 
+    /// ウインドウ全体の知らせ。シンプル表示と詳細表示のどちらにも、同じ1つの欄に出す。
     @ViewBuilder private var continuity: some View {
-        if !busy, let release = selected, let result = reports[release.id] {
-            if let focusChoice, let checks = release.checks, !checks.isEmpty {
-                let open = checks.filter { !["pass", "not_applicable"].contains($0.state) }
-                if focusChoice == "checks" {
-                    Text("確認漏れの見直し　合格・対象外以外の項目は\(open.count)件です。詳細で確認できます。").font(.callout)
-                } else if let step = Self.orderedSteps(release, phase: currentPhase(release)).1 {
-                    Text((focusChoice == "starting" ? "まずここから　" : "いまの工程　") + step.title).font(.callout)
+        let running: JourneyActivity? = busy ? activity.flatMap { $0.state == .running ? $0 : nil } : nil
+        // 一覧が手元にないまま読めなかったときは、中央の「アプリ一覧を読み込めません」が正本。ここには重ねない。
+        let stale: String? = releases.isEmpty ? nil : listLoad.failure
+        let pendingStart = !registered.isEmpty && !busy && stale == nil
+        if pendingStart || selectionNote != nil || stale != nil || busy {
+            VStack(alignment: .leading, spacing: 6) {
+                if pendingStart {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("追加したバージョンが一覧に出ていません。一覧を読み直して点検を始めます。")
+                        Button("一覧を読み直す") { perform(["list"]) }
+                    }
+                }
+                if let selectionNote { Text(selectionNote) }
+                if let stale {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("一覧を読み直せませんでした。表示しているのは、前に読み込んだ一覧です。\n" + stale)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Button("一覧を読み直す") { perform(["list"]) }.disabled(busy)
+                    }
+                }
+                if let running {
+                    // 一覧がまだないとき（初回の読み込み）は、ほかのバージョンの話をしない。
+                    let rest: String? = releases.isEmpty ? nil : "終わると、次の操作を始められます。ほかのバージョンは見られます。"
+                    Text([runningTarget(running), running.text, rest].compactMap { $0 }.joined(separator: "　"))
+                } else if busy {
+                    // 裏の読み直し。終わった操作の文を、動いているように見せない。
+                    Text("一覧を読み直しています。")
                 }
             }
-            DisclosureGroup(result.reasons.first ?? "前回の点検結果・版と掲載文を確認") {
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    /// 知らせや結果に出す、バージョンの名前。管理用の ID は出さない。
+    private func releaseName(_ id: String, app: Bool = true) -> String {
+        guard let release = releases.first(where: { $0.id == id }) else { return GoReport.scope(id) }
+        let scope = "\(release.platformTitle)　\(release.version)（ビルド \(release.build)）"
+        return app ? "\(aliases[release.id] ?? release.app)　\(scope)" : scope
+    }
+
+    /// 実行中の操作の対象。見ているバージョンそのものなら省く（名前は画面の上に出ている）。
+    private func runningTarget(_ activity: JourneyActivity) -> String? {
+        if let id = activity.release { return id == selectedID ? nil : releaseName(id) }
+        guard activity.arguments.first == "go", let app = activity.arguments.dropFirst().first else { return nil }
+        if let selectedID, HandsFreeRun.app(of: selectedID) == app { return nil }
+        return releases.first { HandsFreeRun.app(of: $0.id) == app }.map { aliases[$0.id] ?? $0.app }
+    }
+
+    /// 関心に合わせた1行。点検の結果があるときだけ出す。
+    private func focusLine(_ release: SharedRelease, inSimple: Bool) -> String? {
+        guard !busy, reports[release.id] != nil, let focusChoice, let checks = release.checks, !checks.isEmpty else { return nil }
+        if focusChoice == "checks" {
+            let open = checks.filter { !["pass", "not_applicable"].contains($0.state) }.count
+            if open == 0 { return "合格していない項目はありません。" }
+            return "まだ合格していない項目が\(open)件あります。" + (inSimple ? "「詳細」で見られます。" : "")
+        }
+        guard let step = Self.orderedSteps(release, phase: currentPhase(release)).next else { return nil }
+        return (focusChoice == "starting" ? "まずここから: " : "いまの工程: ") + stepTitle(step)
+    }
+
+    /// 自動で進めた後の、バージョンごとの点検の結果。詳細表示の「次にすること」の下に置く。
+    /// 見出しは固定にする。次の一手は「次にすること」の1つだけ。
+    @ViewBuilder private func goResults(_ release: SharedRelease) -> some View {
+        if !busy, reports[release.id] != nil {
+            if let line = focusLine(release, inSimple: false) { Text(line).font(.callout).foregroundStyle(Color.subtle) }
+            DisclosureGroup("点検の結果を見る") {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         let ids = handsFree(release, toStore: false).targets
                         ForEach(ids, id: \.self) { id in
                             if let row = reports[id] {
-                                Text(id + (row.reasons.isEmpty ? "　停止理由の報告なし" : "　要確認")).bold()
+                                Text(releaseName(id, app: false) + (row.reasons.isEmpty ? "　停止理由の報告なし" : "　要確認")).bold()
                                 ForEach(Array((row.reasons + (row.details ?? [])).enumerated()), id: \.offset) { line in
                                     Text(line.element).textSelection(.enabled)
                                 }
-                                Button("この版だけ再点検…") {
+                                Button("このバージョンだけ再点検…") {
                                     var run = handsFree(release, toStore: false)
                                     run.only = id
                                     storeRun = run
@@ -396,22 +456,7 @@ struct SharedDeliveryView: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxHeight: 175)
-            }.padding(8)
-        }
-        if !registered.isEmpty, !busy {
-            Button("登録済みの版を一覧で確認して点検を始める") { perform(["list"]) }
-        }
-        if let selectionNote { Text(selectionNote).font(.callout) }
-        if let reason = listLoad.failure {
-            HStack {
-                Text("一覧は最新か確認できていません。操作の再送はせず、まず更新してください。"+reason).textSelection(.enabled)
-                Button("一覧を再読込") { perform(["list"]) }.disabled(busy)
-            }.padding(8)
-        }
-        if busy, let activity {
-            let target = activity.release ?? (activity.arguments.first == "go" ? activity.arguments.dropFirst().first : nil)
-            Text([target, activity.text, "終了後に次の処理を開始できます。ほかの版の閲覧は続けられます。"].compactMap { $0 }.joined(separator: "　"))
-                .font(.callout).padding(6)
+            }
         }
     }
     @State private var testEntry: TestEntryTarget?
@@ -425,6 +470,8 @@ struct SharedDeliveryView: View {
     @State private var message: String?
     /// 一覧を読めなかったときに message へ出した文。自動の読み直しで読めたら、この文だけを消す。
     @State private var listFailureNote: String?
+    /// 「ストアの状態を確認」などで、確かめられずに終わったときの結果の文。同じ文が出ている間だけ、失敗として見せる。
+    @State private var unconfirmedNote: String?
     /// message と buildLog がどの版の操作の結果か。版を問わない操作では nil。
     @State private var messageRelease: String?
     @State private var buildLog: String?
@@ -649,7 +696,7 @@ struct SharedDeliveryView: View {
     }
 
     private func detail(_ release: SharedRelease) -> String {
-        "\(release.platformTitle) · \(release.version) (\(release.build))" + (release.testing?.coverage.map { " · " + $0.title } ?? "") + (dates[release.id].map { " · 確認 " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
+        "\(release.platformTitle) · \(release.version) (\(release.build))" + (release.testing?.coverage?.rowNote.map { " · " + $0 } ?? "") + (dates[release.id].map { " · 確認 " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "")
     }
 
     private func detail(_ project: DeliveryProject) -> String {
@@ -882,17 +929,12 @@ struct SharedDeliveryView: View {
 
             VStack(spacing: 0) {
             continuity
-            if selected != nil { watchToggle }
+            // 自動確認の切り替えは詳細表示に置く。シンプル表示では、ストア待ちのときだけボタンの下に出す。
+            if selected != nil, !simple { watchToggle }
             if let release = simpleRelease {
                 if let review, review.releaseID == release.id, !busy {
                     reviewView(release, review)
                 } else {
-                    if let qa = release.testing?.coverage, currentPhase(release) == "test" {
-                        HStack {
-                            Text(qa.title)
-                            Button("実機の記録へ") { simple = false; move(to: "section-test") }
-                        }.padding(8)
-                    }
                     simpleStatus(release)
                 }
             } else {
@@ -1413,12 +1455,14 @@ struct SharedDeliveryView: View {
         let storeKey = askKey
         let shown: SimpleStatus.Step? = step.map { next in
             SimpleStatus.Step(title: [stepTitle(next), next.device].compactMap { $0 }.joined(separator: " · "),
-                              state: next.state, category: next.category, reason: next.reason, resumeWhen: next.resume_when,
+                              state: next.state, category: next.category, reason: next.reason,
+                              resumeWhen: SimpleStatus.plainTask(code: next.code, text: next.resume_when),
                               code: next.code, ask: ask, question: question,
                               atStore: (upcoming?.at_store ?? []).map { stepTitle(code: $0.code, title: $0.title) })
         }
         let flight: Flight? = phase.flatMap { release.workflow?.flight?[$0] }
-        let last = SimpleStatus.Last(message: visibleMessage, failed: visibleActivity?.state == .failed)
+        let last = SimpleStatus.Last(message: visibleMessage,
+                                     failed: visibleActivity?.state == .failed || (unconfirmedNote != nil && unconfirmedNote == visibleMessage))
         let display = SimpleStatus.display(release: release.id, busy: busy, running: running, askIntake: askIntake, step: shown,
                                            fallback: release.next, launched: flight?.state == "launched", phase: phase, last: last,
                                            handed: via, stage: stage, store: store, storeOpened: via == .console)
@@ -1463,20 +1507,30 @@ struct SharedDeliveryView: View {
                             .launchTowerCheckID("simple-ask-\(button.action.rawValue)")
                     }
                 }
-                FittingRow {
-                    if ask.text != nil, via == .copied {
-                        Button("外部に依頼した") { handoffData = handoffs.saving(.arranged, for: askKey) }
+                // 主のボタンの下は、目立たない1つのメニューにまとめる。中身と動きは変えない。
+                let arranges = ask.text != nil && via == .copied
+                let rechecks = !askButtons.contains(where: { $0.action == .done })
+                if arranges || via != .received || rechecks {
+                    Menu("ほかの操作") {
+                        if arranges {
+                            Button("外部に依頼した") { handoffData = handoffs.saving(.arranged, for: askKey) }
+                        }
+                        if via != .received {
+                            Button("成果を受け取った") { handoffData = handoffs.saving(.received, for: askKey) }
+                        }
+                        if rechecks {
+                            Button("外で済ませたので再点検") { recheck(release, code: step.code, key: askKey) }
+                        }
                     }
-                    if via != .received {
-                        Button("成果を受け取った") { handoffData = handoffs.saving(.received, for: askKey) }
-                    }
-                    if !askButtons.contains(where: { $0.action == .done }) {
-                        Button("外で済ませたので再点検") { recheck(release, code: step.code, key: askKey) }
-                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .foregroundStyle(Color.subtle)
+                    .launchTowerCheckID("simple-ask-more")
                 }
             } else if step?.code == "public_pages", question?.key != "pages_place" {
+                // 続きの質問が残っている間は「質問に答える…」が主ボタン。
                 Button("下書きと公開ページの確認…") { pagesRelease = release }
-                    .modifier(NextButtonLook(quiet: false))
+                    .modifier(NextButtonLook(quiet: question != nil))
                     .launchTowerCheckID("public-pages")
                 if let question { questionButtons(question, release: release) }
             } else if let question {
@@ -1496,7 +1550,49 @@ struct SharedDeliveryView: View {
             } else if step == nil {
                 Button("詳細を見る") { simple = false }.modifier(NextButtonLook(quiet: false))
             }
+            simpleExtras(release, phase: phase, waiting: display.kind == .waiting)
         }
+    }
+
+    /// シンプル表示で、ボタンの下に小さく添えるもの。要る場面でだけ出す。
+    @ViewBuilder private func simpleExtras(_ release: SharedRelease, phase: String?, waiting: Bool) -> some View {
+        if waiting { storeWatch(release) }
+        // 実機での確認は、テストの工程で、計画があり、残りか保留があるときだけ。全部合格なら出さない。
+        if phase == "test", let qa = release.testing?.coverage, let note = qa.counts?.note ?? qa.unreadNote {
+            HStack(spacing: 8) {
+                Text(note).foregroundStyle(Color.subtle)
+                Button("記録を見る") { simple = false; move(to: "section-test") }
+                    .buttonStyle(.borderless)
+                    .launchTowerCheckID("simple-test-records")
+            }
+            .font(.callout)
+        }
+        if let line = focusLine(release, inSimple: true) {
+            Text(line).font(.callout).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
+        }
+    }
+
+    /// ストア待ちの間の、自動の確認。既定はオフ。オンにするのはここを押したときだけで、押すと通知の許可を求める。
+    @ViewBuilder private func storeWatch(_ release: SharedRelease) -> some View {
+        let words = SimpleStatus.watch(enabled: monitor.enabled, running: monitor.running,
+                                       next: monitor.next.formatted(date: .omitted, time: .shortened),
+                                       failed: monitor.readings[release.id]?.failure != nil, issue: monitor.issue)
+        VStack(spacing: 6) {
+            if let start = words.start {
+                Button(start) { monitor.setEnabled(true) }
+                    .modifier(NextButtonLook(quiet: true))
+                    .launchTowerCheckID("simple-watch-start")
+            }
+            Text(words.detail).foregroundStyle(Color.subtle)
+            if let trouble = words.trouble { Text(trouble).foregroundStyle(Color.warning) }
+            if let stop = words.stop {
+                Button(stop) { monitor.setEnabled(false) }
+                    .buttonStyle(.borderless)
+                    .launchTowerCheckID("simple-watch-stop")
+            }
+        }
+        .font(.callout)
+        .multilineTextAlignment(.center)
     }
 
     private func reviewView(_ release: SharedRelease, _ current: InlineReview) -> some View {
@@ -1610,7 +1706,8 @@ struct SharedDeliveryView: View {
                 .modifier(NextButtonLook(quiet: !opened))
                 .launchTowerCheckID("simple-store-done")
             } else {
-                primaryButton(release, phase: phase, step: step)
+                // 開く前は「〜を開く」だけが主ボタン。開いた後は、済んだことを記録するほうが主になる。
+                primaryButton(release, phase: phase, step: step, quiet: !opened)
             }
         }
     }
@@ -1751,6 +1848,7 @@ struct SharedDeliveryView: View {
             .jumpHighlight(highlighted == "section-next")
             .id("section-next")
             .launchTowerCheckID("section-next")
+        goResults(release)
         DisclosureGroup("詳細と操作", isExpanded: $showDetails) {
             VStack(alignment: .leading, spacing: 18) {
                 moreDetails(release, phase: phase, steps: steps)
@@ -1789,9 +1887,14 @@ struct SharedDeliveryView: View {
             } else if let step {
                 Text([stepTitle(step), step.device].compactMap { $0 }.joined(separator: " · ")).font(.title3.bold())
                     .launchTowerCheckID("next-title-\(step.id)")
-                Text(step.reason).foregroundStyle(Color.subtle).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("やること: \(step.resume_when)").textSelection(.enabled)
+                // 理由ややることが空のときは、空の行や「やること:」だけの行を出さない。
+                if !step.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(step.reason).foregroundStyle(Color.subtle).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !step.resume_when.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("やること: \(SimpleStatus.plainTask(code: step.code, text: step.resume_when))").textSelection(.enabled)
+                }
                 primaryButton(release, phase: phase, step: step)
             } else {
                 Text(release.next ?? "").font(.title3.bold())
@@ -1976,8 +2079,9 @@ struct SharedDeliveryView: View {
                        "store_build", "store_state", "conditions_draft", "play_review_save", "play_edit_reconcile"].contains(step.code) {
                 Link("ストアの公式画面を開く", destination: console)
             } else {
-                // シンプル表示から押したときは、今までの画面に切り替えてから開く。
-                Button("詳細と操作を開く") { simple = false; showDetails = true }
+                // この場に割り当てたボタンがない工程（AIエージェントの番など）。作業の一覧を開き、その工程の行まで移る。
+                // シンプル表示から押したときは、詳細表示に切り替えてから移る。
+                Button("作業の一覧で見る") { simple = false; move(to: "section-tasks", step: step.id) }
             }
         }
         .modifier(NextButtonLook(quiet: quiet))
@@ -2468,11 +2572,12 @@ struct SharedDeliveryView: View {
             .launchTowerCheckID("list-retry")
     }
 
-    /// 一覧の読み込みに失敗した。案件が手元にあれば残して知らせ、なければ理由は中央の表示だけに出す。
+    /// 一覧の読み込みに失敗した。案件が手元にあれば残して上の欄で知らせ、なければ理由は中央の表示だけに出す。
     private func listFailed(_ reason: String) {
         listLoad.failed(reason)
-        message = releases.isEmpty ? nil : reason + "\n表示しているのは、前に読み込んだ一覧です。"
-        listFailureNote = message
+        // 理由は上の知らせの欄（案件がないときは中央）に出す。操作の結果の文には重ねない。
+        message = nil
+        listFailureNote = nil
     }
 
     private func perform(_ arguments: [String], onFinish: ((String?) -> Void)? = nil) {
@@ -2508,6 +2613,7 @@ struct SharedDeliveryView: View {
         }
         busy = true
         message = nil
+        unconfirmedNote = nil
         buildLog = nil
         let control = LaunchTowerCallControl()
         runningControl = control
@@ -2642,6 +2748,11 @@ struct SharedDeliveryView: View {
                 if arguments[0] == "resume" {
                     message = decoded.error ?? decoded.resume?.local_issue ?? decoded.resume?.message
                         ?? decoded.resume?.progress?.compactMap(\.message).first
+                    // 応答にエラーがなくても、確かめられなかった結果は済んだように見せない（シンプル表示で橙の理由にする）。
+                    if decoded.error == nil, let resumed = decoded.resume,
+                       SimpleStatus.resumeFailed(localIssue: resumed.local_issue, outcomes: (resumed.progress ?? []).map(\.outcome)) {
+                        unconfirmedNote = message
+                    }
                     if let result = decoded.resume { apply(result) }
                     return
                 }
@@ -2687,7 +2798,7 @@ struct SharedDeliveryView: View {
                     for row in report.releases ?? [] { reports[row.id] = row }
                     stopped = (report.releases ?? []).contains { !$0.reasons.isEmpty }
                     personTurn = (report.left?["person"] ?? []).contains { $0.optional != true }
-                    message = report.summary
+                    message = report.summary(viewing: selectedID, name: { releaseName($0) })
                 } else if arguments[0] == "verify-publication" {
                     message = decoded.error ?? decoded.message
                 } else if ["store-status", "review-draft", "draft", "upload-build"].contains(arguments[0]) ||

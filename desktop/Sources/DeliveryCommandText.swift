@@ -81,24 +81,51 @@ struct GoReport: Decodable, Sendable {
 
     var log: String? { releases?.flatMap { $0.progress ?? [] }.compactMap(\.log).first }
 
-    /// 画面に出す文。CLIのコマンド名は出さない。
-    var summary: String {
+    /// バージョンのID（`アプリ/配信先/バージョン/ビルド/トラック`）を、画面に出す形にする。読めないIDはそのまま返す。
+    static func scope(_ id: String) -> String {
+        let parts = id.split(separator: "/").map(String.init)
+        guard parts.count == 5 else { return id }
+        return "\(parts[1])　\(parts[2])（ビルド \(parts[3])）・\(parts[4])"
+    }
+
+    var summary: String { summary() }
+
+    /// 画面に出す文。CLIのコマンド名も、内部のIDも出さない。
+    /// 1行目は次の一手にする（シンプル表示は1行目だけを添える）。順は、この実行で止まった作業、ビルドの前に要るもの、
+    /// 残った作業の先頭（あなたの作業が先）。何もなければ「自動でできるところまで進めました。」。
+    /// - Parameters:
+    ///   - viewing: 見ているバージョンのID。止まったのが同じバージョンなら、名前を省く。
+    ///   - name: バージョンのIDを、アプリ名・配信先・バージョンの言葉にする。
+    func summary(viewing: String? = nil, name: (String) -> String = GoReport.scope) -> String {
         var lines: [String] = []
         let stopped = (releases ?? []).flatMap { $0.progress ?? [] }.filter { $0.outcome == "unconfirmed" }.compactMap(\.message)
         var seen = Set<String>()
         let reasons = stopped.filter { seen.insert($0).inserted }
-        lines.append(reasons.isEmpty ? "自動でできるところまで進めました。" : "自動で進めましたが、途中で止まった作業があります。")
-        if let build_held { lines[0] = build_held }
-        if let first = releases?.first(where: { !$0.reasons.isEmpty }), let reason = first.reasons.first {
-            lines[0] = first.id + "　止まった作業　" + reason
+        let setup = (left?["person"] ?? []).first { $0.code == "mac_setup" }
+        var setupLeads = false
+        if let reason = reasons.first {
+            let owner = releases?.first { ($0.progress ?? []).contains { $0.outcome == "unconfirmed" && $0.message == reason } }?.id
+            let prefix = owner.flatMap { $0 == viewing ? nil : name($0) + "　" } ?? ""
+            lines.append(prefix + "止まった作業　" + reason)
+        } else if let build_held {
+            lines.append(build_held)
+        } else if let setup {
+            lines.append("先に用意するもの: \(setup.title)")
+            setupLeads = true
+        } else if let next = (left?["person"] ?? []).first(where: { $0.optional != true }) {
+            lines.append("次は あなた: \(next.title)")
+        } else if let next = (left?["agent"] ?? []).first(where: { $0.optional != true }) {
+            lines.append("次は AIエージェント: \(next.title)")
+        } else {
+            lines.append("自動でできるところまで進めました。")
         }
-        lines += reasons.map { "・" + $0 }
+        lines += reasons.dropFirst().map { "・" + $0 }
         // ビルドの前に本人が用意するもの（サインイン・証明書）は、何なのかと手順まで出す。
-        for item in left?["person"] ?? [] where item.code == "mac_setup" {
-            lines.append("先に用意するもの: \(item.title)")
+        for (index, item) in (left?["person"] ?? []).filter({ $0.code == "mac_setup" }).enumerated() {
+            if !(setupLeads && index == 0) { lines.append("先に用意するもの: \(item.title)") }
             lines += [item.why, item.do.map { "手順: " + $0 }].compactMap { $0 }
         }
-        if let build_held { lines.append(build_held) }
+        if let build_held, !reasons.isEmpty { lines.append(build_held) }
         for (side, label) in [("person", "あなたの作業"), ("agent", "AIエージェントの作業"), ("store", "ストアの処理待ち")] {
             let titles = (left?[side] ?? []).filter { $0.optional != true }.map(\.title)
             guard !titles.isEmpty else { continue }
@@ -134,11 +161,7 @@ struct HandsFreeRun: Identifiable, Equatable, Sendable {
     static let message = "点検とビルドの後、ストアへビルドをアップロードし、下書きを保存します。保存済みの承認があっても、審査への提出・公開はしません。"
 
     var scope: String {
-        let rows = targets.filter { only == nil || $0 == only }.map { id in
-            let parts = id.split(separator: "/").map(String.init)
-            guard parts.count == 5 else { return id }
-            return "\(parts[1])　\(parts[2])（ビルド \(parts[3])）・\(parts[4])"
-        }
+        let rows = targets.filter { only == nil || $0 == only }.map(GoReport.scope)
         return "対象は\(rows.count)件です。ほかの版は含みません。\n" + rows.joined(separator: "\n")
     }
 

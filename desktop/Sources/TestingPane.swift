@@ -2,7 +2,28 @@ import AppKit
 import SwiftUI
 
 struct SharedTesting: Decodable, Sendable {
-    struct Coverage: Decodable, Sendable { let title: String; let remaining: [String] }
+    struct Coverage: Decodable, Sendable {
+        let title: String
+        let remaining: [String]
+        /// 件数。古い出力にはない（そのときは題名と残りの行から読む）。
+        let planned: Int?
+        let passed: Int?
+        let held: Int?
+        let open: Int?
+
+        /// 計画がないとき、件数を読み取れないときは nil。
+        var counts: SimpleStatus.Coverage? {
+            SimpleStatus.coverage(title: title, remaining: remaining, planned: planned, passed: passed, held: held, open: open)
+        }
+
+        private var noPlan: Bool { planned == 0 || title.hasSuffix("計画なし") }
+
+        /// 件数を読み取れないが、残りがあるときの添え書き（配信エンジンの題名のまま）。
+        var unreadNote: String? { counts == nil && !noPlan && !remaining.isEmpty ? title : nil }
+
+        /// 一覧の行に足す短い形。計画がなければ何も足さない。
+        var rowNote: String? { counts?.short ?? (noPlan ? nil : title) }
+    }
     var coverage: Coverage?
     let channel: String
     let invite: String?
@@ -154,9 +175,15 @@ struct TestingPane: View {
             .onChange(of: testing.invite) { _, _ in copied = false }
             if let next = nextStage {
                 Text("次に記録する項目").font(.callout).foregroundStyle(Color.subtle)
+                if stageSettled(next), let open = openOperations {
+                    // 記録は合格だけでも、計画した操作や端末が残っている。
+                    Text("計画した操作が、あと\(open.count)件残っています。次: \(open.next)").textSelection(.enabled)
+                }
                 stageRow(next)
+            } else if let held = testing.coverage?.counts?.held, held > 0 {
+                Text("保留にした操作が\(held)件あります。ほかの記録は、すべて確認済みです。").foregroundStyle(Color.subtle)
             } else {
-                Text("5つの項目はすべて確認済みです。").foregroundStyle(Color.subtle)
+                Text("記録のある項目は、すべて確認済みです。").foregroundStyle(Color.subtle)
             }
             DisclosureGroup(otherStagesTitle, isExpanded: $showOtherStages) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -184,11 +211,24 @@ struct TestingPane: View {
         }
     }
 
+    /// 記録が1件以上あり、どれも合格の項目。
+    private func stageSettled(_ stage: TestStage) -> Bool {
+        let items = testing.stages[stage.rawValue] ?? []
+        return !items.isEmpty && !items.contains { $0.outcome != "pass" || $0.identityUnconfirmed == true }
+    }
+
+    /// 計画した操作のうち、保留を除いてまだ合格していないもの。件数と、その先頭（端末 · 操作）。
+    private var openOperations: (count: Int, next: String)? {
+        guard let coverage = testing.coverage else { return nil }
+        let rows = coverage.remaining.filter { !$0.hasSuffix("（保留）") }
+        let open = coverage.counts?.open ?? rows.count
+        guard let first = rows.first, open > 0 else { return nil }
+        return (open, first)
+    }
+
+    /// 5項目の記録がそろっていても、計画した操作が残っている間は「すべて確認済み」と言わず、操作確認を次の項目にする。
     private var nextStage: TestStage? {
-        TestStage.allCases.first { stage in
-            let items = testing.stages[stage.rawValue] ?? []
-            return items.isEmpty || items.contains { $0.outcome != "pass" || $0.identityUnconfirmed == true }
-        }
+        TestStage.allCases.first { !stageSettled($0) } ?? (openOperations == nil ? nil : .qa)
     }
 
     private var otherStagesTitle: String {
