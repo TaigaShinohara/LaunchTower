@@ -6,6 +6,19 @@
 
 旧称は StoreGate です。CLI は `delivery/launchtower.py` で、環境変数は `LAUNCHTOWER_` で始まります。旧名の `delivery/storegate.py` と `STOREGATE_` の変数も、新しい名前が未設定のあいだは同じ意味で動きます。保存先は `~/Library/Application Support/LaunchTower` になりました（下の「保存先の移行」）。リポジトリの名前は `LaunchTower` です。
 
+エンジンは次のファイルに分かれています。`launchtower.py` から同じ名前で使えます。
+
+| ファイル | 受け持つこと |
+|---|---|
+| `delivery/launchtower.py` | コマンドの実行、点検、ビルド、ストアへの依頼 |
+| `delivery/cli_parser.py` | コマンドとオプションの定義、`--help` の文 |
+| `delivery/ledger.py` | 台帳（SQLite）の読み書き |
+| `delivery/readings.py` | ストアで読み取った値と、本人が確かめた条件 |
+| `delivery/registration.py` | アプリの設定の検査と登録 |
+| `delivery/submission.py` | 承認の範囲、応答がない依頼、差し戻し、公開の計画 |
+
+新しいファイルを足したら、`desktop/build.sh` の一覧にも加えます。`delivery/test_bundle.py` が漏れを見つけます。
+
 ## ビルド、配布、画面の確認
 
 配布用のディスクイメージは `bash desktop/package.sh` で作ります（出力は `desktop/.dist/`、普段使いの `.build` には触れません）。署名と公証は、本人のキーチェーンにある証明書の名前を `LAUNCHTOWER_SIGN_IDENTITY` に、`xcrun notarytool store-credentials` で保存したプロファイル名を `LAUNCHTOWER_NOTARY_PROFILE` に入れたときだけ行います。未設定なら仮の署名で、受け取った人の Mac は初回に止めます（開き方は入れ方の手順にあります）。GitHubでリリースを公開すると、`.github/workflows/desktop-dmg.yml` が仮の署名のディスクイメージを作って、そのリリースに添付します。

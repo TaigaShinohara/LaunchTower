@@ -1,0 +1,433 @@
+"""What happens around a submission: what an approval covers, a lost answer, a returned version, and the publication plan.
+
+The requests themselves are sent by dispatch_store in launchtower.py."""
+import heapq
+import json
+from datetime import datetime, timedelta, timezone
+
+import privacy_text
+import standing
+from approval import approved_sections, changes_since
+from intake import WORLDWIDE
+from lazy import LazyModule
+from ledger import fingerprint, history, now, observe, record, save_config, save_operation, saved_setting
+from readings import READ_OUTCOME, READ_STATE, readback_scope, readback_subjects, saved_apple_results, saved_conditions
+from workflow import PUBLISHED, REVIEW_APPROVED, REVIEW_REJECTED, REVIEW_WAIT, SUBMISSION_READY
+
+apple_results = LazyModule("apple_results")
+
+
+def discard_play_edits(db, release, adapter, keep=None):
+    """Throw away every uncommitted Play edit the ledger holds for the release except `keep` (a digest).
+    These are staged only and were never committed, so this never touches what is published. Returns how many were thrown away."""
+    gone = 0
+    for row in history(db, release, "play-edit"):
+        if row["digest"] == keep or row["state"] == "discarded":
+            continue
+        edit = json.loads(row["data"]).get("edit")
+        if edit:
+            adapter.discard_edit(edit)
+        save_operation(db, release, "play-edit", row["digest"], "discarded", {"edit": edit} if edit else {})
+        gone += 1
+    return gone
+
+
+OPEN_REQUEST = ("running", "unknown", "requested")
+PLAY_REJECTED = "RELEASE_LIFECYCLE_STATE_NOT_APPROVED"
+
+
+def play_return(db, target, release):
+    """Keep a rejection through draft edits, but never across a later review or another target."""
+    if release["track"] != "production":
+        return None
+    owner = (release["id"], readback_scope(target))
+    if not db.execute(f"SELECT 1 FROM readbacks WHERE release=? AND scope=? AND kind='production_store' AND {READ_STATE}=? LIMIT 1",
+                      (*owner, PLAY_REJECTED)).fetchone():
+        return None
+    subjects = [subject for kind, subject in readback_subjects(db, *owner) if kind == "production_store"]
+    # Read from the newest backwards and only as far as the loop goes, however many readings there are.
+    rows = heapq.merge(*(db.execute(f"""SELECT id,data FROM readbacks WHERE release=? AND scope=? AND kind='production_store'
+                                        AND subject=? AND {READ_OUTCOME}='observed' ORDER BY id DESC""", (*owner, subject))
+                         for subject in subjects), key=lambda row: row["id"], reverse=True)
+    rejected = None
+    for row in rows:
+        fact = json.loads(row["data"])
+        if (fact.get("source") not in {"play_api", "play_screen"} or fact.get("play_track") != "production"
+                or fact.get("version") != release["version"] or fact.get("build", fact.get("versionCode")) != release["build"]):
+            continue
+        status = fact.get("state")
+        if status == PLAY_REJECTED:
+            rejected = row["id"]
+        elif rejected or status in REVIEW_WAIT | REVIEW_APPROVED | PUBLISHED:
+            break
+    if rejected:
+        return {"stage": "rejected", "version_state": PLAY_REJECTED, "submission": rejected, "submitted_at": None}
+
+
+def latest_rejection_note(db, target, release):
+    notes = history(db, release, "rejection-note")
+    if notes:
+        data = json.loads(notes[0]["data"])
+        if data.get("returned") and data["returned"] == returned_submission(db, target, release):
+            return data
+
+
+def returned_submission(db, target, release):
+    """What identifies the return from review that the last store reading shows, or None when it shows none."""
+    if release["platform"] == "android":
+        return play_return(db, target, release)
+    found = (saved_apple_results(db, target, release) or {}).get("review") or {}
+    if found.get("stage") not in ("rejected", "withdrawn"):
+        return None
+    submission = found.get("submission") or {}
+    return {"stage": found["stage"], "version_state": found.get("version_state"),
+            "submission": submission.get("id"), "submitted_at": submission.get("submitted_at")}
+
+
+def rejection_fix(db, target, release):
+    """The recorded answer to the return from review that is open now, or None. Sending the version again uses it up, so a
+    second rejection needs its own."""
+    current = returned_submission(db, target, release)
+    rows = history(db, release, "rejection-fix")
+    if not current or not rows:
+        return None
+    sent = any(row["state"] in OPEN_REQUEST for row in history(db, release, "submit"))
+    if rows[0]["state"] != "recorded" and not (rows[0]["state"] == "used" and sent):
+        return None
+    data = json.loads(rows[0]["data"])
+    same = all(data["returned"][key] == current[key] for key in ("submission", "submitted_at"))
+    return data if same else None
+
+
+def turn_fix(db, release, before, after):
+    """Move the newest recorded fix between `recorded` and `used`."""
+    rows = history(db, release, "rejection-fix")
+    if rows and rows[0]["state"] == before:
+        save_operation(db, release, "rejection-fix", rows[0]["digest"], after, json.loads(rows[0]["data"]))
+
+
+def open_guidelines(db, release):
+    """The guideline numbers noted for this version since its last resubmission. A rebuilt version has its own ID, so the
+    notes of every build of the same version count."""
+    prefix = "/".join(release[name] for name in ("app", "platform", "version")) + "/"
+    rows = list(db.execute("SELECT action,state,time,data FROM operations WHERE substr(release,1,?)=? AND action IN ('rejection-note','rejection-fix')",
+                           (len(prefix), prefix)))
+    sent = max((row["time"] for row in rows if row["action"] == "rejection-fix" and row["state"] == "used"), default="")
+    return sorted({json.loads(row["data"])["guideline"] for row in rows if row["action"] == "rejection-note" and row["time"] > sent})
+
+
+def record_rejection_fix(db, target, release, fixed):
+    """Record what was changed after a rejection, which lets the drafts and the resubmission go on. It sends nothing: the
+    resubmission still needs the person's approval of this version."""
+    fixed = (fixed or "").strip()
+    if not fixed or len(fixed) > 2000:
+        raise ValueError("直した内容を2000文字以内で書いてください。")
+    privacy_text.refuse(fixed, "直した内容")
+    returned = returned_submission(db, target, release)
+    if not returned:
+        raise ValueError(f"この版の差し戻しを、最新のストア照会で確認できません。先に resume {release['id']} --phase production --store を実行してください。")
+    note = latest_rejection_note(db, target, release) or {}
+    play = release["platform"] == "android"
+    if play and not note:
+        raise ValueError("Play Console で今回の指摘を確認し、先に --note で要点を記録してください。")
+    guidelines = [] if play else open_guidelines(db, release)
+    if not play and returned["stage"] == "rejected" and not guidelines:
+        raise ValueError("先に、App Reviewのメッセージにある指摘番号を --guideline で記録してください。")
+    for row in history(db, release, "submit"):
+        if row["state"] in (*OPEN_REQUEST, "received"):
+            save_operation(db, release, "submit", row["digest"], "closed_by_rejection", {
+                **json.loads(row["data"]), "closed_by": returned["version_state"], "closed_at": now()})
+    for row in history(db, release, "review-draft"):
+        # The version has to be put back into the submission, even when the listing did not change.
+        save_operation(db, release, "review-draft", row["digest"], "closed_by_rejection", {})
+    save_operation(db, release, "rejection-fix", fingerprint([returned, guidelines, fixed, now()]), "recorded",
+                   {"returned": returned, "guidelines": guidelines, "fixed": fixed, "note": note.get("note"), "recorded_at": now()})
+    return {"state": "fix_recorded", "guidelines": guidelines, "fixed": fixed,
+            "next": "下書きの保存と再提出の準備へ進めます（resume）。再提出は、この版の確認票を本人が承認してから行います。"}
+
+
+def reconcile_requests(db, release, remote, reconciled):
+    received = []
+    for action in ("submit", "publish"):
+        for previous in history(db, release, action):
+            if previous["state"] not in {"running", "unknown", "requested"}:
+                continue
+            details = json.loads(previous["data"])
+            if reconciled(action, details["before"], remote, release, details):
+                save_operation(db, release, action, previous["digest"], "received", details)
+                received.append(action)
+    return received
+
+
+REVIEW_STAGES = (("rejected", REVIEW_REJECTED), ("in_review", {"IN_REVIEW"}), ("waiting", REVIEW_WAIT),
+                 ("approved", REVIEW_APPROVED), ("published", PUBLISHED), ("draft", SUBMISSION_READY))
+REVIEW_NEXT = {
+    "draft": "審査にはまだ送信されていません。",
+    "waiting": "Appleの審査待ちです。対応は不要です。時間をおいて再確認してください。",
+    "in_review": "審査中です。対応は不要です。",
+    "approved": "承認されました。公開方法が手動なら、公開の承認(publish)が必要です。",
+    "published": "公開されています。ストアページで版と配信地域を確認してください。",
+    "rejected": "差し戻されました。理由はApp Store ConnectのResolution Centerとメールで確認し、"
+                "record-rejection で指摘番号を記録すると、該当する修正案を表示します。直したら --fixed で内容を記録すると、再提出の準備へ進めます。",
+    "unknown": "状態を判定できません。App Store Connectの公式画面で確認してください。",
+}
+
+
+def review_stage(state):
+    return next((name for name, states in REVIEW_STAGES if state in states), "unknown")
+
+
+def review_watch(db, release, adapter):
+    """Read where App Review stands and report what changed since the last look. Safe to poll."""
+    remote = adapter.status(release)
+    if not remote.get("version_id"):
+        return {"state": "registration_required", "changed": False, "next": REVIEW_NEXT["unknown"]}
+    observed = {"version_state": remote["state"], "submission_state": adapter.review_submission_state(remote),
+                "build": remote.get("build")}
+    stage = review_stage(remote["state"])
+    seen = history(db, release, "review-watch")
+    key = fingerprint(observed)
+    changed = not seen or seen[0]["digest"] != key
+    previous = json.loads(seen[0]["data"]) if seen else None
+    if changed:
+        save_operation(db, release, "review-watch", key, "observed", {**observed, "stage": stage, "observed_at": now()})
+    result = {"state": stage, "observed": observed, "changed": changed, "next": REVIEW_NEXT[stage],
+              "previous": {name: previous.get(name) for name in ("version_state", "submission_state", "observed_at")}
+              if previous else None}
+    if stage == "rejected":
+        result["rejection_notes"] = [{name: json.loads(row["data"]).get(name) for name in ("guideline", "note", "patterns")}
+                                     for row in history(db, release, "rejection-note")]
+    return result
+
+
+def standing_approval(db, target, release, grant=None, revoke=False):
+    """Show, grant or revoke the owner's standing approval. Granting needs the confirmation of the exact statement and
+    terms shown, so it cannot be given without having been displayed for the current terms."""
+    identifier = standing.setting_id(release)
+    saved = saved_setting(db, identifier)
+    if revoke:
+        if saved:
+            with db:
+                db.execute("DELETE FROM settings WHERE id=?", (identifier,))
+        return {"state": "revoked" if saved else "off", "app": release["app"], "platform": release["platform"]}
+    problem = standing.cannot_grant(target, release)
+    terms = standing.terms(target, release)
+    confirmation = fingerprint([identifier, standing.STATEMENT, terms])
+    if grant is not None:
+        if problem:
+            raise ValueError(problem)
+        if grant != confirmation:
+            raise ValueError("表示した文面と条件が、いまの内容と一致しません。表示し直して本人に確認してください。")
+        saved = {"id": identifier, "terms": terms, "statement": list(standing.STATEMENT), "granted_at": now()}
+        save_config(db, "settings", saved)
+    current = bool(saved and saved["terms"] == terms and not problem)
+    return {"state": "on" if current else "void" if saved else "off", "app": release["app"], "platform": release["platform"],
+            "statement": list(standing.STATEMENT), "terms": {standing.TERMS[key]: value for key, value in terms.items()},
+            **({"granted_at": saved["granted_at"]} if saved else {}),
+            **({"problem": problem} if problem else {"confirmation": confirmation} if not current else {})}
+
+
+def listing_draft_digest(target, keys, images):
+    return fingerprint([readback_scope(target), keys["metadata"], images])
+
+
+def saved_listing_draft(db, target, release, keys, images):
+    """The record of the last `draft` that saved the current listing, or None. `required` names what it could not send."""
+    digest_now = listing_draft_digest(target, keys, images)
+    row = next((row for row in history(db, release, "listing-draft") if row["digest"] == digest_now), None)
+    return json.loads(row["data"]) if row else None
+
+
+# The audits that follow the whole app tree. Each has to pass again before anything is sent, so an approval does not hang
+# on them: a README edit changes their keys and nothing of what is submitted.
+AUDIT_KEYS = {"source", "build_preflight", "finding_review"}
+
+
+def approved_view(db, release, action, summary, sections):
+    """What an approval is tied to: the summary without what a new reading or an audit of the same build changes."""
+    before = summary["before"]
+    return {**{key: value for key, value in summary.items() if key != "approval_packet_sha256"},
+            "before": {key: before.get(key) for key in ("app", "platform", "version_id", "build", "build_id", "release_type")},
+            "evidence": {key: value for key, value in summary["evidence"].items() if key not in AUDIT_KEYS},
+            "approved_packet_sha256": fingerprint(approved_sections(sections)),
+            # An approval ends with the submission it was for, even when nothing else changed after a rejection.
+            "returned": sum(row["state"] == "closed_by_rejection" for row in history(db, release, action))}
+
+
+# How long a request without an answer is left alone before the store's "not sent" is believed. Launch Tower's own margin:
+# Apple states no time. Sending again names the same review submission, so it cannot create a second one.
+RESEND_AFTER = timedelta(minutes=10)
+# The same for a build, by how the Transporter run ended. The run itself is cut off after an hour, and Apple's help names
+# 24 hours in processing as the point where something may be wrong (view-builds-and-metadata, read 2026-12-16).
+UPLOAD_AGAIN_AFTER = {"requested": timedelta(hours=24)}
+UPLOAD_CUT_OFF = timedelta(hours=1)
+
+
+def earlier_upload(db, release, adapter, platform, row):
+    """What became of an earlier upload of this build that shows no build in the store. Returns `processing` while Apple
+    has it and `resend` when it never arrived. Raises when Apple refused it, or while it is too early to tell."""
+    seen = apple_results.build_upload(adapter, release, platform)
+    if seen["lookup"] == "unconfirmed":
+        raise ValueError("前回の投入がAppleに届いたかを読み取れません。App Store Connectのビルドのアップロード欄を確認してください。")
+    if seen.get("state") in ("PROCESSING", "COMPLETE"):
+        return "processing"
+    if seen.get("state") == "FAILED" and row["state"] != "failed":
+        save_operation(db, release, "upload-build", row["digest"], "failed", {"upload": seen["id"]})
+        reasons = "／".join(" ".join(filter(None, (item["code"], item["description"]))) for item in seen["errors"])
+        raise ValueError("Appleがこのビルドを受け付けませんでした。" + (f"理由: {reasons}。" if reasons else "理由はApp Store Connectで確認してください。")
+                         + "直してビルドし直せば、同じビルド番号で投入できます。")
+    if row["state"] == "failed":
+        return "resend"
+    left = (datetime.fromisoformat(row["time"]) + UPLOAD_AGAIN_AFTER.get(row["state"], UPLOAD_CUT_OFF) - datetime.now(timezone.utc))
+    if left > timedelta(0):
+        raise ValueError(f"前回の投入は、まだAppleに届いたと確認できません。反映の遅れと区別するため、あと{int(left.total_seconds() // 60) + 1}分待ってから"
+                         "同じ操作をやり直してください。届いていなければ、同じビルドを投入し直します。")
+    return "resend"
+
+
+def submission_outcome(adapter, details, remote):
+    """The store's own word on an earlier submit request, or None when the adapter has none. `draft`: it was not sent."""
+    read = getattr(adapter, "submission_outcome", None)
+    # Google Play names a release by its track and has no version ID.
+    return read(details, remote.get("version_id")) if read and (remote.get("version_id") or remote.get("track")) else None
+
+
+def never_sent(row, details, remote, outcome):
+    """True when the store still holds the submission as a draft, unchanged, long enough after the request.
+    Raises while it is too early to tell."""
+    from stores import StoreError
+    before = details.get("before") or {}
+    if outcome != "draft" or any(before.get(key) != remote.get(key) for key in ("app", "version_id", "build")):
+        return False
+    left = datetime.fromisoformat(row["time"]) + RESEND_AFTER - datetime.now(timezone.utc)
+    if left > timedelta(0):
+        raise StoreError(f"応答を受け取れず、ストアにはまだ反映されていません。反映の遅れと区別するため、あと{int(left.total_seconds() // 60) + 1}分待ってから"
+                         "同じ操作をやり直してください。反映されないままなら、同じ承認で送り直します。")
+    return True
+
+
+def rejected_since(action, details, remote, release, outcome=None):
+    """True when the store shows this same version rejected, so an earlier submit request of it has ended."""
+    before = details.get("before") or {}
+    if before.get("state") in REVIEW_REJECTED and outcome not in ("rejected", "ended"):
+        # It was sent from a rejected state, so that state alone does not tell a new rejection from a late update.
+        return False
+    if action != "submit" or remote.get("state") not in REVIEW_REJECTED:
+        return False
+    if before.get("version_id") and remote.get("version_id") and before["version_id"] != remote["version_id"]:
+        return False
+    return not remote.get("build") or str(remote["build"]) == str(release["build"])
+
+
+def apple_regions(territories):
+    by_id = {identifier: code for code, identifier in standing.ISO3.items()}
+    if not territories or any(item not in by_id for item in territories):
+        raise ValueError("Appleの全配信地域を二文字コードに対応づけられません。公式画面で地域を確認してください。")
+    return sorted({by_id[item] for item in territories})
+
+
+def publication_plan(db, target, release, conditions, previous, live=None):
+    """Keep the observed storefront list independent of the release terms. Never silently narrow a previous check."""
+    excluded = release.get("region_excludes", [])
+    worldwide = release.get("region_scope") == WORLDWIDE
+    named = release.get("regions", [])
+    frozen = previous.get("regions") or []
+    source, observed = "release", None
+    regions = named
+    issue = None
+    if worldwide:
+        source = "play_console" if target["platform"] == "android" else "app_store_connect"
+        entry = conditions.get("regions" if source == "play_console" else "apple_territories", {})
+        observed = entry.get("observed_at")
+        value = entry.get("value")
+        regions = []
+        if live is not None:
+            regions, observed = apple_regions(live), now()
+        elif source == "app_store_connect" and frozen and (
+                not entry or (previous.get("regions_observed_at") or "") >= (entry.get("unavailable_since") or observed or "")):
+            regions, observed = frozen, previous.get("regions_observed_at")
+        elif isinstance(value, list) and not entry.get("unavailable_since"):
+            if source == "play_console":
+                regions = sorted(set(value))
+            elif value:
+                try:
+                    regions = apple_regions(value)
+                except ValueError as exc:
+                    issue = str(exc)
+        if source == "app_store_connect":
+            for action in ("publish", "submit"):
+                sent = next((json.loads(row["data"]) for row in history(db, release, action)
+                             if row["state"] in ("requested", "received")), {})
+                if sent.get("store_territories") and sent.get("store_id") == target.get("store_id"):
+                    try:
+                        approved = apple_regions(sent["store_territories"])
+                        if regions and regions != approved:
+                            issue = "送信時と現在の配信地域が異なります。公式画面で地域を照合してください。"
+                        if not regions and not entry:
+                            regions, source = approved, "sent"
+                    except ValueError as exc:
+                        issue = str(exc)
+                    break
+        if (named and regions != named) or (frozen and regions and regions != frozen):
+            issue = "前回の確認対象とストアの国一覧が異なります。全対象国を再照合してください。"
+        if not regions:
+            issue = issue or "配信対象国は未確定です。ストアの配信地域を読み戻してください。"
+    if set(regions) & set(excluded):
+        issue = "除外予定の国がストアで選択されています。配信地域を確認してください。"
+    rows = dict(previous.get("countries", {}))
+    for code in excluded:
+        rows[code] = {"state": "excluded"}
+    for code in regions:
+        rows.setdefault(code, {"state": "pending"})
+    return {"regions": regions, "countries": rows, "region_source": source, "regions_observed_at": observed,
+            "worldwide": worldwide, "issue": issue}
+
+
+def publication_input(db, target, release, digest, adapter=None):
+    if release["track"] != "production":
+        raise ValueError("公開の確認は本番配信の版で行ってください。")
+    previous = observe(db, release, "publication", digest, "")
+    live = adapter.configured_territories() if adapter and release.get("region_scope") == WORLDWIDE else None
+    plan = publication_plan(db, target, release, saved_conditions(db, target, release), previous, live)
+    if plan["issue"] or not plan["regions"]:
+        raise ValueError(plan["issue"] or "公開状況を照会する前に配信地域を登録してください。")
+    return plan
+
+
+def save_publication(db, target, release, digest, plan, source, remote, *, storefronts=None, problem=None):
+    missing = [code for code in plan["regions"] if plan["countries"][code]["state"] != "confirmed"]
+    passed = bool(plan["regions"]) and not (missing or problem or plan["issue"])
+    message = problem or (f"入手を未確認の地域（残り{len(missing)}件）: {', '.join(missing)}。" if missing else
+                          f"全{len(plan['regions'])}地域で版 {release['version']} の公開を確認しました。")
+    data = {**plan, "message": message, "source": source, "remote": remote, "target": readback_scope(target)}
+    if storefronts is not None:
+        data["storefronts"] = storefronts
+    record(db, release, "publication", digest, "pass" if passed else "blocked", data)
+    return {"state": "verified" if passed else "unconfirmed", **data}
+
+
+def review_summary(db, release, sections, baseline):
+    """Summarize the local packet only. Live terms are read again before approval."""
+    fields = next(item["rows"] for item in sections if item["id"] == "release")
+    values = {row["label"]: row["value"] for row in fields}
+    rows = [{"label": "提出先", "value": values["対象"].removesuffix(" · production")},
+            {"label": "予定地域", "value": values["予定地域"]},
+            {"label": "価格", "value": "無料" if values["価格"] == "free" else values["価格"]},
+            {"label": "公開方式", "value": values["公開方式"]}]
+    effect = next(row["value"] for item in sections if item["id"] == "store"
+                  for row in item["rows"] if row["label"] == "操作")
+    if release.get("publication") == "manual" and release["platform"] != "android":
+        effect = "審査に通った後、公開には別の承認が必要です。"
+    approvals = history(db, release, "authorization-submit")
+    prior = json.loads(approvals[0]["data"]).get("sections") if approvals else None
+    if prior:
+        source = "前回の承認"
+    else:
+        prior = baseline.get("sections")
+        source = "保存した比較基準" if prior else None
+
+    def local(items):
+        return approved_sections([item for item in items if item["id"] != "live_terms"])
+
+    return {"rows": rows, "effect": effect, "source": source,
+            "changes": changes_since(local(prior), local(sections)) if prior else []}
