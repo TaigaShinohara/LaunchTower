@@ -125,9 +125,9 @@ A macOS job marked cancelled with no steps got no runner from GitHub. That run c
 
 ## Cutting a release
 
-1. Set the new version in `VERSION`, in the `version` field of `data/rejection-patterns.json` and `data/regulatory-deadlines.json`, and in `version` of `CITATION.cff`, and add the day of the release there as `date-released`. `python3 scripts/validate.py` fails until all four agree.
+1. Set the new version in `VERSION`, in the `version` field of every file in `data/` that has one, and in `version` of `CITATION.cff`, and add the day of the release there as `date-released`. `python3 scripts/validate.py` fails until they all agree.
 2. Rename `## Unreleased` in `CHANGELOG.md` to the version and date, and start a new empty `## Unreleased` above it. When the file grows long, move the oldest versions to a file of their own and link it, as `CHANGELOG-2.4.0-AND-EARLIER.md` does.
-3. After the pull request is merged, tag the merge commit `v<version>` and publish a GitHub release whose notes are that changelog section.
+3. After the pull request is merged, tag the merge commit `v<version>` and publish a GitHub release whose notes are that changelog section. When the section is longer than GitHub accepts (125,000 characters), write a short summary and link to it. Run the Desktop disk image workflow by hand first, so that the release does not go out without its disk image.
 
 Use a major version when a change breaks something people rely on, such as a licence change or a new exit code.
 

@@ -109,7 +109,7 @@ bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh "/path/to/yo
 
 ## Macアプリ（Launch Tower Desktop）
 
-準備の状況を日本語の画面で進めるMacアプリがありますが、ダウンロードできる配布物はまだありません。公開した後の手順は[入れ方](https://github.com/TaigaShinohara/LaunchTower/blob/main/desktop/INSTALL.md)に、画面の言葉は[用語集](GLOSSARY.md)にあります。
+準備の状況を日本語の画面で進めるMacアプリがあります。[リリースのページ](https://github.com/TaigaShinohara/LaunchTower/releases/latest)からダウンロードできます。手順は[入れ方](https://github.com/TaigaShinohara/LaunchTower/blob/main/desktop/INSTALL.md)に、画面の言葉は[用語集](GLOSSARY.md)にあります。
 
 ## 困ったとき
 
