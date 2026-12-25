@@ -4,6 +4,10 @@ All notable changes to this playbook are recorded here. The format follows Keep 
 
 ## Unreleased
 
+## 2.6.0 (2026-12-25)
+
+このリポジトリで最初に公開するリリースです（#233、#246）。Mac 用のディスクイメージが付きます。
+
 - 長すぎる文書を分けました（#248）。書いてあった内容は消さず、場所だけを移しています。
   - `AGENTS.md` を、毎回守ることと、作業ごとの手引きへの案内だけにしました。手順は `agent-os/guides/` の6つに分けました。
   - README の監視コマンドの説明を `docs/MONITORS.md` に、ファイルの一覧を `docs/WHATS-INSIDE.md` に移し、先頭に日本語の入口を並べました。

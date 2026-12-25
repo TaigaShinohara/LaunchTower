@@ -1,5 +1,5 @@
 {
-  "version": "2.5.7",
+  "version": "2.6.0",
   "updated": "2026-12-12",
   "description": "Which Play Console declarations only an organization developer account may make. Each entry names the operator's own page and the day it was read. An entry with status unverified states no requirement: Launch Tower shows it as unconfirmed with the page to check. 'level' is required when the page names the category as organization-only, and check when the page does not settle whether the declaration alone puts the app in that category.",
   "restrictions": [

@@ -43,7 +43,7 @@ If one of these rows fits you better, start there. The time shown is for that fi
 | Using ChatGPT or another chat, not a coding tool | Paste the [one time check](#one-time-check-no-install) | 5 minutes |
 | Coming back after a break | [Pick up where you stopped](docs/FIRST-STEPS.md#come-back-after-a-break) | 1 minute |
 | Already rejected | Open [the appeal playbook](docs/MISTAKE-PATTERNS.md#the-appeal-playbook) ([日本語](docs/ja.md#リジェクトされた直後の方)) | 10 minutes |
-| On a Mac and you have never opened a terminal | There is no app to download yet: no release has been published. Start with [the Japanese guide](docs/ja.md) or [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md). [The install guide](desktop/INSTALL.md) (Japanese) says when a disk image is available | 5 minutes |
+| On a Mac and you have never opened a terminal | Download the disk image from [the latest release](https://github.com/TaigaShinohara/LaunchTower/releases/latest) and follow [the install guide](desktop/INSTALL.md) (Japanese). It needs a Mac with Apple silicon (M1 or later) and macOS 14. macOS blocks the first launch, because Apple has not notarized the app. The guide shows how to open it | 5 minutes |
 | Not a developer | Open [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md) and do its first two checks | 5 minutes |
 | Using an AI coding tool (Claude Code, Codex, Gemini CLI, GitHub Copilot, Cursor, Grok, Qwen, Kimi and more), and want this on every submit | Go to [the install](#install-it-into-your-ai-coding-tool) | 1 minute |
 

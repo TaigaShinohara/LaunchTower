@@ -1,5 +1,5 @@
 {
-  "version": "2.5.7",
+  "version": "2.6.0",
   "updated": "2026-12-06",
   "description": "Rules for the IDs and names a person types while creating an app in a store, each tied to the official page it was read from. Launch Tower shows them before the first ID is chosen, because an ID can be fixed for good once the app exists. An entry with status unverified states no format: Launch Tower shows it as unconfirmed with the page to check. title_ja and requirement_ja are Launch Tower's Japanese rendering of title and requirement, shown on screen; the English requirement stays the reading of the source.",
   "id_rules": [
