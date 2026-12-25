@@ -226,7 +226,9 @@ class StartTests(unittest.TestCase):
         self.start({"platforms": "android,ios", "app_source": "new", "name": "Simple Timer"})
         with self.assertRaises(ValueError) as refused:
             self.start({"bundle": "dev.storegatetest.simple-timer"})
-        self.assertIn("package_name", str(refused.exception))
+        # 画面に出る文なので、項目は題名で言う（内部のキー名は出さない）。
+        self.assertIn("「Androidのパッケージ名」", str(refused.exception))
+        self.assertNotIn("package_name", str(refused.exception))
         report = self.start({"bundle": "dev.storegatetest.simple-timer", "package_name": "dev.storegatetest.simple_timer"})
         self.assertEqual("basics", report["round"]["key"])
         with self.assertRaises(ValueError):
@@ -372,7 +374,7 @@ class StartTests(unittest.TestCase):
         with database(self.folder) as db:
             self.assertEqual(str(self.repo.resolve()), fetch(db, "profiles", "simple-timer")["repo"])
         self.assertEqual(str(self.repo.resolve()), json.loads((self.folder / "starts/simple-timer/profile.json").read_text())["repo"])
-        with self.assertRaisesRegex(ValueError, "内部ID"):
+        with self.assertRaisesRegex(ValueError, "管理名"):
             self.start(app_id="Other Timer")
         report = self.start(app_id="other-timer")
         self.assertEqual("other-timer", next(row["value"] for row in report["confirmation"] if row["key"] == "app_id"))
@@ -381,6 +383,209 @@ class StartTests(unittest.TestCase):
         with database(self.folder) as db:
             self.assertEqual(str(other.resolve()), fetch(db, "profiles", "other-timer")["repo"])
             self.assertEqual(str(self.repo.resolve()), fetch(db, "profiles", "simple-timer")["repo"])
+
+    def quick_answers(self, **extra):
+        """What the short way asks before adding: nothing about testers, contacts, the listing writer or declarations."""
+        values = {"platforms": "android,ios", "app_source": "new", "name": "Simple Timer", "framework": "flutter",
+                  "bundle": "dev.storegatetest.simpletimer", "package_name": "same", "bundle_confirm": "yes", "version": "1.0.0",
+                  "build": "1", "default_language": "ja", "locales": "ja", "sku": "simple-timer", "app_type": "app",
+                  "price_type": "free", "purchases": "no", "apple_account": "have", "play_account": "personal", "mac": "no"}
+        return self.start({**values, **extra}, quick=True)
+
+    def add_again(self, **extra):
+        self.start({"repo": str(self.repo)}, quick=True)
+        report = self.quick_answers(**extra)
+        self.assertEqual("ready", report["state"])
+        finished = self.start(finish=True, confirm_files=report.get("file_token"))
+        return self.start(register=True, confirm_files=finished.get("file_token"))
+
+    def test_adding_a_registered_app_again_keeps_the_ids_and_answers_saved_since(self):
+        self.start({"repo": str(self.repo)}, quick=True)
+        self.assertEqual("ready", self.quick_answers()["state"])
+        self.start(finish=True)
+        first = self.start(register=True)
+        self.assertNotIn("kept_registered", first)
+        self.assertGreater(first["common_open"], 0)
+        production = "simple-timer/ios/1.0.0/1/production"
+        with database(self.folder) as db:
+            execute(self.folder, db, argparse.Namespace(command="store-ids", app="simple-timer", values_json=json.dumps(
+                {"ios": {"store_id": "6470000001", "team_id": "ABCDE12345"}, "android": {"play_console_developer_id": "123", "play_console_app_id": "456"}})))
+            execute(self.folder, db, argparse.Namespace(
+                command="start", app="simple-timer", missing=True, finish=False, register=False,
+                answers_json=json.dumps({"data": "local", "ads": "no", "age": "general", "listing_copy": "self",
+                                         "tester_plan": "others", "tester_count": "12", "tester_emails": "ready",
+                                         "apple_category": "PRODUCTIVITY"})))
+            execute(self.folder, db, argparse.Namespace(command="intake", id=production, revision=None,
+                                                        answers_json=json.dumps({"account_setup": "ready"})))
+            saved_at = fetch(db, "releases", production)["intake"]["saved_at"]
+            before = fetch(db, "profiles", "simple-timer")
+        # The folder is named as an app that is added already, before anything is answered again.
+        again = self.start({"repo": str(self.repo)}, quick=True)
+        self.assertEqual([{"id": "simple-timer", "name": "Simple Timer", "platforms": ["android", "ios"]}], again["registered_apps"])
+        result = self.add_again()
+        self.assertEqual("registered", result["state"])
+        self.assertIn("ios.store_id", result["kept_registered"])
+        self.assertIn("ios.declarations.data", result["kept_registered"])
+        self.assertIn("追加済み", result["kept_note"])
+        with database(self.folder) as db:
+            after = fetch(db, "profiles", "simple-timer")
+            ios, android = after["targets"]["ios"], after["targets"]["android"]
+            self.assertEqual(("6470000001", "ABCDE12345", ["PRODUCTIVITY"]), (ios["store_id"], ios["team_id"], ios["categories"]))
+            self.assertEqual("123", android["play_console_developer_id"])
+            for target in (ios, android):
+                self.assertEqual({"data": "local", "ads": "no", "age": "general"}, target["declarations"])
+                self.assertEqual(("self", "others", "12", "ready"), (target["listing_copy"], target["tester_plan"],
+                                                                     target["tester_count"], target["tester_emails"]))
+            self.assertEqual(before["targets"], after["targets"])
+            self.assertEqual(saved_at, fetch(db, "releases", production)["intake"]["saved_at"])
+            setup = next(item for item in checklist(fetch(db, "releases", production), ios)["fields"] if item["key"] == "account_setup")
+            self.assertEqual(("ready", "saved"), (setup["value"], setup["state"]))
+            self.assertEqual(result["common_open"], len(guide.open_keys(after, fetch(db, "releases", production))))
+
+    def test_a_declaration_answered_once_for_the_app_starts_every_versions_checklist(self):
+        """短縮で追加した直後は、申告をバージョンごとに聞くことになる。共通の質問に先に答えれば、どのバージョンにも入る。"""
+        self.start({"repo": str(self.repo)}, quick=True)
+        self.quick_answers()
+        self.start(finish=True)
+        registered = self.start(register=True)
+        versions = [name for name in registered["releases"] if name.endswith("/production")]
+        self.assertEqual(2, len(versions))
+
+        def declared(name):
+            with database(self.folder) as db:
+                release = fetch(db, "releases", name)
+                target = fetch(db, "profiles", "simple-timer")["targets"][release["platform"]]
+                return {item["key"]: item for item in checklist(release, target)["fields"] if item["key"] in ("data", "ads", "age")}
+        for name in versions:
+            self.assertEqual({"missing"}, {item["state"] for item in declared(name).values()})
+            self.assertEqual({None}, {item["common"] for item in declared(name).values()})
+        with database(self.folder) as db:
+            saved = execute(self.folder, db, argparse.Namespace(
+                command="start", app="simple-timer", missing=True, finish=False, register=False,
+                answers_json=json.dumps({"data": "local", "ads": "no", "age": "general"})))["start_missing"]
+        self.assertEqual(registered["common_open"] - 3, len(saved["missing"]))
+        for name in versions:
+            self.assertEqual({"prefilled"}, {item["state"] for item in declared(name).values()})
+            self.assertEqual({"data": "local", "ads": "no", "age": "general"},
+                             {key: item["common"] for key, item in declared(name).items()})
+
+    def test_an_answer_given_this_time_wins_over_the_saved_one_and_a_new_version_keeps_the_rest(self):
+        self.start({"repo": str(self.repo)}, quick=True)
+        self.quick_answers()
+        self.start(finish=True)
+        self.start(register=True)
+        with database(self.folder) as db:
+            execute(self.folder, db, argparse.Namespace(command="store-ids", app="simple-timer",
+                                                        values_json=json.dumps({"ios": {"store_id": "6470000001"}})))
+            execute(self.folder, db, argparse.Namespace(
+                command="start", app="simple-timer", missing=True, finish=False, register=False,
+                answers_json=json.dumps({"data": "transmitted", "data_types": "location", "tracking": "no",
+                                         "tester_plan": "others", "tester_count": "12", "tester_emails": "ready"})))
+        # 今回は申告とテスターにも答える。答えた組は今回の値になり、前の「送るデータの種類」「人数」は付かない。
+        result = self.add_again(version="1.1.0", build="2", locales="ja,en-US", data="local", tester_plan="self", tester_emails="later")
+        self.assertIn("simple-timer/ios/1.1.0/2/production", result["releases"])
+        with database(self.folder) as db:
+            ios = fetch(db, "profiles", "simple-timer")["targets"]["ios"]
+        self.assertEqual("6470000001", ios["store_id"])
+        self.assertEqual(["ja", "en-US"], ios["locales"])
+        self.assertEqual({"data": "local"}, ios["declarations"])
+        self.assertEqual(("self", "later"), (ios["tester_plan"], ios["tester_emails"]))
+        self.assertNotIn("tester_count", ios)
+
+    def test_what_is_kept_follows_the_answers_and_not_the_other_way_round(self):
+        from registration import carry_registered
+        saved = {"targets": {
+            "ios": {"bundle": "com.example.a", "build_method": "xcode", "scheme": "App", "store_id": "1234567", "ids_filled": {},
+                    "platform": "ios", "products": [{"id": "pro"}], "base_territory": "JPN", "distribution": "specific",
+                    "distribution_countries": ["JP"], "public_pages": "own_site", "public_pages_status": "live",
+                    "contact_public": "app", "contact_ready": "ready", "declarations": {"data": "transmitted", "data_types": "location"}},
+            "android": {"bundle": "com.example.old", "build_method": "gradle", "play_console_app_id": "1"}}}
+        answered = {"targets": {
+            "ios": {"bundle": "com.example.a", "build_method": "flutter", "distribution": "easy", "public_pages": "later",
+                    "public_pages_status": "undecided", "contact_public": "pending", "declarations": {"ads": "no"}},
+            "android": {"bundle": "com.example.b", "build_method": "gradle"}}}
+        before = json.dumps(answered, sort_keys=True)
+        merged, kept = carry_registered(saved, answered)
+        self.assertEqual(before, json.dumps(answered, sort_keys=True), "the answers themselves are not changed")
+        ios = merged["targets"]["ios"]
+        self.assertEqual("1234567", ios["store_id"])
+        self.assertEqual(("own_site", "live"), (ios["public_pages"], ios["public_pages_status"]), "left for later this time: kept")
+        self.assertEqual(("app", "ready"), (ios["contact_public"], ios["contact_ready"]))
+        self.assertEqual("easy", ios["distribution"])
+        self.assertEqual({"data": "transmitted", "data_types": "location", "ads": "no"}, ios["declarations"])
+        for dropped in ("distribution_countries", "scheme", "products", "base_territory", "ids_filled", "platform"):
+            self.assertNotIn(dropped, ios, dropped)
+        self.assertEqual({"bundle": "com.example.b", "build_method": "gradle"}, merged["targets"]["android"], "another store ID is another app")
+        self.assertEqual(sorted(["ios.store_id", "ios.public_pages", "ios.public_pages_status", "ios.contact_public", "ios.contact_ready",
+                                 "ios.declarations.data", "ios.declarations.data_types"]), sorted(kept))
+
+    def test_the_register_command_still_replaces_a_profile_as_written(self):
+        """`register <file>` is how a profile is edited: a value taken out of the file is taken out of the ledger."""
+        self.answer_all()
+        folder = Path(self.start(finish=True)["folder"])
+        self.start(register=True)
+        with database(self.folder) as db:
+            execute(self.folder, db, argparse.Namespace(command="store-ids", app="simple-timer",
+                                                        values_json=json.dumps({"ios": {"team_id": "ABCDE12345"}})))
+            self.assertEqual("ABCDE12345", fetch(db, "profiles", "simple-timer")["targets"]["ios"]["team_id"])
+            execute(self.folder, db, argparse.Namespace(command="register", file=folder / "profile.json"))
+            self.assertNotIn("team_id", fetch(db, "profiles", "simple-timer")["targets"]["ios"])
+
+    def test_the_version_to_add_is_shown_and_a_source_that_names_another_is_said(self):
+        self.answer_all()
+        ready = self.start(screen=True)
+        self.assertEqual(("ready", "1.0.0", "1"), (ready["state"], ready["version"], ready["build"]))
+        self.assertNotIn("version_warnings", ready)
+        (self.repo / "pubspec.yaml").write_text("name: simple_timer\nversion: 1.1.0+2\n")
+        for report in (self.start(screen=True), self.start(finish=True, screen=True)):
+            self.assertEqual(("1.0.0", "1"), (report["version"], report["build"]))
+            self.assertEqual(1, len(report["version_warnings"]))
+            self.assertIn("1.1.0", report["version_warnings"][0])
+            self.assertIn("pubspec.yaml", report["version_warnings"][0])
+            self.assertNotIn("版", report["version_warnings"][0])
+        registered = self.start(register=True, screen=True)
+        self.assertEqual(("registered", "1.0.0"), (registered["state"], registered["version"]))
+        self.assertTrue(registered["version_warnings"])
+
+    def test_a_category_can_be_named_or_given_as_an_id_and_is_saved_as_the_id(self):
+        item = guide.FIELDS["apple_category"]
+        self.assertEqual([], item["options"], "not a closed list: an ID outside the candidates is still accepted")
+        self.assertTrue(item["free_entry"])
+        self.assertEqual(set(guide.repo_hints.CATEGORIES.values()), {row["value"] for row in item["candidates"]})
+        self.assertNotIn("API", item["hint"])
+        self.assertEqual("PRODUCTIVITY,GAMES", guide.clean("apple_category", "仕事効率化、ゲーム"))
+        self.assertEqual("BOOKS,PRODUCTIVITY", guide.clean("apple_category", "books, 仕事効率化"))
+        self.assertEqual("仕事効率化（PRODUCTIVITY）、BOOKS", guide.label_of("apple_category", "PRODUCTIVITY,BOOKS"))
+        for refused in ("本", "PRODUCTIVITY,GAMES,NEWS", "ゲーム,GAMES"):
+            with self.assertRaisesRegex(ValueError, "IDで書"):
+                guide.clean("apple_category", refused)
+        self.assertEqual(["PRODUCTIVITY", "GAMES"], guide.files({**self.answer_all()["answers"], "apple_category": "PRODUCTIVITY,GAMES"})[1]
+                         ["targets"]["ios"]["categories"])
+        for field in guide.FIELDS.values():
+            self.assertNotIn("`", field["hint"].split("\n")[0] if field["key"] == "pages_status" else "")
+
+    def test_the_short_way_names_what_is_answered_after_adding_in_one_line(self):
+        self.start({"repo": str(self.repo)}, quick=True)
+        report = self.quick_answers()
+        self.assertEqual("ready", report["state"])
+        later = [note for note in report["notes"] if note.startswith("次の質問は、追加した後で答えます")]
+        self.assertEqual(1, len(later))
+        for word in ("テストに入れる人", "ストアの連絡先メール", "ストア掲載文の書き手", "申告"):
+            self.assertIn(word, later[0])
+        self.assertEqual(1, later[0].count("申告"))
+        self.assertFalse([note for note in report["notes"] if "未定です" in note], report["notes"])
+        # 答えた上で「未定」「あとで」にした項目の注記は残す。
+        answered = self.start({"tester_plan": "pending", "listing_copy": "later", "data": "pending"}, quick=True)["notes"]
+        self.assertTrue(any(note.startswith("テスターが未定です") for note in answered))
+        declared = [note for note in answered if note.startswith("申告が未定です")]
+        self.assertEqual(1, len(declared))
+        self.assertIn(guide.FIELDS["data"]["title"], declared[0])
+        self.assertNotIn(guide.FIELDS["ads"]["title"], declared[0])
+        # すべての回を聞く進め方では、今までどおり未回答を1件ずつ言う。
+        self.folder_reset()
+        full = self.start({key: value for key, value in self.answer_all()["answers"].items()
+                           if key not in ("tester_plan", "tester_emails")}, full=True)
+        self.assertTrue(full["notes"])
 
     def test_files_another_folders_draft_wrote_are_not_overwritten_but_this_drafts_own_are(self):
         self.answer_all()

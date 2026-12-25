@@ -149,6 +149,36 @@ class ProposalTests(unittest.TestCase):
         self.assertIn("無料か有料か", report["later"])
         self.assertEqual({"repo"}, set(self.start()["answers"]))
 
+    def test_what_is_asked_next_is_counted_for_the_recommended_stores_and_the_short_way(self):
+        import start as guide
+        root = self.repo.parent
+        for name, quick in (("mac-full", False), ("mac-quick", True)):
+            repo = root / name
+            mac_app(repo)
+            self.folder = root / ("workspace-" + name)
+            report = self.start({"repo": str(repo)}, screen=True, **({"quick": True} if quick else {"full": True}))
+            self.assertEqual(("review", "macos"), (report["state"], next(row["value"] for row in report["proposal"] if row["key"] == "platforms")))
+            later = report["later"]
+            for play_only in ("Google Playの開発者アカウント", "アプリかゲームか", "Androidのパッケージ名"):
+                self.assertNotIn(play_only, later)
+            self.assertIn("無料か有料か", later)
+            self.assertIn("採用した場合", report["later_note"])
+            if quick:
+                # 短縮では、追加の前に聞く回だけ。後回しの回は deferred に、選んだストアの分だけ出る。
+                self.assertNotIn(guide.FIELDS["data"]["title"], later)
+                self.assertNotIn(guide.FIELDS["tester_plan"]["title"], later)
+                self.assertIn("App Storeのカテゴリと著作権表示", report["deferred"])
+                asked = []
+                state = self.start(screen=True, adopt_proposal=True, proposal_token=report["proposal_fingerprint"])
+                while state["state"] == "in_progress":
+                    keys = [item["key"] for item in state["round"]["questions"]]
+                    asked += [guide.FIELDS[key]["title"] for key in keys]
+                    state = self.start({key: "pending" for key in keys}, screen=True)
+                self.assertEqual(sorted(later), sorted(asked), "the list is exactly what is then asked")
+            else:
+                self.assertIn(guide.FIELDS["data"]["title"], later)
+                self.assertEqual([], report["deferred"])
+
     def test_the_screen_report_leaves_out_what_the_app_does_not_show(self):
         report = self.start({"repo": str(self.repo)}, screen=True)
         self.assertEqual(("review", [], None, None), (report["state"], report["procedures"], report["source"], report["pages"]))

@@ -201,6 +201,53 @@ def another_app(existing, profile, *, strict=True):
     return (other_folder or other_bundle) if strict else (other_folder and other_bundle)
 
 
+# 一緒に答える質問の組。先頭の質問を今回答えていないときだけ、組ごと保存済みの値を残す。
+CARRY_GROUPS = (("tester_plan", "tester_count", "tester_emails"), ("listing_copy", "listing_languages", "listing_tone"),
+                ("contact_public", "contact_private", "contact_ready"), ("distribution", "distribution_countries"),
+                ("public_pages", "public_pages_status", "public_pages_connect"))
+# 追加の前に必ず聞く質問から決まる項目。今回の回答に無いのは「無い」と答えたからなので、引き継がない。
+NOT_CARRIED = ("platform", "ids_filled", "products", "base_territory")
+# ビルドの方式ごとの設定。方式を変えた回答には、前の方式の設定を付けない。
+BUILD_KEYS = ("build_command", "preflight", "project", "workspace", "scheme", "archive", "export_options", "export_path", "gradle_task")
+
+
+def carry_registered(saved, profile):
+    """The profile `start` built from its answers, with what was added to the same app after it was registered: store IDs,
+    build settings, the account kind, and the answers and declarations given later. An answer given this time wins; only
+    what these answers do not hold is taken from the saved profile. Returns the profile and what was kept
+    (`platform.key`). `register` itself replaces a profile as written: it is also how a profile is edited."""
+    merged, kept = json.loads(json.dumps(profile)), []
+    grouped = {key for group in CARRY_GROUPS for key in group}
+    for platform, target in merged["targets"].items():
+        old = saved.get("targets", {}).get(platform)
+        if not isinstance(old, dict) or old.get("bundle") != target.get("bundle"):
+            continue
+        for group in CARRY_GROUPS:
+            if guide.is_open(group[0], target.get(group[0])) and not guide.is_open(group[0], old.get(group[0])):
+                for key in group:
+                    target.pop(key, None)
+                    if key in old:
+                        target[key] = old[key]
+                        kept.append(f"{platform}.{key}")
+        same_method = old.get("build_method") == target.get("build_method")
+        for key, value in old.items():
+            if (key in target or key in grouped or key in NOT_CARRIED or key == "declarations"
+                    or key in BUILD_KEYS and not same_method):
+                continue
+            target[key] = value
+            kept.append(f"{platform}.{key}")
+        declared = {**old.get("declarations", {}), **target.get("declarations", {})}
+        if declared.get("data") in ("local", "user_directed"):
+            # 送らないと答えた今回の回答に、前の「送るデータの種類」を付けない。
+            for key in ("data_types", "tracking"):
+                if key not in target.get("declarations", {}):
+                    declared.pop(key, None)
+        kept += [f"{platform}.declarations.{key}" for key in declared if key not in target.get("declarations", {})]
+        if declared:
+            target["declarations"] = declared
+    return merged, kept
+
+
 def internal_id_taken(db, folder, app, profile):
     """Who already uses this internal ID, when it is not this app: a registered app, or the files another app's
     `start --finish` wrote and never registered (only a different folder counts there: the same folder is this
@@ -258,8 +305,8 @@ def start_files(folder, draft):
 def check_start_files(folder, draft, confirmation):
     files, review = start_files(folder, draft)
     if review.get("file_token") != confirmation:
-        raise ValueError("設定ファイルが変わりました。start で差分を再表示し、ファイルを確認後に "
-                         "--confirm-files <file_token> を付けてください。")
+        raise guide.FilesChanged("設定ファイルが変わりました。start で差分を再表示し、ファイルを確認後に "
+                                 "--confirm-files <file_token> を付けてください。")
     return files
 
 
@@ -285,8 +332,8 @@ def open_start_drafts(db):
 
 def refuse_taken_id(db, folder, app, profile):
     if taken := internal_id_taken(db, folder, app, profile):
-        raise ValueError(f"内部ID「{app}」は、{taken}が使っています。上書きしないよう止めました。"
-                         "`start --id <別のID>` で別の内部IDを選んでから、もう一度実行してください（内部IDはストアには出ません。go でも --id が使えます）。")
+        raise ValueError(f"管理名「{app}」は、{taken}が使っています。上書きしないよう止めました。"
+                         "`start --id <別の管理名>` で別の管理名を選んでから、もう一度実行してください（管理名はストアには出ません。go でも --id が使えます）。")
 
 
 def save_targets(folder, db, app, profile, updated):

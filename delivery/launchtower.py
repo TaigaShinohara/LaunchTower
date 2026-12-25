@@ -54,7 +54,7 @@ from readings import (
     save_store_reading, saved_apple_results, saved_artifact_check, saved_conditions, saved_readbacks,
     store_state_inputs, store_state_report, store_state_scopes, testing_scope, uploaded_record)
 from registration import (
-    START_ARCHIVE, STORES, another_app, app_purchases, bundle_problem, check_start_files, find_registered,
+    START_ARCHIVE, STORES, another_app, app_purchases, bundle_problem, carry_registered, check_start_files, find_registered,
     internal_id_taken, open_start_drafts, profile_from, refuse_taken_id, replace_profile, save_targets,
     settings_by_hand, start_draft_row, start_files)
 from submission import (
@@ -530,9 +530,10 @@ def start_session(folder, db, args):
     active = saved_setting(db, guide.DRAFT_ID)
     revision = getattr(args, "revision", None)
     if revision is not None and revision != fingerprint(active):
-        raise ValueError("別の画面で下書きが変わりました。再表示して対象と回答を確認してください。")
+        raise guide.DraftChanged("別の画面で途中の回答が変わりました。再表示して、対象のアプリと回答を確認してください。")
     archive_id = START_ARCHIVE
     archive = (saved_setting(db, archive_id) or {}).get("items", {})
+    discard = discard_start_draft(folder, db, archive, args)
     draft = active
     if not draft or (draft.get("registered") and not (args.finish or args.register)):
         draft = {"id": guide.DRAFT_ID, "answers": {}, "quick": screen}
@@ -540,7 +541,7 @@ def start_session(folder, db, args):
     switching = resume is not None or getattr(args, "new_draft", False)
     if switching:
         if resume is not None and resume not in archive:
-            raise ValueError("下書き一覧を再表示して選び直してください。")
+            raise guide.DraftChanged("途中の回答の一覧を再表示して、選び直してください。")
         if draft["answers"] and not draft.get("registered"):
             archive[draft.get("session_id") or os.urandom(12).hex()] = draft
         draft = ({**archive.pop(resume), "session_id": resume} if resume is not None else
@@ -579,7 +580,9 @@ def start_session(folder, db, args):
         report["source"] = guide.source_state(values["repo"])
     app = guide.app_id(values)
     report.update(repo_path=values.get("repo"), internal_id=app or None,
-                  drafts=[start_draft_row(key, item) for key, item in archive.items()])
+                  drafts=[start_draft_row(key, item) for key, item in archive.items()], **discard)
+    if added := registered_here(db, values.get("repo")):
+        report["registered_apps"] = added
     confirmation = getattr(args, "confirm_files", None)
     created = []
     if report["state"] == "ready" or args.finish:
@@ -609,14 +612,90 @@ def start_session(folder, db, args):
                           next="内容を確認し、問題なければ `start --register` を実行してください。")
         if report.get("file_token"):
             report.update(folder=str(target), next="変更された設定を確認し、登録または再作成時に --confirm-files <file_token> を指定してください。")
+        # 追加するバージョンとビルド番号を、追加の前に見せる。ソースと食い違えば、その文も付ける。
+        report.update(version=values["version"], build=values["build"], **start_version_warnings(profile, values["version"]))
     if args.register and not args.finish:
-        app, ids = register_start(folder, db, draft, confirmation)
+        kept = []
+        app, ids = register_start(folder, db, draft, confirmation, kept)
         report.pop("file_token", None)
         later = (f"後回しにした質問は `start --app {app} --missing` で答えます。"
                  if draft.get("quick") and guide.deferred(values) else "")
-        report.update(state="registered", releases=ids, app=app, next=later + REGISTERED_NEXT.format(app=app))
+        report.update(state="registered", releases=ids, app=app, next=later + REGISTERED_NEXT.format(app=app),
+                      common_open=common_open(db, app, ids))
+        if kept:
+            report.update(kept_registered=kept,
+                          kept_note="このアプリは追加済みでした。前に保存したストア側のIDと回答は、そのまま残しています。")
     report["draft_revision"] = fingerprint(saved_setting(db, guide.DRAFT_ID))
     return {"start": report}
+
+
+def registered_here(db, repo):
+    """The registered apps whose folder this is, so the screen can say the app is already added before anything is
+    answered again. Read-only."""
+    if repo in (None, guide.PENDING):
+        return []
+    path = Path(repo).expanduser().resolve()
+    found = []
+    for row in db.execute("SELECT data FROM profiles ORDER BY id"):
+        item = json.loads(row["data"])
+        if isinstance(item.get("repo"), str) and Path(item["repo"]).expanduser().resolve() == path:
+            found.append({"id": item["id"], "name": item["name"], "platforms": sorted(item["targets"])})
+    return found
+
+
+def start_version_warnings(profile, version):
+    """The answered version against the version name the app folder holds now, so a version raised in the source after
+    the answers were saved is seen before the app is added. Nothing is changed or stopped. Silent when the source names
+    no version."""
+    differing = {}
+    for family in dict.fromkeys("android" if platform == "android" else "apple" for platform in profile["targets"]):
+        try:
+            found = source_version.source_versions(profile.get("repo"), family)
+        except (OSError, ValueError):
+            found = {}
+        differing.update({path: value for path, value in found.items() if value != version})
+    if not differing:
+        return {}
+    where = "、".join(f"{path}: {value}" for path, value in differing.items())
+    return {"version_warnings": [f"追加するバージョン {version} と、ソースのバージョン名が違います（{where}）。"
+                                 "このまま追加すると、ストアへ出すバージョンと記録が食い違います。回答のバージョンかソースを直してください。"]}
+
+
+def common_open(db, app, ids):
+    """How many of the questions shared by every version of the app (`start --app <ID> --missing`) are still open."""
+    try:
+        return len(guide.open_keys(fetch(db, "profiles", app), fetch(db, "releases", ids[0]))) if ids else 0
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def discard_start_draft(folder, db, archive, args):
+    """`start --discard-draft <ID>`: forget the saved answers of an app that was begun and set aside. The first call only
+    says what would go; `--confirm-discard <the same ID>` removes it. The answers in use and a registered app are never
+    touched, and no file is deleted."""
+    identifier, confirmed = getattr(args, "discard_draft", None), getattr(args, "confirm_discard", None)
+    if identifier is None and confirmed is None:
+        return {}
+    if identifier is None or (confirmed is not None and confirmed != identifier):
+        raise ValueError("--confirm-discard には、--discard-draft と同じIDを渡してください。")
+    if (args.finish or args.register or args.answers_json is not None or getattr(args, "new_draft", False)
+            or getattr(args, "resume_draft", None) is not None or getattr(args, "adopt_proposal", False)
+            or getattr(args, "app_id", None) is not None):
+        raise ValueError("途中の回答を消す指定は、ほかの操作と一緒には使えません。")
+    item = archive.get(identifier)
+    if not isinstance(item, dict) or item.get("registered"):
+        raise guide.DraftChanged("消せるのは、一覧に出ている途中の回答だけです。一覧を再表示して、選び直してください。")
+    row = start_draft_row(identifier, item)
+    written = item.get("written")
+    files = str(folder / "starts" / written) if written else None
+    if confirmed is None:
+        return {"discard": {"state": "confirm_required", **row, **({"files": files} if files else {}),
+                            "message": f"「{row['title']}」の途中の回答を消します。元に戻せません。"
+                                       "追加済みのアプリと、ほかの途中の回答は変わりません。"
+                                       + ("作成済みの設定ファイルと掲載文のフォルダは消しません。" if files else "")}}
+    del archive[identifier]
+    save_config(db, "settings", {"id": START_ARCHIVE, "items": archive})
+    return {"discard": {"state": "discarded", **row, **({"files": files} if files else {})}}
 
 
 def replace_file(path, content):
@@ -660,8 +739,10 @@ def write_start_files(folder, db, draft):
     return draft, app, target_folder, list(releases), created
 
 
-def register_start(folder, db, draft, confirmation=None):
-    """Register the files `write_start_files` wrote. Returns the app ID and the release IDs."""
+def register_start(folder, db, draft, confirmation=None, kept=None):
+    """Register the files `write_start_files` wrote. Returns the app ID and the release IDs. When the app is registered
+    already, what was added to it since (store IDs, later answers, declarations) and these answers do not hold is kept;
+    `kept`, a list, receives their names."""
     app, profile, releases = guide.files(draft["answers"])
     if not draft.get("written"):
         raise ValueError("先に --finish で登録用ファイルを作り、内容を確認してください。")
@@ -676,8 +757,17 @@ def register_start(folder, db, draft, confirmation=None):
     # values for registration, even if an editor saves again while we work.
     checked = profile_from(target_folder / "profile.json", files["profile.json"])
     if checked["id"] != app:
-        raise ValueError("内部IDを変える場合は --id を使い、設定を作り直してください。")
+        raise ValueError("管理名を変える場合は --id を使い、設定を作り直してください。")
     refuse_taken_id(db, folder, app, checked)
+    row = db.execute("SELECT data FROM profiles WHERE id=?", (app,)).fetchone()
+    if row:
+        merged, carried = carry_registered(json.loads(row["data"]), checked)
+        if carried:
+            checked = profile_from(target_folder / "profile.json", {**merged, "targets": {
+                platform: {key: value for key, value in target.items() if key not in ("platform", "ids_filled")}
+                for platform, target in merged["targets"].items()}})
+            if kept is not None:
+                kept.extend(carried)
     identifiers = set()
     for name in releases:
         identifier = release_from(target_folder / name, checked, dict(files[name]))["id"]
@@ -3816,6 +3906,14 @@ def run_ledger_backup(args):
     return ledger_backup.describe(folder)
 
 
+def start_error_kind(args, exc):
+    """For `start`: whether the screen is out of date (`draft_changed`, `proposal_changed`, `files_changed`: read again)
+    or the answer itself was refused (`input`: the message says what to fix, and reading again changes nothing)."""
+    if getattr(args, "command", None) != "start" or not isinstance(exc, ValueError):
+        return {}
+    return {"error_kind": getattr(exc, "kind", "input")}
+
+
 # The workspace whose ledger the last command opened, for the backup made after its answer.
 USED_WORKSPACE = None
 
@@ -3869,7 +3967,7 @@ def run_parsed(args):
         message = str(exc) if isinstance(exc, ValueError) else "設定・ファイル・ツールまたはストア応答を確認してください。"
         if isinstance(exc, OSError) and exc.filename:
             message += f" 対象：{exc.filename}"
-        return 1, {"error": message}
+        return 1, {"error": message, **start_error_kind(args, exc)}
     except Exception as exc:
         # 呼び出し元は常にJSONを読む。例外の本文は秘密値を含み得るので、種類と発生位置だけを出す。
         traceback.print_tb(exc.__traceback__, file=sys.stderr)
