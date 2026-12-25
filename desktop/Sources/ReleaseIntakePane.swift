@@ -57,6 +57,7 @@ struct ReleaseIntakePane: View {
     @State private var evidence: [String: String] = [:]
     @State private var evidenceIssue: String?
     @State private var confirming = false
+    @State private var discard = false
     let scope: String
     let busy: Bool
     let error: String?
@@ -111,8 +112,10 @@ struct ReleaseIntakePane: View {
             if let error { Text(error).foregroundStyle(Color.danger).accessibilityLabel(error) }
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("保存・確認中") }
+                if dirty { Text("編集中・未保存").font(.caption) }
                 Spacer()
-                Button("閉じる", role: .cancel, action: close).keyboardShortcut(.cancelAction).disabled(busy)
+                Button("閉じる", role: .cancel) { if dirty { discard = true } else { close() } }
+                    .keyboardShortcut(.cancelAction).disabled(busy)
                     .launchTowerCheckID("release-sheet-close")
                 Button(changedDeclarations.isEmpty ? "保存して準備を進める" : "この版の申告変更を確認") {
                     if changedDeclarations.isEmpty { save(answers) } else { confirming = true }
@@ -120,6 +123,11 @@ struct ReleaseIntakePane: View {
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                     .disabled(busy)
                     .launchTowerCheckID("intake-save")
+            }
+            // この画面には申告変更の確認（alert）もあるので、破棄の確認は下の段に付ける。
+            .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discard) {
+                Button("破棄して閉じる", role: .destructive, action: close)
+                Button("入力に戻る", role: .cancel) {}
             }
         }
         .padding(22)
@@ -133,6 +141,9 @@ struct ReleaseIntakePane: View {
             Text(([scope] + changedDeclarations + ["共通設定は変わりません。申告の準備・申告・提出前チェックリストを再確認してください。"]).joined(separator: "\n"))
         }
     }
+
+    /// 開いたときの値から変えた項目があるか。保存済みの値のままなら、確認なしに閉じる。
+    private var dirty: Bool { intake.fields.contains { answers[$0.key] != $0.value } }
 
     private var changedDeclarations: [String] {
         intake.fields.compactMap { field in
