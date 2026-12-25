@@ -578,6 +578,8 @@ struct SharedDeliveryView: View {
     @ObservedObject private var monitor = ReleaseMonitor.shared
     /// 保存した承認で送る前の確認。
     @State private var storedApproval: StoredApprovalConfirmation?
+    /// ストアに保存する操作（下書き・ビルド・審査の下書き）の前の確認。
+    @State private var storeSave: StoreSaveConfirmation?
     /// 実行中の呼び出しを「中止」で止めるための手がかり。
     @State private var runningControl: LaunchTowerCallControl?
     @State private var cancelling = false
@@ -1231,6 +1233,21 @@ struct SharedDeliveryView: View {
         } message: { item in
             Text(item.message)
         }
+        .alert(storeSave?.title ?? "", isPresented: Binding(get: { storeSave != nil }, set: { if !$0 { storeSave = nil } }),
+               presenting: storeSave) { item in
+            Button(item.confirmLabel) { perform(item.arguments) }
+            Button("やめる", role: .cancel) {}
+        } message: { item in
+            Text(item.message)
+        }
+    }
+
+    /// 工程やメニューから操作を始める。ストアに保存する操作は、対象と送り先を示す確認を挟む。ほかはそのまま実行する。
+    private func start(_ command: [String], release: SharedRelease) {
+        guard StoreSaveConfirmation.needed(command) else { return perform(command) }
+        storeSave = StoreSaveConfirmation(arguments: command, app: aliases[release.id] ?? release.app,
+                                          version: release.version, build: release.build, platform: release.platform,
+                                          platformTitle: release.platformTitle)
     }
 
     private var selectionView: some View {
@@ -1971,7 +1988,11 @@ struct SharedDeliveryView: View {
 
     private func handsFree(_ release: SharedRelease, toStore: Bool) -> HandsFreeRun {
         let app = HandsFreeRun.app(of: release.id)
-        let ids = releases.map(\.id).filter { HandsFreeRun.app(of: $0) == app }.sorted()
+        // 公開を確認済みのバージョンは対象に入れない（配信エンジンも同じ判定で外す）。
+        let ids = HandsFreeRun.targets(app: app, releases: releases.map { item in
+            (item.id, HandsFreeRun.isPublished(track: item.track,
+                                               firstProductionState: item.workflow?.phases["production"]?.first?.state))
+        })
         return HandsFreeRun(app: app, name: aliases[release.id] ?? release.app, toStore: toStore, targets: ids)
     }
 
@@ -2101,8 +2122,12 @@ struct SharedDeliveryView: View {
                     Button("ストアの状態を再確認") { perform(["resume", release.id, "--phase", "production", "--store"]) }
                         .launchTowerCheckID("play-review-readback")
                 }
+            } else if let phase, let next = release.workflow?.journey?[phase]?.next, next.code == step.code,
+                      next.device == step.device, next.question != nil {
+                // 答えると片づく工程（テスターの決め方など）。工程の一覧に行が無いこともあるので、質問を開く。
+                Button("質問に答える…") { missingApp = StoreIdsTarget(id: SimpleStatus.app(of: release.id)) }
             } else if let runLabel = DeliveryCommandText.runLabel(command, category: step.category) {
-                Button(runLabel) { perform(command) }
+                Button(runLabel) { start(command, release: release) }
             } else if command.first == "approval-packet" {
                 Button("内容を確認…") { openPacket(release, action: command.last ?? "submit") }
             } else if step.code == "artifact" {
@@ -2298,7 +2323,7 @@ struct SharedDeliveryView: View {
                        // 中央の「次にすること」に同じ作業が出ていれば、先頭の行は要約だけにする。
                        firstShownAbove: steps.first.map { $0.id == Self.orderedSteps(release, phase: phase).next?.id } ?? false,
                        focus: jump.step, request: jump.step == nil ? 0 : jump.request) { arguments in
-                perform(arguments)
+                start(arguments, release: release)
             }
             .disabled(busy)
         }
@@ -2461,9 +2486,10 @@ struct SharedDeliveryView: View {
                 Button("スクリーンショットを撮り直す") { perform(["capture", release.id]) }
             }
             Section("ストアに保存する") {
-                Button("紹介文と画像の下書きを保存") { perform(["draft", release.id]) }
-                Button("提出するビルドをアップロード") { perform(["upload-build", release.id]) }
-                Button("審査の下書きを用意") { perform(["review-draft", release.id]) }
+                // ストアに書き込むので、メニュー1回では実行しない。アプリ名・版・送り先を示す確認を挟む。
+                Button("紹介文と画像の下書きを保存…") { start(["draft", release.id], release: release) }
+                Button("提出するビルドをアップロード…") { start(["upload-build", release.id], release: release) }
+                Button("審査の下書きを用意…") { start(["review-draft", release.id], release: release) }
             }
             Section("審査と公開") {
                 Button("審査に提出する内容を表示…") { perform(["submit", release.id]) }
@@ -2849,7 +2875,7 @@ struct SharedDeliveryView: View {
                 if arguments.first == "update", decoded.error == nil {
                     message = "次のバージョンを追加しました。点検の結果と、まだ答えていない質問を確かめてください。"
                 } else if decoded.state == "approval_saved" {
-                    message = "このバージョンと操作の承認を保存しました。"
+                    message = DeliveryCommandText.approvalSaved(arguments[0])
                 } else if let digest = decoded.confirmation {
                     if decoded.state == "approval_changed" {
                         message = "承認後に配信内容が変わりました。確認票を見直してください。"
@@ -2865,8 +2891,10 @@ struct SharedDeliveryView: View {
                     message = decoded.error ?? decoded.message
                 } else if ["store-status", "review-draft", "draft", "upload-build"].contains(arguments[0]) ||
                             (["submit", "publish"].contains(arguments[0]) && decoded.error == nil) {
+                    // 応答の中身（JSON）は画面に出さない。知らない形のときだけ、結果を確かめる場所を伝える。
                     message = decoded.error ?? DeliveryCommandText.sendingResult(arguments[0], state: decoded.state)
-                        ?? String(decoding: first, as: UTF8.self)
+                        ?? DeliveryCommandText.storeResult(arguments[0], response: first)
+                        ?? "処理は終わりましたが、結果を読み取れませんでした。「ストアの状態を確認」か、ストアの公式画面で確かめてください。"
                 }
                 if let handoff, decoded.error == nil {
                     if let check = decoded.checks?.first(where: { $0.name == handoff.code }),
@@ -3153,7 +3181,8 @@ private struct ReviewFeedbackForm: View {
             if let url = release.console {
                 Link(play ? "Play Console でポリシーのステータスを確認" : "App Store Connect で審査メッセージを確認", destination: url)
             }
-            Text("指摘の要点だけを書きます。個人情報やログイン情報は含めないでください。")
+            Text("指摘の要点だけを書きます。個人情報やログイン情報は含めないでください。URL、電話番号のような数字の並び、「パスワード:」のような書き方があると保存できません。")
+                .fixedSize(horizontal: false, vertical: true)
             if !play {
                 TitledField(title: "指摘番号") { TextField("指摘番号（例 2.1、取り下げ時は不要）", text: $guideline) }
             }
@@ -3396,8 +3425,12 @@ private struct NextVersionPane: View {
 }
 
 
-/// Only generated file names, never HTML or the public contact, cross the bridge.
+/// 書き出したファイルの名前だけを受け取る。HTML の中身と公開用の連絡先は、応答に入らない。
+/// 連絡先は欄（この画面を開いている間だけ）に持ち、下書きを作るその1回だけ配信エンジンに渡す。保存も表示もしない。
 private struct PublicPagesForm: View {
+    /// 配信エンジンが連絡先を読む場所（delivery/policy_pages.py の ENV_EMAIL）。引数やファイルでは渡さない。
+    static let contactVariable = "LAUNCHTOWER_PAGES_CONTACT_EMAIL"
+
     struct Reply: Decodable, Sendable {
         struct Draft: Decodable, Sendable {
             struct File: Decodable, Sendable { let path: String }
@@ -3428,7 +3461,10 @@ private struct PublicPagesForm: View {
     @State private var checked: [String] = []
     @State private var error: String?
     @State private var busy = false
+    /// サポートページに載せるメールアドレス。この画面を閉じると消える。
+    @State private var contact = ""
 
+    private var contactValue: String { contact.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var urls: [String] { [privacy, support].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } }
     private var valid: Bool {
         urls.allSatisfy { value in
@@ -3446,7 +3482,12 @@ private struct PublicPagesForm: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("内容を確認する").font(.headline)
                     Text("公開用の連絡先を含む HTML を、選んだフォルダの中に新しく作ります。下書きは外部に送信しません。")
-                    Button("下書きの保存先を選ぶ…") { export(approved: false) }
+                    TitledField(title: "サポートページに載せるメールアドレス") {
+                        TextField("サポートページに載せるメールアドレス", text: $contact)
+                    }
+                    Text("このアドレスは、書き出す HTML にだけ入れます。アプリには保存しません。この画面を閉じると消えます。")
+                        .font(.caption).foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
+                    Button("下書きの保存先を選ぶ…") { export(approved: false) }.disabled(contactValue.isEmpty)
                     if let draft {
                         ForEach(draft.files, id: \.path) { file in
                             Button((viewed.contains(file.path) ? "閲覧用に開いた　" : "開く　") + file.path) {
@@ -3458,7 +3499,7 @@ private struct PublicPagesForm: View {
                         ForEach(draft.gaps, id: \.self) { gap in Text(gap).foregroundStyle(Color.danger) }
                         Text("不足があれば回答を修正して作り直してください。承認版の出力だけでは公開されません。")
                         Button("全ページを読み、内容を承認して別に書き出す…") { export(approved: true) }
-                            .disabled(draft.files.isEmpty || viewed != Set(draft.files.map(\.path)))
+                            .disabled(draft.files.isEmpty || viewed != Set(draft.files.map(\.path)) || contactValue.isEmpty)
                     }
                     if let approved {
                         Divider()
@@ -3523,14 +3564,20 @@ private struct PublicPagesForm: View {
         let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
         let folder = workspace.path
         let requested = urls
+        // 連絡先は、下書きを作る呼び出しにだけ、その1回の環境として渡す。
+        let once = args.first == "pages-draft" ? [Self.contactVariable: contactValue] : [:]
         Task {
             defer { busy = false }
             do {
                 let data = try await Task.detached {
-                    try LaunchTowerBridge.shared.call(script: script, workspace: folder, arguments: args)
+                    try LaunchTowerBridge.shared.call(script: script, workspace: folder, arguments: args, oneRunEnvironment: once)
                 }.value
                 let reply = try JSONDecoder().decode(Reply.self, from: data)
-                if let problem = reply.error { error = problem }
+                if let problem = reply.error {
+                    // 配信エンジンの文は設定の名前で言うので、欄の言葉に直す。
+                    error = problem.contains(Self.contactVariable)
+                        ? "メールアドレスの形式を確かめてください。アドレスは1件だけ入れます。" : problem
+                }
                 else if let output = reply.pages_draft {
                     checked = []
                     publishing = false

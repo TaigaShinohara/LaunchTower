@@ -95,6 +95,7 @@ struct StoreIdsPane: View {
         .padding(22)
         .frame(width: 660, height: 540)
         .interactiveDismissDisabled(busy || !given().isEmpty)
+        .tracksUnsavedInput(!given().isEmpty)
         .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discard) {
             Button("破棄して閉じる", role: .destructive) { dismiss() }
             Button("入力に戻る", role: .cancel) {}

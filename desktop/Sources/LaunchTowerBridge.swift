@@ -160,8 +160,9 @@ final class LaunchTowerBridge: @unchecked Sendable {
     }
 
     private static func unknownAnswer(_ reason: UnknownReason, _ arguments: [String], _ limit: TimeInterval,
-                                      errors: ErrorOutput) -> Data {
-        errorAnswer(unknownOutcomeMessage(reason, arguments: arguments, limit: limit) + errors.note(), outcome: "unknown")
+                                      errors: ErrorOutput, extra: [String: String] = [:]) -> Data {
+        errorAnswer(unknownOutcomeMessage(reason, arguments: arguments, limit: limit) + errors.note(extra: extra),
+                    outcome: "unknown")
     }
 
     private struct Key: Hashable {
@@ -208,7 +209,11 @@ final class LaunchTowerBridge: @unchecked Sendable {
     /// Apple の開発ツールが入っていないと確かめられたときも、ここに入る。
     /// `onProgress` を渡すと、長い処理のどの部分が始まったかを、応答の前に受け取る（工程の名前と、対象のバージョン）。
     /// 知らせが来るのは常駐ワーカーで実行したときだけで、来なくても応答は変わらない。呼び出したスレッドで呼ばれる。
+    /// `oneRunEnvironment` は、この1回だけ配信エンジンに渡す値（公開ページに載せる連絡先など、引数やファイルに書かないもの）。
+    /// 渡したときは常駐ワーカーを使わず、単発で起動する（ワーカーの環境に残さない）。値は保存せず、実行中の一覧にも
+    /// 入れず、失敗の表示でも伏せる。
     func call(script: String, workspace: String, arguments: [String], control: LaunchTowerCallControl? = nil,
+              oneRunEnvironment: [String: String] = [:],
               onProgress: ((_ stage: String, _ release: String?) -> Void)? = nil) throws -> Data {
         let key = Key(script: script, workspace: workspace)
         let ticket = UUID()
@@ -228,6 +233,9 @@ final class LaunchTowerBridge: @unchecked Sendable {
         let deadline = Date().addingTimeInterval(limit)
         if control?.isCancelled == true {
             return Self.errorAnswer("処理を中止しました。まだ何も実行していません。")
+        }
+        if !oneRunEnvironment.isEmpty {
+            return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control, extra: oneRunEnvironment)
         }
         if usesOneShot(key) {
             return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control)
@@ -432,7 +440,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
         }
 
         /// 失敗の言葉の後ろに付ける文。標準エラーに何も出ていなければ空。
-        func note() -> String {
+        /// `extra` は、その呼び出しだけに渡した値。アプリ自身の環境と同じように伏せる。
+        func note(extra: [String: String] = [:]) -> String {
             guard descriptor >= 0 else { return "" }
             var info = stat()
             guard fstat(descriptor, &info) == 0, info.st_size > 0 else { return "" }
@@ -441,7 +450,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
             let count = pread(descriptor, &bytes, length, off_t(Int(info.st_size) - length))
             guard count > 0 else { return "" }
             return Self.note(from: String(decoding: bytes[0..<count], as: UTF8.self),
-                             environment: ProcessInfo.processInfo.environment)
+                             environment: ProcessInfo.processInfo.environment.merging(extra) { _, new in new })
         }
 
         static func note(from text: String, environment: [String: String]) -> String {
@@ -489,12 +498,12 @@ final class LaunchTowerBridge: @unchecked Sendable {
     /// 1回だけ起動して応答を読む。標準入力は空にする（入力を読むコマンドがアプリの入力を待たないように）。
     /// 上限時間を過ぎたときと中止したときは、処理を止めて結果不明を返す。
     private func runOneShot(_ key: Key, _ arguments: [String], deadline: Date, limit: TimeInterval,
-                            control: LaunchTowerCallControl?) throws -> Data {
+                            control: LaunchTowerCallControl?, extra: [String: String] = [:]) throws -> Data {
         lock.lock()
         counts.oneShots += 1
         lock.unlock()
         let process = Process()
-        process.environment = Self.environment()
+        process.environment = Self.environment().merging(extra) { _, new in new }
         process.executableURL = URL(fileURLWithPath: settings.launcher[0])
         process.arguments = Array(settings.launcher.dropFirst()) + [key.script, "--workspace", key.workspace] + arguments
         let output = Pipe()
@@ -528,14 +537,14 @@ final class LaunchTowerBridge: @unchecked Sendable {
                 _ = kill(process.processIdentifier, SIGKILL)
                 _ = exited.wait(timeout: .now() + 5)
             }
-            return Self.unknownAnswer(stopped, arguments, limit, errors: errors)
+            return Self.unknownAnswer(stopped, arguments, limit, errors: errors, extra: extra)
         }
         _ = exited.wait(timeout: .now() + 30)
         try? reader.close()
         let result = box.data
         if result.allSatisfy({ [0x20, 0x09, 0x0A, 0x0D].contains($0) }) {
             let status = process.isRunning ? "不明" : String(process.terminationStatus)
-            return Self.errorAnswer(Self.unknownOutcomeMessage(.unreadable, arguments: arguments) + "（終了コード \(status)）" + errors.note(),
+            return Self.errorAnswer(Self.unknownOutcomeMessage(.unreadable, arguments: arguments) + "（終了コード \(status)）" + errors.note(extra: extra),
                                     outcome: "unknown")
         }
         return result

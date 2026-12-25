@@ -15,6 +15,8 @@ struct DeliveryCommandTextChecks {
         checkListLoadState()
         checkScreenshotRoute()
         try checkHandsFree()
+        try checkEngineResults()
+        checkStoreSaving()
         try checkScreenSources()
 
         if failures > 0 {
@@ -227,6 +229,143 @@ struct DeliveryCommandTextChecks {
         expect(StoreWatch.notice(app: "A", version: "1", before: "審査中", after: "審査中") == nil, "watch: no change, no notice")
     }
 
+    /// 配信エンジンが足した結果（ストアに書いたこと、公開済みの版、アプリのフォルダ、やり直し）を、文にして出す。
+    static func checkEngineResults() throws {
+        func first(_ text: String) -> String { String(text.split(separator: "\n").first ?? "") }
+        let id = "a/ios/1/1/production"
+        // ストアに書いたことは、残りの作業より前に出す。見ている版だけなら名前を省く。
+        let wrote = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"state":"in_progress","releases":[{"id":"a/ios/1/1/production","store_written":["ビルド 1 は送信済みです。","掲載の下書きを保存しました。"],
+          "progress":[{"check":"apple_draft","outcome":"draft_verified","skipped":["review_notes"]}]}],
+         "left":{"person":[{"code":"account","title":"契約","optional":false}],"agent":[],"store":[]},
+         "skipped_published":["a/ios/0.9/7/production"]}
+        """#.utf8))
+        let text = wrote.summary(viewing: id)
+        let lines = text.components(separatedBy: "\n")
+        expect(lines.first == "次は あなた: 契約", "results: the next step still leads")
+        expect(lines.dropFirst().first == "ストアに書いたこと: ビルド 1 は送信済みです。掲載の下書きを保存しました。",
+               "results: what was written to the store comes before what is left (\(text))")
+        expect((lines.firstIndex { $0.hasPrefix("ストアに書いたこと") } ?? 99) < (lines.firstIndex { $0.hasPrefix("あなたの作業") } ?? -1),
+               "results: written lines precede the counts")
+        expect(wrote.summary(viewing: "a/android/1/1/closed", name: { _ in "A　iPhone　1（ビルド 1）" })
+                .contains("A　iPhone　1（ビルド 1）　ストアに書いたこと: "), "results: another version is named")
+        expect(lines.last == "公開を確認済みのバージョン 1件は、対象から外しました。" && !text.contains("0.9/7"),
+               "results: published versions left out are counted, without their IDs")
+        expect(wrote.releases?.first?.progress?.first?.skipped == ["review_notes"] && wrote.releases?.first?.progress?.first?.check == "apple_draft",
+               "results: the new keys of a progress row are read")
+        // 古い出力（足したキーが無い）も読める。
+        let old = try JSONDecoder().decode(GoReport.self, from: Data(#"{"releases":[{"id":"a/ios/1/1/production","progress":[{"outcome":"checked"}]}]}"#.utf8))
+        expect(old.releases?.first?.store_written == nil && old.skipped_published == nil && !old.summary.contains("ストアに書いたこと"),
+               "results: an answer without the new keys still reads")
+        // 公開を確認済みのバージョンだけのアプリ。コマンド名（update）は出さない。
+        let done = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"state":"complete","releases":[],"left":{"person":[],"agent":[],"store":[]},"skipped_published":["a/ios/1/1/production"],
+         "next":"公開を確認済みのバージョンだけです。進める作業はありません。次のバージョンは update で追加してください。"}
+        """#.utf8))
+        expect(done.summary.hasPrefix("公開を確認済みのバージョンだけです。") && done.summary.contains("「次のバージョンを準備…」")
+               && !done.summary.contains("update") && !done.summary.contains("自動でできるところまで"),
+               "results: an app with only published versions says so (\(done.summary))")
+        // アプリのフォルダが無いとき: 全部の版が同じ理由で止まる。1つの版の名前を付けず、理由を1回だけ出す。
+        let folder = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"state":"unconfirmed","releases":[
+          {"id":"a/ios/1/1/production","progress":[{"check":"app_folder","outcome":"unconfirmed","message":"アプリのフォルダが見つかりません。フォルダを戻す。"}]},
+          {"id":"a/android/1/1/closed","progress":[{"check":"app_folder","outcome":"unconfirmed","message":"アプリのフォルダが見つかりません。フォルダを戻す。"}]}],
+         "left":{"person":[{"code":"app_folder","title":"アプリのフォルダを戻す","why":"アプリのフォルダが見つかりません","do":"フォルダを戻す。","optional":false}],"agent":[],"store":[]}}
+        """#.utf8))
+        expect(first(folder.summary(viewing: "x")) == "止まった作業　アプリのフォルダが見つかりません。フォルダを戻す。"
+               && folder.summary.components(separatedBy: "アプリのフォルダが見つかりません。").count == 2
+               && folder.summary.contains("あなたの作業 1件: アプリのフォルダを戻す"),
+               "results: a missing app folder leads once, for every version (\(folder.summary))")
+        // 途中で落ちた版: 理由が1行目、やり直しは AIエージェントの作業に数える。
+        let broke = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"releases":[{"id":"a/ios/1/1/production","store_written":["途中で止まったため、ストアへ書いたかどうかは、この結果からは分かりません。履歴で確かめてください。"],
+          "progress":[{"check":"resume","outcome":"unconfirmed","message":"処理が時間内に終わりませんでした。","error":"TimeoutExpired"}]}],
+         "left":{"person":[],"agent":[{"code":"recheck","title":"このバージョンをもう一度確かめる","optional":false}],"store":[]}}
+        """#.utf8))
+        expect(first(broke.summary(viewing: id)) == "止まった作業　処理が時間内に終わりませんでした。"
+               && broke.summary.contains("AIエージェントの作業 1件: このバージョンをもう一度確かめる")
+               && broke.summary.contains("ストアへ書いたかどうかは、この結果からは分かりません") && !broke.summary.contains("TimeoutExpired"),
+               "results: a version that broke says why, what to redo, and that the store is unknown (\(broke.summary))")
+        expect(!wrote.summary.contains("あとで答える質問に答える"), "results: the questions are answered from the button that exists")
+
+        // 自動で進める対象から、公開を確認済みのバージョンを外す（配信エンジンと同じ判定）。
+        expect(HandsFreeRun.isPublished(track: "production", firstProductionState: "complete"), "targets: published")
+        expect(!HandsFreeRun.isPublished(track: "production", firstProductionState: "ready")
+               && !HandsFreeRun.isPublished(track: "closed", firstProductionState: "complete")
+               && !HandsFreeRun.isPublished(track: "production", firstProductionState: nil)
+               && !HandsFreeRun.isPublished(track: nil, firstProductionState: "complete"),
+               "targets: anything that cannot be read as published stays a target")
+        let targets = HandsFreeRun.targets(app: "a", releases: [("a/ios/2/9/production", false), ("a/ios/1/1/production", true),
+                                                                 ("a/android/2/9/closed", false), ("b/ios/1/1/production", false)])
+        expect(targets == ["a/android/2/9/closed", "a/ios/2/9/production"], "targets: same app, not published, sorted (\(targets))")
+    }
+
+    /// ストアに保存する3つの操作は、対象と送り先を示す確認を挟み、結果を人の言葉で出す。
+    static func checkStoreSaving() {
+        let id = "a/ios/1.2/7/production"
+        for action in ["draft", "upload-build", "review-draft"] {
+            expect(StoreSaveConfirmation.needed([action, id]), "save: \(action) is confirmed first")
+            let item = StoreSaveConfirmation(arguments: [action, id], app: "色メモ", version: "1.2", build: "7", platform: "ios",
+                                             platformTitle: "iPhone・iPad")
+            expect(item.arguments == [action, id] && item.title.hasSuffix("か？") && !item.confirmLabel.isEmpty,
+                   "save: \(action) runs the command it showed")
+            expect(item.message.contains("色メモ 1.2（ビルド 7）· iPhone・iPad") && item.message.contains("送り先: App Store Connect")
+                   && item.message.hasSuffix("審査には提出しません。") && !item.message.contains(id),
+                   "save: \(action) names the app, version and destination (\(item.message))")
+        }
+        for action in ["submit", "publish", "qa", "build", "resume", "go", "store-status"] {
+            expect(!StoreSaveConfirmation.needed([action, id]), "save: \(action) is not this confirmation")
+        }
+        expect(!StoreSaveConfirmation.needed([]), "save: nothing to confirm without a command")
+        let upload = StoreSaveConfirmation(arguments: ["upload-build", id], app: "A", version: "1", build: "7", platform: "ios", platformTitle: "iPhone")
+        expect(upload.message.contains("ビルド番号は、使い直せません"), "save: an upload says the build number cannot be used again")
+        let play = StoreSaveConfirmation(arguments: ["draft", "a/android/1/7/closed"], app: "A", version: "1", build: "7",
+                                         platform: "android", platformTitle: "Google Play · クローズド")
+        expect(play.message.contains("送り先: Google Play") && play.message.contains("確定はしない"), "save: Play is named, and nothing is committed")
+
+        func result(_ action: String, _ json: String) -> String? { DeliveryCommandText.storeResult(action, response: Data(json.utf8)) }
+        let verified = result("upload-build", #"{"state":"build_verified","build":"7","remote":{"state":"PREPARE_FOR_SUBMISSION"}}"#) ?? ""
+        expect(verified.contains("ストアで確かめました") && verified.contains("審査にはまだ提出していません"), "result: a verified build")
+        expect(result("upload-build", #"{"state":"processing","build":"7"}"#)?.contains("処理が終わるのを待っています") == true, "result: a build being processed")
+        let whole = result("draft", #"{"state":"draft_verified","localizations":["ja"],"screenshots":3}"#) ?? ""
+        expect(whole.hasPrefix("紹介文と画像の下書きをストアに保存し、読み戻して確かめました。") && !whole.contains("項目"), "result: a whole draft")
+        let partial = result("draft", #"""
+        {"state":"draft_verified","screenshots":3,"skipped":[
+          {"item":"review_contact","reason":"認証ランナー経由で環境変数に渡してください。 変数: LAUNCHTOWER_REVIEW_CONTACT_EMAIL"},
+          {"item":"review_signin","reason":"x"},{"item":"release_notes","reason":"y"},{"item":"unknown_code","reason":"z"}]}
+        """#) ?? ""
+        expect(partial.hasPrefix("紹介文と画像の下書きを、一部だけストアに保存しました。")
+               && partial.contains("まだ入っていない項目: 審査の連絡先、審査用のサインイン。")
+               && partial.contains("ストアの画面で入力するか、AIエージェントに頼みます。")
+               && partial.contains("送っていない項目: リリースノート、ほかの項目。"),
+               "result: what a draft could not send is named, with the way forward (\(partial))")
+        for raw in ["LAUNCHTOWER", "環境変数", "{", "review_contact", "state"] {
+            expect(!partial.contains(raw) && !verified.contains(raw), "result: no \(raw) on the screen")
+        }
+        expect(result("draft", #"{"state":"uncommitted_edit_verified","edit":"e1","track":"closed","versionCode":"7"}"#)?
+                .contains("まだ確定していないので、ストアの内容は変わっていません。") == true, "result: a Play edit is not committed")
+        expect(result("draft", #"{"state":"console_required","console":"https://example.com"}"#)?.contains("何も送っていません") == true,
+               "result: a draft that is entered on Play Console sent nothing")
+        expect(result("review-draft", #"{"draft":{"id":"1"}}"#)?.contains("審査用の下書きに、このバージョンを入れました。") == true, "result: review draft")
+        expect(result("store-status", #"{"remote":{"state":"WAITING_FOR_REVIEW"},"console":"https://example.com"}"#)
+               == "ストアの状況を読み取りました。ストアの表示: 審査待ち（WAITING_FOR_REVIEW）", "result: the store's own word is kept beside ours")
+        expect(result("store-status", #"{"remote":{"track":"closed"}}"#) == "ストアの状況を読み取りました。", "result: a reading without a state")
+        expect(DeliveryCommandText.storeState("SOMETHING_NEW") == "SOMETHING_NEW", "result: an unknown store state is shown as it is")
+        // 知らない形・エラー・JSON でないものは nil（画面は、結果を確かめる場所を伝える）。
+        expect(result("draft", #"{"state":"brand_new"}"#) == nil && result("upload-build", "not json") == nil
+               && result("draft", #"{"error":"x","state":"draft_verified"}"#) == nil && result("submit", #"{"state":"received"}"#) == nil,
+               "result: an unknown answer has no sentence")
+        expect(Set(DeliveryCommandText.requiredDraftItems).isSubset(of: Set(DeliveryCommandText.draftItems.keys)),
+               "result: every required item has a name")
+
+        // 承認の保存の後は、まだ送っていないことと、いつ使われるかを言う。
+        let saved = DeliveryCommandText.approvalSaved("submit")
+        expect(saved.contains("まだ審査に提出していません") && saved.contains("内容が変わらない限り") && saved.contains("AIエージェント")
+               && saved.contains("確認が出ます") && !saved.contains("取り消"), "approval: saving says it is not sent, and when it is used")
+        let publish = DeliveryCommandText.approvalSaved("publish")
+        expect(publish.contains("まだ公開していません") && !publish.contains("審査に提出"), "approval: a saved publish approval speaks of publishing")
+    }
+
     /// 画面と同梱ファイルが、直した書き方に戻っていないこと。
     static func checkScreenSources() throws {
         let desktop = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -247,6 +386,29 @@ struct DeliveryCommandTextChecks {
         expect(!view.contains("\"--use-approval\""), "screen: stored approvals run only through the confirmation")
         expect(view.contains("StoredApprovalConfirmation(") && view.contains(".alert(storedApproval"),
                "screen: the stored approval confirmation is shown")
+        // ストアに保存する3つの操作は、どの入口（メニュー・次の工程・作業の一覧）からも確認を通る。JSON を結果に出さない。
+        for action in ["draft", "upload-build", "review-draft"] {
+            expect(!view.contains("perform([\"\(action)\", release.id])") && view.contains("start([\"\(action)\", release.id], release: release)"),
+                   "screen: \(action) runs only through the confirmation")
+        }
+        expect(view.contains(".alert(storeSave?.title") && view.contains("Button(runLabel) { start(command, release: release) }")
+               && view.contains("start(arguments, release: release)"), "screen: every way into a store save is confirmed")
+        expect(!view.contains("String(decoding: first, as: UTF8.self)") && view.contains("DeliveryCommandText.storeResult(arguments[0], response: first)"),
+               "screen: a store answer is never shown as JSON")
+        expect(view.contains("DeliveryCommandText.approvalSaved(arguments[0])"), "screen: saving an approval says when it is used")
+        expect(view.contains("HandsFreeRun.targets(app: app") && view.contains("phases[\"production\"]?.first?.state"),
+               "screen: published versions are left out of the hands-free run")
+        // 公開ページの連絡先は、その1回の呼び出しにだけ渡す。保存する場所（UserDefaults・AppStorage）に入れない。
+        if let from = view.range(of: "private struct PublicPagesForm: View {") {
+            let form = String(view[from.lowerBound...])
+            expect(form.contains("@State private var contact = \"\"") && form.contains("oneRunEnvironment: once")
+                   && form.contains("args.first == \"pages-draft\" ? [Self.contactVariable: contactValue] : [:]"),
+                   "pages: the contact is passed for one run only")
+            expect(!form.contains("UserDefaults") && !form.contains("@AppStorage") && !form.contains("message = ")
+                   && !form.contains("print("), "pages: the contact is not stored or logged")
+        } else {
+            expect(false, "pages: the form is found")
+        }
         expect(view.contains("startRun(handsFree(release, toStore: false))") && !view.contains("\"--to-store\""),
                "screen: registering starts the local work, and store drafts run only through the confirmation")
         expect(!view.contains("配信エンジンを読み込めませんでした"), "screen: launch and unreadable answers are told apart")

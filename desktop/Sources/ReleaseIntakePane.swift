@@ -134,6 +134,7 @@ struct ReleaseIntakePane: View {
         // 下部のボタンが、ウィンドウの最小の高さでも切れない大きさにする。
         .frame(width: 660, height: 540)
         .task(id: intake.id) { await loadEvidence() }
+        .tracksUnsavedInput(dirty)
         .alert("この版だけの申告を変更しますか？", isPresented: $confirming) {
             Button("入力に戻る", role: .cancel) {}
             Button("この版に保存") { save(answers) }

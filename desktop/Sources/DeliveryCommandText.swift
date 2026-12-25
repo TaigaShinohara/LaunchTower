@@ -32,6 +32,103 @@ enum DeliveryCommandText {
                 "reconciliation_required": "前に受け付けた操作と、今のストアの状態が合いません。送り直さず、公式画面で確かめてください。"][state ?? ""]
     }
 
+    /// 承認を保存した後の文。保存しただけで、まだ何も送っていないことと、この承認がいつ使われるかを伝える。
+    /// 取り消す操作は無い（内容が変わると使えなくなるだけ）ので、書かない。
+    static func approvalSaved(_ action: String) -> String {
+        if action == "publish" {
+            return "このバージョンを公開する承認を保存しました。まだ公開していません。\n"
+                + "内容が変わらない限り、この承認で公開できます。このアプリから使うときは、確認が出ます。"
+        }
+        return "このバージョンを審査に提出する承認を保存しました。まだ審査に提出していません。\n"
+            + "内容が変わらない限り、この承認で審査に提出できます（AIエージェントにストアまで進めるよう頼んだときも使われます）。"
+            + "このアプリから使うときは、確認が出ます。"
+    }
+
+    /// 下書きで送らなかった項目の名前（配信エンジンの DRAFT_ITEMS と同じ）。値は応答に入っていない。
+    static let draftItems = [
+        "review_contact": "審査の連絡先", "review_signin": "審査用のサインイン", "review_notes": "審査メモ",
+        "age_rating": "年齢制限の回答", "export_compliance": "輸出コンプライアンスの回答", "categories": "カテゴリ",
+        "content_rights": "コンテンツの権利の回答", "version_terms": "公開方式", "copyright": "著作権表示", "price": "価格",
+        "app_info": "アプリ名・サブタイトル・プライバシーポリシーのURL", "release_notes": "リリースノート",
+        "play_contact": "連絡先", "play_contact_email": "連絡先のメールアドレス", "play_contact_phone": "連絡先の電話番号",
+        "play_contact_website": "連絡先のウェブサイト",
+    ]
+
+    /// 入るまで下書きが完了にならない項目（配信エンジンの REQUIRED_DRAFT と同じ）。
+    static let requiredDraftItems: Set<String> = [
+        "review_contact", "review_signin", "age_rating", "export_compliance", "categories", "content_rights",
+        "version_terms", "copyright", "price",
+    ]
+
+    /// App Store の状態の言葉。ストア自身の言葉は括弧で残す。知らない状態はそのまま出す。
+    static func storeState(_ state: String) -> String {
+        let words = [
+            "PREPARE_FOR_SUBMISSION": "提出の準備中", "READY_FOR_REVIEW": "提出の準備ができています",
+            "WAITING_FOR_REVIEW": "審査待ち", "IN_REVIEW": "審査中", "PENDING_DEVELOPER_RELEASE": "承認済み・公開待ち",
+            "PENDING_APPLE_RELEASE": "承認済み・Appleの公開待ち", "PROCESSING_FOR_DISTRIBUTION": "配信の処理中",
+            "READY_FOR_SALE": "配信中", "READY_FOR_DISTRIBUTION": "配信中", "REJECTED": "差し戻し",
+            "METADATA_REJECTED": "差し戻し", "DEVELOPER_REJECTED": "取り下げ済み",
+        ]
+        if state == "registration_required" { return "このバージョンは、まだストアにありません" }
+        return words[state].map { "\($0)（\(state)）" } ?? state
+    }
+
+    /// ストアに保存する操作（下書き・ビルド・審査の下書き）と、状況の取得の結果の文。応答の中身（JSON）は画面に出さない。
+    /// 送らなかった項目は名前だけを出す（理由の文には設定の名前が入るので出さない）。知らない形の応答では nil。
+    static func storeResult(_ action: String, response: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: response) as? [String: Any], object["error"] == nil else {
+            return nil
+        }
+        let state = object["state"] as? String
+        let notSubmitted = "審査にはまだ提出していません。"
+        switch action {
+        case "upload-build":
+            if state == "build_verified" {
+                return "ビルドがこのバージョンに結び付いたことを、ストアで確かめました。" + notSubmitted
+            }
+            if state == "processing" {
+                return "ビルドをストアへ送りました。ストアの処理が終わるのを待っています。" + notSubmitted
+            }
+            return nil
+        case "review-draft":
+            guard object["draft"] != nil else { return nil }
+            return "審査用の下書きに、このバージョンを入れました。" + notSubmitted
+        case "store-status":
+            guard let remote = object["remote"] as? [String: Any] else { return nil }
+            guard let remoteState = remote["state"] as? String, !remoteState.isEmpty else { return "ストアの状況を読み取りました。" }
+            return "ストアの状況を読み取りました。ストアの表示: \(storeState(remoteState))"
+        case "draft":
+            let codes = (object["skipped"] as? [[String: Any]] ?? []).compactMap { $0["item"] as? String }
+            func names(_ list: [String]) -> String {
+                var seen = Set<String>()
+                return list.map { draftItems[$0] ?? "ほかの項目" }.filter { seen.insert($0).inserted }.joined(separator: "、")
+            }
+            let required = codes.filter(requiredDraftItems.contains)
+            let others = codes.filter { !requiredDraftItems.contains($0) }
+            var lines: [String]
+            switch state {
+            case "draft_verified":
+                lines = [required.isEmpty ? "紹介文と画像の下書きをストアに保存し、読み戻して確かめました。"
+                                          : "紹介文と画像の下書きを、一部だけストアに保存しました。"]
+            case "uncommitted_edit_verified":
+                lines = ["Google Playに送る内容（紹介文・画像・ビルド）をまとめ、Playの検証を通しました。まだ確定していないので、ストアの内容は変わっていません。"]
+            case "console_required":
+                return "この配信先の下書きは、Play Consoleの画面で入れます。ここからは、ストアに何も送っていません。"
+            default:
+                return nil
+            }
+            if !required.isEmpty {
+                lines.append("まだ入っていない項目: \(names(required))。入るまで、この作業は終わりになりません。"
+                             + "ストアの画面で入力するか、AIエージェントに頼みます。")
+            }
+            if !others.isEmpty { lines.append("送っていない項目: \(names(others))。要るときは、ストアの画面で入力します。") }
+            lines.append(notSubmitted)
+            return lines.joined(separator: "\n")
+        default:
+            return nil
+        }
+    }
+
     /// 履歴の状態の言葉。
     static func operationStatus(_ state: String) -> String {
         [
@@ -59,6 +156,8 @@ struct GoReport: Decodable, Sendable {
         let progress: [Progress]?
         var stops: [String]?
         var details: [String]?
+        /// ストアの下書きまで進めたときに、この版でストアに書いたこと（文の配列）。古い出力と、ストアへ進めない実行にはない。
+        var store_written: [String]?
         var reasons: [String] {
             (stops ?? []) + (progress ?? []).filter { $0.outcome == "unconfirmed" }.compactMap(\.message)
         }
@@ -68,6 +167,12 @@ struct GoReport: Decodable, Sendable {
         let outcome: String?
         let message: String?
         let log: String?
+        /// 工程の名前。古い出力にはない。
+        var check: String?
+        /// 失敗の種類（AIエージェント向けの名前）。画面には出さない。
+        var error: String?
+        /// 下書きで送らなかった項目の名前。画面では `store_written` の文で伝える。
+        var skipped: [String]?
     }
 
     struct Unanswered: Decodable, Sendable {
@@ -78,6 +183,8 @@ struct GoReport: Decodable, Sendable {
     let left: [String: [Item]]?
     let unanswered: [Unanswered]?
     let build_held: String?
+    /// 公開を確認済みなので、対象から外したバージョンのID。古い出力にはない。
+    var skipped_published: [String]?
 
     var log: String? { releases?.flatMap { $0.progress ?? [] }.compactMap(\.log).first }
 
@@ -103,10 +210,16 @@ struct GoReport: Decodable, Sendable {
         let reasons = stopped.filter { seen.insert($0).inserted }
         let setup = (left?["person"] ?? []).first { $0.code == "mac_setup" }
         var setupLeads = false
+        let published = skipped_published ?? []
         if let reason = reasons.first {
-            let owner = releases?.first { ($0.progress ?? []).contains { $0.outcome == "unconfirmed" && $0.message == reason } }?.id
+            // 同じ理由で全部の版が止まったとき（アプリのフォルダが無いなど）は、1つの版の名前を付けない。
+            let owners = (releases ?? []).filter { ($0.progress ?? []).contains { $0.outcome == "unconfirmed" && $0.message == reason } }
+            let owner = owners.count == 1 ? owners.first?.id : nil
             let prefix = owner.flatMap { $0 == viewing ? nil : name($0) + "　" } ?? ""
             lines.append(prefix + "止まった作業　" + reason)
+        } else if (releases ?? []).isEmpty, !published.isEmpty, (left ?? [:]).values.allSatisfy(\.isEmpty) {
+            // 公開を確認済みのバージョンだけのアプリ。進めるものがない。
+            return "公開を確認済みのバージョンだけです。進める作業はありません。次のバージョンは「次のバージョンを準備…」から追加します。"
         } else if let build_held {
             lines.append(build_held)
         } else if let setup {
@@ -120,6 +233,12 @@ struct GoReport: Decodable, Sendable {
             lines.append("自動でできるところまで進めました。")
         }
         lines += reasons.dropFirst().map { "・" + $0 }
+        // ストアに書いたことは、残りの作業より前に、版ごとに出す。見ている版だけなら名前を省く。
+        let written = (releases ?? []).filter { !($0.store_written ?? []).isEmpty }
+        for row in written {
+            let prefix = written.count == 1 && row.id == viewing ? "" : name(row.id) + "　"
+            lines.append(prefix + "ストアに書いたこと: " + (row.store_written ?? []).joined())
+        }
         // ビルドの前に本人が用意するもの（サインイン・証明書）は、何なのかと手順まで出す。
         for (index, item) in (left?["person"] ?? []).filter({ $0.code == "mac_setup" }).enumerated() {
             if !(setupLeads && index == 0) { lines.append("先に用意するもの: \(item.title)") }
@@ -134,7 +253,10 @@ struct GoReport: Decodable, Sendable {
             lines.append("\(label) \(titles.count)件: " + names.prefix(5).joined(separator: "、") + (names.count > 5 ? "ほか" : ""))
         }
         if let unanswered, !unanswered.isEmpty {
-            lines.append("まだ答えていない質問 \(unanswered.count)件: 「詳細と操作」の「あとで答える質問に答える…」から答えます。")
+            lines.append("まだ答えていない質問 \(unanswered.count)件: 「詳細と操作」の「共通の回答・申告を編集…」から答えます。")
+        }
+        if !published.isEmpty {
+            lines.append("公開を確認済みのバージョン \(published.count)件は、対象から外しました。")
         }
         return lines.joined(separator: "\n")
     }
@@ -166,6 +288,74 @@ struct HandsFreeRun: Identifiable, Equatable, Sendable {
     }
 
     static func app(of release: String) -> String { String(release.split(separator: "/").first ?? "") }
+
+    /// 公開を確認済みのバージョンか。本番のトラックで、本番の工程の先頭が完了のとき（配信エンジンの判定と同じ）。
+    /// 読めないものは、公開済みとして扱わない。
+    static func isPublished(track: String?, firstProductionState: String?) -> Bool {
+        track == "production" && firstProductionState == "complete"
+    }
+
+    /// 自動で進める対象。同じアプリのバージョンから、公開を確認済みのものを外す。終わった版を、今のソースで点検し直さない。
+    static func targets(app: String, releases: [(id: String, published: Bool)]) -> [String] {
+        releases.filter { HandsFreeRun.app(of: $0.id) == app && !$0.published }.map(\.id).sorted()
+    }
+}
+
+/// ストアに保存する操作（下書き・ビルドのアップロード・審査の下書き）の前に、1回だけ出す確認。
+/// アプリ名・バージョン・送り先と、押すと何が起きるかを示す。審査への提出は含まない。
+struct StoreSaveConfirmation: Identifiable, Equatable, Sendable {
+    /// 確認した後に実行するコマンド。
+    let arguments: [String]
+    let app: String
+    let version: String
+    let build: String
+    let platform: String
+    /// 一覧に出す配信先の名前（「iPhone・iPad」「Google Play · 本番」など）。
+    let platformTitle: String
+
+    var id: String { arguments.joined(separator: " ") }
+
+    var action: String { arguments.first ?? "" }
+
+    /// 確認を挟む操作か。ストアに書き込み、審査には提出しない3つ。
+    static func needed(_ arguments: [String]) -> Bool {
+        ["draft", "upload-build", "review-draft"].contains(arguments.first ?? "")
+    }
+
+    private var android: Bool { platform == "android" }
+
+    var destination: String { android ? "Google Play（Play Console）" : "App Store Connect" }
+
+    var title: String {
+        switch action {
+        case "upload-build": "ビルドをストアにアップロードしますか？"
+        case "review-draft": "審査の下書きを、ストアに用意しますか？"
+        default: android ? "Google Playに送る内容をまとめますか？" : "紹介文と画像の下書きを、ストアに保存しますか？"
+        }
+    }
+
+    var confirmLabel: String {
+        switch action {
+        case "upload-build": "アップロードする"
+        case "review-draft": "下書きを用意"
+        default: android ? "内容をまとめる" : "下書きを保存"
+        }
+    }
+
+    var message: String {
+        let what: String
+        switch action {
+        case "upload-build":
+            what = "このビルドをストアへ送ります。一度送ったビルド番号は、使い直せません。"
+        case "review-draft":
+            what = "このバージョンを、審査用の下書きに入れます。"
+        default:
+            what = android
+                ? "紹介文・画像・ビルドをまとめて、Playの検証にかけます。確定はしないので、ストアの内容は変わりません。"
+                : "紹介文・画像と、審査に要る項目を、ストアの下書きに保存します。ストアにある下書きは、この内容に置き換わります。"
+        }
+        return "\(app) \(version)（ビルド \(build)）· \(platformTitle)\n送り先: \(destination)\n\(what)審査には提出しません。"
+    }
 }
 
 /// ストアの処理や審査を待っている間の、自動の読み取り。

@@ -148,7 +148,7 @@ final class DeliveryApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // 確認は1つだけ出す。保存できていない変更があれば、そちらを先に確かめる。
-        guard let store, store.saveProblem != nil else { return confirmRunningWork() }
+        guard let store, store.saveProblem != nil else { return confirmUnsavedInput() }
         let alert = NSAlert()
         alert.messageText = "保存できていない変更があります"
         alert.informativeText = "終了する場合は、未保存の内容を別ファイルに保管します。保管できない場合は作業に戻ります。"
@@ -159,6 +159,22 @@ final class DeliveryApplicationDelegate: NSObject, NSApplicationDelegate {
         }
         return .terminateNow
     }
+
+    /// 追加や質問の画面に、保存していない入力があるときに確かめる。終了すると、その入力は消える。
+    /// 実行中の作業もあるときは、同じ確認の中で伝える（確認は1つだけ）。
+    private func confirmUnsavedInput() -> NSApplication.TerminateReply {
+        guard UnsavedInput.exists else { return confirmRunningWork() }
+        let work = LaunchTowerBridge.shared.runningWork()
+        let alert = NSAlert()
+        alert.messageText = "保存していない入力があります"
+        alert.informativeText = Self.unsavedInputNotice
+            + (work.count > 0 ? Self.runningWorkNotice(writesToStore: work.writesToStore) : "")
+        alert.addButton(withTitle: "入力に戻る")
+        alert.addButton(withTitle: "破棄して終了")
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    static let unsavedInputNotice = "終了すると、開いている画面に入力した内容は消えます。保存してから終了するには、入力に戻ってください。"
 
     /// 実行中の作業（ビルド・点検・ストアへの送信など）があるときだけ確かめる。終了しても作業は止まらないので、
     /// 止めたつもりの操作が画面なしで進むことを、終了の前に伝える。

@@ -239,7 +239,7 @@ struct DeliveryPracticePane: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Label("練習用の架空案件", systemImage: "testtube.2").font(.headline)
+                Label("架空のアプリ（練習）", systemImage: "testtube.2").font(.headline)
                 Spacer()
                 Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -251,7 +251,7 @@ struct DeliveryPracticePane: View {
                              openDetails: { details.toggle() }) {
                 VStack(spacing: 10) {
                     Button(label) { phase = phase.next }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .buttonStyle(.borderedProminent).tint(.launchTowerFill).controlSize(.large)
                         .launchTowerCheckID("practice-next")
                     if phase == .decide {
                         Button("保留して閉じる") { phase = .held; dismiss() }

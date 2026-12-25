@@ -30,6 +30,7 @@ struct BridgeAndThumbnailChecks {
         try checkCancelReportsUnknown(fakes, root)
         try checkOneShotTimeLimitAndCancel(fakes, root)
         try checkProgress(fakes, root)
+        try checkOneRunEnvironment(fakes, root)
         checkLimitsAndStoreWrites()
         checkLauncherAndEnvironment()
         try checkRealEngine(root)
@@ -73,7 +74,11 @@ struct BridgeAndThumbnailChecks {
             if rest == ["trace"]:
                 print("ModuleNotFoundError: No module named 'x'", file=sys.stderr)
             sys.exit(3)
-        print(json.dumps({"ok": True, "mode": "oneshot", "args": rest}, ensure_ascii=False))
+        if rest == ["leak"]:
+            print("bad address " + os.environ.get("LAUNCHTOWER_PAGES_CONTACT_EMAIL", ""), file=sys.stderr)
+            sys.exit(4)
+        print(json.dumps({"ok": True, "mode": "oneshot", "args": rest,
+                          "seen": os.environ.get("LAUNCHTOWER_FAKE_ONCE")}, ensure_ascii=False))
         sys.exit(0)
     if mode in ("silent", "empty"):
         time.sleep(0 if mode == "empty" else 30)
@@ -337,6 +342,32 @@ struct BridgeAndThumbnailChecks {
         expect(masked.contains("/Users/me/app.py line 3"), "errors: the place of the failure is kept (\(masked))")
         let long = Errors.note(from: (1...50).map { "line \($0)" }.joined(separator: "\n"), environment: [:])
         expect(long.contains("line 50") && !long.contains("line 40"), "errors: only the last lines are shown (\(long))")
+    }
+
+    /// その1回だけ渡す値は、単発の起動の環境にだけ入る。常駐ワーカーには渡らず、次の呼び出しにも残らず、失敗の表示でも伏せる。
+    static func checkOneRunEnvironment(_ fakes: Fakes, _ root: URL) throws {
+        let workspace = try temporaryFolder("once", in: root)
+        let bridge = LaunchTowerBridge()
+        defer { bridge.shutdownAll() }
+        let first = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["page"],
+                                           oneRunEnvironment: ["LAUNCHTOWER_FAKE_ONCE": "only-this-run"]))
+        expect(first["mode"] as? String == "oneshot" && first["seen"] as? String == "only-this-run",
+               "once: the value reaches a one-shot run (\(first))")
+        expect(bridge.snapshot().spawned == 0 && bridge.snapshot().oneShots == 1, "once: no worker is used (\(bridge.snapshot()))")
+        let next = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["page"]))
+        expect(next["mode"] == nil && next["seen"] == nil && bridge.snapshot().spawned == 1,
+               "once: the next call uses a worker and does not see the value (\(next))")
+        let again = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["page"],
+                                           oneRunEnvironment: ["LAUNCHTOWER_FAKE_ONCE": "second"]))
+        expect(again["seen"] as? String == "second" && bridge.snapshot().oneShots == 2, "once: each run carries its own value")
+        expect(bridge.runningWork().count == 0, "once: nothing stays counted as running")
+        let recorded = (try? String(contentsOf: workspace.appendingPathComponent("runs.log"), encoding: .utf8)) ?? ""
+        expect(!recorded.contains("only-this-run"), "once: the value is not among the arguments")
+        // 失敗の表示に、渡した値を出さない。
+        let failed = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["leak"],
+                                            oneRunEnvironment: ["LAUNCHTOWER_PAGES_CONTACT_EMAIL": "not-an-address-9431"]))
+        let message = failed["error"] as? String ?? ""
+        expect(message.contains("bad address") && !message.contains("not-an-address-9431"), "once: the value is masked in a failure (\(message))")
     }
 
     static func checkLargeAndUnusualAnswers(_ fakes: Fakes, _ root: URL) throws {

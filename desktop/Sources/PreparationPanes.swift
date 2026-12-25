@@ -264,8 +264,8 @@ struct ListingPane: View {
 
     private var notesCard: some View {
         WorkCard(title: "審査メモ") {
-            Text("目的と主要操作の手順を記入します。パスワードはApp Store Connectへ直接入力してください。")
-                .foregroundStyle(Color.subtle)
+            Text("目的と主要操作の手順を記入します。パスワードはApp Store Connectへ直接入力してください。見本にあるテスト用アカウントのユーザ名とパスワードの欄も、ここには書きません。")
+                .foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: notes)
                 .font(.body)
                 .frame(minHeight: 82)
