@@ -106,7 +106,7 @@ The stores ask for the result, not for a method. Apple asks for "appropriate sec
 
 The detail is in the [mobile security guide](MOBILE-SECURITY-2026.md).
 
-- [ ] **S-18** **Secure Storage:** Sensitive items (session tokens, passwords, keys) are stored securely (iOS Keychain or Android EncryptedSharedPreferences/Keystore) and never in plaintext files, plain SharedPreferences, or unencrypted local databases.
+- [ ] **S-18** **Secure Storage:** Sensitive items (session tokens, passwords, keys) are stored securely (iOS Keychain, or Android storage encrypted under an Android Keystore key) and never in plaintext files, plain SharedPreferences, or unencrypted local databases.
 - [ ] **S-19** **Biometrics:** If Face ID, Touch ID or a fingerprint protects money, health data or another high-risk action, passing it unlocks a key in the Keychain or Keystore, rather than only returning yes or no, which can be bypassed. Otherwise write "N/A. biometrics protect nothing high-risk".
 - [ ] **S-20** (Advice) **Jailbreak and Root Detection:** The app notices a jailbroken or rooted device (on Android, backed by Google Play Integrity) and limits what it offers there. Consider it if cheating, piracy or fraud would hurt the app.
 - [ ] **S-21** **HTTPS only:** SSL/TLS cleartext traffic is completely disabled.

@@ -11,6 +11,7 @@
 - What triggers it. An entitlements file declares a capability the app does not use. Apple requests justification for any entitlement with no matching functionality, which blocks review. Temporary exception entitlements draw extra scrutiny.
 - How to fix it. Remove any entitlement the app does not actively use. Cross check each entitlement against real code usage. Source. truongduy2611 unused_entitlements rule.
 - Detection signals. com.apple.security.temporary-exception, .entitlements
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.4.5(i) requires sandboxing and only the appropriate macOS APIs for data stored by other apps. It does not mention unused entitlements, which is this playbook's reading.
 
 How to detect.
 

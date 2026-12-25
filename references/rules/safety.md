@@ -58,6 +58,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - How to fix it. Provide prominent manufacturer contact details (email and postal address) and any applicable product safety warnings directly on the product listing or online interface for any consumer goods distributed in the EU.
 - Detection signals. productListing, buyProduct, checkout, e-commerce, manufacturerInfo, safetyWarning
 - Present means handled. manufacturerEmail, manufacturerAddress, safetyLabel, productSafety, responsiblePerson
+- Source. https://eur-lex.europa.eu/eli/reg/2023/988/oj, read 2026-12-24. Article 19 requires an online offer to show the manufacturer's name, postal and electronic address, the responsible person when the manufacturer is outside the EU, product identification with a picture, and warnings. It applies from 13 December 2024. No store policy names it.
 
 How to detect.
 

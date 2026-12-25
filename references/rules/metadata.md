@@ -12,6 +12,7 @@
 - How to fix it. Answer the social media capability question in App Store Connect (or set socialMedia and socialMediaAgeRestricted through the App Store Connect API age-rating declaration), accept the 13+ minimum, and adopt the Declared Age Range API if you need under-13 users.
 - Detection signals. newsFeed, NewsFeed, followers, chatRoom, ChatRoom, DirectMessage, liveStream, LiveStream, socialMedia
 - Present means handled. socialMediaAgeRestricted, DeclaredAgeRange
+- Source. https://developer.apple.com/news/?id=0d2gpmml, read 2026-12-24. The notice of 8 June 2026 says the social media question must be answered to submit from September 2026, and sets a minimum rating of 13+ unless the features are disabled for under-13 users with the Declared Age Range API.
 
 How to detect.
 
@@ -37,6 +38,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - Severity. high
 - What triggers it. Manual metadata check. The app icon or screenshots show an Apple device, the Apple logo, or imply Apple endorsement.
 - How to fix it. Remove Apple device images and Apple marks from the icon and screenshots. Source. truongduy2611 apple_trademark rule.
+- Source. https://developer.apple.com/app-store/marketing/guidelines/, read 2026-12-24. The page says to show Apple product images unmodified, never to make a button or icon from one, and not to use the standalone Apple logo. It covers marketing and does not speak of app icons or store screenshots. Guideline 5.2.5 bars confusing similarity to Apple products and does not name device images.
 
 ## BOTH-PLACEHOLDER
 
@@ -63,6 +65,7 @@ grep -rnEi --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedDat
 - Severity. high
 - What triggers it. A support URL, marketing URL, or privacy policy URL in the listing does not load. Mirrors the fastlane precheck unreachable_urls rule.
 - How to fix it. Confirm every listing URL is public and loads during the entire review window.
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Guideline 2.1 asks for fully functional URLs and 1.5 asks that the Support URL include an easy way to contact the developer. It is Apple's page. The Google side was not read for this entry.
 
 How to detect.
 
@@ -78,6 +81,7 @@ python3 scripts/metadata-audit.py ./metadata --check-urls
 - Severity. high
 - What triggers it. Manual storefront check. References to ChatGPT, Gemini, OpenAI, or similar external AI services in an app distributed on the China storefront can trigger a regional rejection.
 - How to fix it. Remove or localize external AI service references for the China storefront. Source. truongduy2611 china_storefront rule.
+- Source. https://developer.apple.com/app-store/review/guidelines/, read 2026-12-24. Section 5 requires an app to comply with all legal requirements in every location where it is available. The page names neither China nor external AI services. The rejection itself is a developer report collected by this playbook.
 
 ## APPLE-2.3-CROSS-PLATFORM-REFERENCE
 

@@ -1,6 +1,6 @@
 # Rules. Payments, in app purchase, subscriptions
 
-12 rules in this category. Generated from data/rejection-patterns.json. Each rule names the guideline, the severity, what triggers it, and the fix.
+11 rules in this category. Generated from data/rejection-patterns.json. Each rule names the guideline, the severity, what triggers it, and the fix.
 
 ## APPLE-3.1.1-EXTERNAL-PAYMENT
 
@@ -18,22 +18,6 @@ How to detect.
 
 ```bash
 grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'Stripe\|PayPalCheckout\|braintree\|razorpay' --include='*.swift' --include='pubspec.yaml' --include='package.json' . && ! grep -rnE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'StoreKit|SKProduct|Product.purchase|in_app_purchase|purchases_flutter|flutter_inapp_purchase|react-native-iap|react-native-purchases|expo-iap|cordova-plugin-purchase|@revenuecat/purchases-capacitor' --include='*.swift' --include='pubspec.yaml' --include='package.json' .
-```
-
-## APPLE-GAMBLING-BRAZIL-LICENSE
-
-- Title. Missing Brazilian fixed-odds betting license
-- Platform. apple
-- Guideline or policy. 3.1.1
-- Severity. critical
-- What triggers it. An app that indicates gambling/betting features but does not provide a valid fixed-odds betting license from the Secretariat of Prizes and Bets (SPA) in its App Review Information section when distributing on the Brazil storefront.
-- How to fix it. Select 'Yes' to the gambling question in the age rating questionnaire (which automatically sets the Brazil age rating to A18), provide a valid fixed-odds betting license from the Secretariat of Prizes and Bets (SPA) in the App Review Information field, and submit a new app version for verification. A new app version must be submitted to start licence verification, editing App Review Information alone does not (Apple Developer news x4eyetnp, 8 May 2026).
-- Detection signals. gambling, fixed-odds betting, Secretariat of Prizes and Bets, SPA license
-
-How to detect.
-
-```bash
-grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'gambling\|fixed-odds\|betting' --include='*.swift' .   # then verify the SPA license is provided in App Review Information for Brazil storefront
 ```
 
 ## GOOGLE-PLAY-BILLING
@@ -79,6 +63,7 @@ grep -rnoE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedDat
 - Severity. high
 - What triggers it. Manual paywall check. An annual subscription shows a small per month figure large and the actual billed total small.
 - How to fix it. Show the actual amount the user will be charged at least as prominently as any per month figure. Source. truongduy2611 misleading_pricing rule.
+- Source. https://developer.apple.com/app-store/subscriptions/, read 2026-12-24. The page says the amount that will be billed must be the most prominent pricing element, and a broken-down price must sit in a subordinate position and size.
 
 How to detect.
 
@@ -130,6 +115,7 @@ grep -rni --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData
 - What triggers it. A subscription billed outside Apple in-app purchase or Google Play Billing (a web or account-settings cancellation path) directs the person to call, mail, or visit in person to cancel, instead of a self-service in-app or web cancel action. The federal FTC click-to-cancel rule was vacated in 2025 but California, New York, and Massachusetts have their own negative-option statutes in force, and the FTC retains Section 5 and ROSCA authority regardless.
 - How to fix it. Provide a self-service cancellation path (in-app button or account-settings web page) that is at least as easy as sign-up. Never require a phone call, a mailed letter, or an in-person visit to cancel a subscription billed outside the app stores' own billing.
 - Detection signals. call us to cancel, call to cancel, cancel your subscription by calling, mail a letter to cancel, write to cancel, cancel in person, visit a store to cancel
+- Source. https://www.law.cornell.edu/uscode/text/15/8403, read 2026-12-24. ROSCA requires a seller to provide simple mechanisms for a consumer to stop recurring charges. It does not say as easy as sign-up and does not name phone calls. State laws are described in the detection text and were not read again for this entry.
 
 How to detect.
 
@@ -137,20 +123,21 @@ How to detect.
 grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'subscri(be|ption)|auto.renew|membership' --include='*.swift' --include='*.kt' --include='*.java' --include='*.html' --include='*.md' . 2>/dev/null | grep -iE '(^|[^a-z])call[^a-z].{0,24}cancel|cancel.{0,25}[^a-z]call([^a-z]|$)|mail.{0,25}cancel|(^|[^a-z])write[^a-z].{0,24}cancel|cancel.{0,15}(in.person|by.phone|by.mail)'
 ```
 
-## BOTH-WITHDRAWAL-BUTTON-MISSING
+## RN-OTA-UNDECLARED
 
-- Title. Prominent contract withdrawal button or function missing for EU consumer contracts
-- Platform. both
-- Guideline or policy. Apple Guideline 3.1.2, Directive (EU) 2023/2673 Distance Marketing of Financial Services Directive
+- Title. Undisclosed over-the-air JS bundle updater
+- Platform. apple
+- Guideline or policy. 2.5.2 and Program License Agreement 3.3.1(B)
 - Severity. high
-- What triggers it. Apps offering digital subscriptions or distance contracts to EU consumers that fail to provide a prominent, easily accessible 'withdrawal button' or 'withdrawal function' on their online user interface to cancel/withdraw within 14 days.
-- How to fix it. Add a prominent, dedicated, and easily accessible withdrawal button or function on the user interface, allowing consumers to withdraw from contracts/subscriptions without undue friction.
-- Detection signals. withdrawal button, withdrawal function, withdraw from contract, distance contract withdrawal, revoke contract, cancel subscription
+- What triggers it. package.json depends on react-native or expo, and an OTA updater (react-native-code-push, expo-updates, react-native-ota-hot-update, Stallion) is present with no App Review disclosure of bug-fix-only scope.
+- How to fix it. Name the OTA mechanism in App Review notes and restrict it to bug fixes that do not change purpose, UI, or features beyond what was reviewed (Program License Agreement 3.3.1(B), guideline 2.5.2). An undisclosed update path that adds features after approval is the bait-and-switch Apple names under 2.5.19 since 16 October 2026.
+- Detection signals. react-native-code-push, CodePush., expo-updates, Stallion
+- Source. https://developer.apple.com/support/terms/apple-developer-program-license-agreement/, read 2026-12-24. Section 3.3.1(B) allows downloaded interpreted code only while it does not change the primary purpose of the app, does not bypass system security, and does not create a store. It does not require naming the updater in the review notes, which is this playbook's advice.
 
 How to detect.
 
 ```bash
-grep -rniE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'withdrawal button|withdrawal function|withdraw from contract|distance contract' . 2>/dev/null
+grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData} 'react-native-code-push\|CodePush\.\|expo-updates' --include='*.ts' --include='*.tsx' --include='*.js' . 2>/dev/null
 ```
 
 ## APPLE-3.1.1-EXTERNAL-LINK-REGION-GATING

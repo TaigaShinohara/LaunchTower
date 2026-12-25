@@ -105,8 +105,9 @@ The same four guard findings and two environment gaps came up on a first Flutter
 
 - `RN-OTA-UNDECLARED` (high). An over-the-air JS bundle updater
   (`react-native-code-push`, `expo-updates`, `react-native-ota-hot-update`,
-  Stallion) is present with no App Review disclosure. Apple 3.3.2/2.5.2 allow
-  bug-fix-only OTA updates when disclosed by name in the review notes; an
+  Stallion) is present with no App Review disclosure. License Agreement 3.3.1(B)
+  and guideline 2.5.2 bar an update that changes the app's purpose or features.
+  This playbook advises naming the updater in the review notes; an
   undeclared swappable bundle reads as dormant functionality.
 - `RN-PRIVACY-MANIFEST-MISSING` (critical). A native module touching
   required-reason APIs (Firebase, AsyncStorage, expo-file-system) is present

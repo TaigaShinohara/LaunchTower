@@ -135,23 +135,14 @@ def validate_pattern_source(p, pid, today):
         errors.append(f"{pid} has an empty source_note. Remove it or say what was read")
 
 
-# Patterns written before a source was required (#261). Lower this when sources are added; never raise it.
-UNSOURCED_PATTERNS_ALLOWED = 45
-
-
-def validate_unsourced_patterns(patterns):
-    """A new pattern names the page it rests on. Older ones without a source may only become fewer."""
-    unsourced = [str(p.get("id", "?")) for p in patterns if not str(p.get("source_url") or "").strip()]
-    if len(unsourced) > UNSOURCED_PATTERNS_ALLOWED:
-        errors.append(
-            f"{len(unsourced)} patterns have no source_url, {UNSOURCED_PATTERNS_ALLOWED} are allowed. "
-            f"Add source_url and verified_on to the new one. The last in the file is {unsourced[-1]}"
-        )
-    elif len(unsourced) < UNSOURCED_PATTERNS_ALLOWED:
-        errors.append(
-            f"only {len(unsourced)} patterns have no source_url. "
-            f"Lower UNSOURCED_PATTERNS_ALLOWED in scripts/validate.py to {len(unsourced)}"
-        )
+def validate_pattern_has_source(patterns):
+    """Every pattern names the page it rests on (#261)."""
+    for p in patterns:
+        if not str(p.get("source_url") or "").strip():
+            errors.append(
+                f"{p.get('id', '?')} has no source_url. Add the official page, verified_on, and a source_note "
+                "that says what the page does and does not say"
+            )
 
 
 def validate_deadline_dates(d, did, today):
@@ -209,7 +200,7 @@ def main():
             if p.get("platform") not in PLATFORMS:
                 errors.append(f"{pid} has invalid platform {p.get('platform')}")
             validate_pattern_source(p, pid, datetime.datetime.now(datetime.timezone.utc).date())
-        validate_unsourced_patterns(patterns)
+        validate_pattern_has_source(patterns)
 
     # 2. Validate recipes
     if os.path.exists(RECIPES):

@@ -259,7 +259,7 @@ MOCK_ANNOUNCEMENTS = [
         "id": "SEC-MOCK-STORAGE",
         "category": "secure storage",
         "title": "Secure Storage Update: Deprecating Insecure SharedPreferences and Plaintext Databases",
-        "description": "Mobile applications must encrypt all sensitive localized data. Standard SharedPreferences and plain SQLite databases are declared insecure on rooted devices, requiring migration to SQLCipher or EncryptedSharedPreferences.",
+        "description": "Mobile applications must encrypt all sensitive localized data. Standard SharedPreferences and plain SQLite databases are declared insecure on rooted devices, requiring migration to SQLCipher or storage encrypted under an Android Keystore key.",
         "link": "https://developer.android.com/topic/security/data",
         "pubDate": "Mon, 15 Jun 2026 10:00:00 PDT",
     },
@@ -585,10 +585,10 @@ def generate_pull_request_draft(updates, scan_results):
         # Category-specific migration details
         if cat == "secure storage":
             migration_steps.append(
-                f"- **{cat}**: Migrate sensitive localized storage from plaintext UserDefaults/SharedPreferences to Jetpack EncryptedSharedPreferences (Android) or iOS Keychain."
+                f"- **{cat}**: Migrate sensitive localized storage from plaintext UserDefaults/SharedPreferences to storage encrypted under an Android Keystore key (Android) or iOS Keychain."
             )
             impl_checklist.append(
-                "- [ ] Replace plain SharedPreferences calls with EncryptedSharedPreferences."
+                "- [ ] Encrypt values under an Android Keystore key before storing them, instead of writing plain SharedPreferences."
             )
             risk_assessment.append(
                 f"- *{cat}*: Extraction of user session credentials from the file system on compromised or backed-up devices."
@@ -800,7 +800,7 @@ All proposed security upgrades are fully backward-compatible. Hardware-backed fe
 - [ ] Re-run the automated compliance guard checks locally.
 
 ## 10. Testing checklist
-- [ ] Verify that secure storage databases (SQLCipher/EncryptedSharedPreferences) mount successfully.
+- [ ] Verify that secure storage databases (SQLCipher, or values encrypted under an Android Keystore key) open successfully.
 - [ ] Simulate device background transitions and confirm the UI multitask preview blurs correctly.
 - [ ] Test the logout workflow and verify that the local session is completely purged and server sessions are invalidated.
 - [ ] Verify certificate pinning SPKI hashes block connections when an untrusted proxy is active.
@@ -816,7 +816,7 @@ All proposed security upgrades are fully backward-compatible. Hardware-backed fe
 
 ## 13. Breaking changes
 - Standard ADB backups will no longer pull application databases, which may impact legacy developer debugging flows.
-- Unencrypted SharedPreferences are migrated to EncryptedSharedPreferences, resetting localized user configurations during the update.
+- Unencrypted SharedPreferences are migrated to encrypted storage, resetting localized user configurations during the update.
 
 ## 14. Review checklist
 - [ ] Code is 100% free of emojis or graphical symbols in comments and files.
@@ -880,7 +880,7 @@ def update_documentation_report(updates, output_filepath, is_simulated=False):
 
         if cat == "secure storage":
             lines.append(
-                "- [ ] **Task 1**: Update standard preferences to EncryptedSharedPreferences on Android."
+                "- [ ] **Task 1**: Encrypt sensitive preferences under an Android Keystore key on Android."
             )
             lines.append(
                 "- [ ] **Task 2**: Test local database encryption with SQLCipher."

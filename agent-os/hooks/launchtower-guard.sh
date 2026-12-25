@@ -1769,11 +1769,11 @@ if [ "$IS_FLUTTER" -eq 1 ]; then
 fi
 
 # ===== React Native / Expo checks =====
-# Both findings are Apple-specific (3.3.2/2.5.2 disclosure, iOS privacy manifest), IS_IOS-gated.
+# Both findings are Apple-specific (License Agreement 3.3.1(B) and 2.5.2 disclosure, iOS privacy manifest), IS_IOS-gated.
 if [ "$IS_RN" -eq 1 ] && [ "$IOS_TARGET_ACTIVE" -eq 1 ]; then
   if grep_has 'react-native-code-push|CodePush\.|expo-updates|Updates\.checkForUpdate|react-native-ota-hot-update|@stallion-js|Stallion\.'; then
     if ! grep_has 'reviewNotes|App Review|bug.fix.only|bugfix.only'; then
-      finding high "RN-OTA-UNDECLARED" "An over-the-air JS bundle updater (CodePush, Expo Updates, or similar) is present" "Disclose the OTA mechanism by name in App Review notes, restrict its use to bug fixes that do not change the app's purpose, UI, or add features beyond what was reviewed (Apple 3.3.2, 2.5.2)." src 'react-native-code-push|CodePush\.|expo-updates|Updates\.checkForUpdate|react-native-ota-hot-update|@stallion-js|Stallion\.'
+      finding high "RN-OTA-UNDECLARED" "An over-the-air JS bundle updater (CodePush, Expo Updates, or similar) is present" "Disclose the OTA mechanism by name in App Review notes, restrict its use to bug fixes that do not change the app's purpose, UI, or add features beyond what was reviewed (Program License Agreement 3.3.1(B), guideline 2.5.2)." src 'react-native-code-push|CodePush\.|expo-updates|Updates\.checkForUpdate|react-native-ota-hot-update|@stallion-js|Stallion\.'
     fi
   fi
   if grep_has 'Firebase|@react-native-firebase|expo-file-system|expo-application|AsyncStorage|@react-native-async-storage'; then
@@ -2211,7 +2211,7 @@ if [ "$IS_AND" -eq 1 ]; then
   if grep_has 'VpnService|HealthConnect|health\.connect|BankAccount|cryptocurrency'; then
     finding high "GOOGLE-ORG-REGISTRATION-REQUIRED" "Regulated-category signals (VPN, health, finance), organization account required from 30 Sep 2026" "Publish from an organization account with a D-U-N-S number matching the Dun and Bradstreet profile (Play Console Help 10788890)." src 'VpnService|HealthConnect|health\.connect|BankAccount|cryptocurrency'
   fi
-  # Geofencing is no longer an approved foreground-service use case for API 37 targets (Play Console Help 16965181).
+  # Geofencing is no longer an approved foreground-service use case from 27 January 2027, whatever the target API level (Play Console Help 16965181).
   if grep_has 'FOREGROUND_SERVICE_LOCATION' && grep_has '[Gg]eofenc'; then
     finding high "GOOGLE-FGS-GEOFENCE-REMOVED" "Foreground service used for geofencing" "Move to the Geofence API (GeofencingClient) and drop FOREGROUND_SERVICE_LOCATION if geofencing was its only use." src '[Gg]eofenc'
   fi
@@ -2307,8 +2307,8 @@ SDK_RESULTS
     finding high "ANDROID-DYNAMIC-CODE-LOADING" "Dynamic code loading at runtime" "Ship all code in the package. Server changes are data, not executable code." src 'DexClassLoader|PathClassLoader|loadDex'
   fi
   if grep_has 'getSharedPreferences'; then
-    if impl_has "$PLAIN_PREFS_SECRET_RE" && ! grep_has 'EncryptedSharedPreferences|KeyStore|SQLCipher'; then
-      finding high "BOTH-SECURE-STORAGE" "Plain SharedPreferences storage is used for sensitive credentials" "Store access tokens and sensitive credentials in Android EncryptedSharedPreferences / Keystore instead." src "$PLAIN_PREFS_SECRET_RE"
+    if impl_has "$PLAIN_PREFS_SECRET_RE" && ! grep_has 'EncryptedSharedPreferences|KeyStore|SQLCipher|AndroidKeysetManager|android-keystore://'; then
+      finding high "BOTH-SECURE-STORAGE" "Plain SharedPreferences storage is used for sensitive credentials" "Encrypt access tokens and credentials with a key held in Android Keystore, for example with Tink, before storing them. EncryptedSharedPreferences is deprecated." src "$PLAIN_PREFS_SECRET_RE"
     fi
   fi
   if grep_has 'allowBackup="true"'; then

@@ -201,6 +201,7 @@ grep -rhoE --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedDat
 - How to fix it. Add input and output moderation for intimate and deepfake content, keep a written test record of safety prompts and edge cases, and provide a full-access test account in the Play Console review notes.
 - Detection signals. generateImage, imageGeneration, text-to-image, faceSwap, face swap, undress, stable-diffusion
 - Present means handled. moderation, safetyClassifier, contentFilter
+- Source. https://android-developers.googleblog.com/2026/08/ensuring-safety-genai-preventing-non-consensual-intimate-content.html, read 2026-12-24. The post of 25 August 2026 asks for test accounts that reach every AI feature, records of safety prompts and edge cases, and input and output moderation, which it presents as best practice.
 
 How to detect.
 
@@ -538,6 +539,7 @@ grep -rn --exclude-dir={node_modules,Pods,.git,.build,build,.gradle,DerivedData}
 - What triggers it. An in-app AI assistant, chat agent, or third-party embedded experience or plugin buys or initiates a purchase of digital content, credits, a subscription, or a feature. The 29 October 2026 announcement (https://support.google.com/googleplay/android-developer/answer/18100766) places this under clarifications and says enforcement standards and practices remain the same. It says: Payments: We're providing additional guidance on how our Payments policy applies to Google Play apps that facilitate digital purchases through AI or agentic experiences. The linked guidance (https://support.google.com/googleplay/android-developer/answer/10281818#AI_agentic_experience), read 26 November 2026, answers: Yes, if a Play-managed app facilitates the purchase of digital goods, services, content, features, or functionality, it must comply with Google Play's Payments policy. This applies across all implementations, including but not limited to, when the transaction is initiated within a chat agent or inside a third-party embedded app experience or plugin. The Payments policy page (https://support.google.com/googleplay/android-developer/answer/9858738), read the same day, has no AI or agentic section. Sections 1 and 2 require Google Play's billing system for paid downloads and for in-app digital goods and services. Section 4 bars leading the user to another payment method. Section 3 keeps physical goods and physical services, and the other cases it lists, outside Play Billing. Sections 8 and 9 are the enrolled alternative billing program and the enrolled program for leading the user outside the app. A digital purchase completed on a web checkout the user was not led to under section 8 or 9 is the same violation as any other digital purchase. Checked by hand. The same FAQ says a purchase of digital goods or services that can only be consumed outside of a Play-distributed app, such as web-only content never consumed in the app, does not require Google Play's billing system.
 - How to fix it. Route the purchase through Google Play's billing system, or through an alternative billing system inside the app (section 8) or an outside-the-app flow (section 9) that the app is enrolled in. Do not complete a digital purchase on a web checkout the user was not led to under those programs. Physical goods and services stay outside Play Billing under section 3. The same FAQ says a purchase of digital goods or services that can only be consumed outside of a Play-distributed app, such as web-only content never consumed in the app, does not require Google Play's billing system.
 - Detection signals. chat agent, agentic
+- Source. https://support.google.com/googleplay/android-developer/answer/10281818?hl=en#AI_agentic_experience, read 2026-12-24. The answer says a Play-managed app that facilitates a digital purchase must comply with the Payments policy, including when the transaction starts in a chat agent or an embedded third-party experience.
 
 How to detect.
 
@@ -554,6 +556,7 @@ echo 'manual. if an in-app AI assistant, chat agent, or embedded experience buys
 - What triggers it. Hardcoded text sizes specified in dp instead of sp in Android XML layouts or Jetpack Compose files.
 - How to fix it. Always define text sizes in sp (scale-independent pixels) rather than dp to allow the system font scaling to work correctly.
 - Detection signals. textSize, dp
+- Source. https://developer.android.com/training/multiscreen/screendensities, read 2026-12-24. The page says to set text sizes in sp, which resize with the user's preferred text size, and never to use sp for layout sizes. This is a recommendation. The page does not call it a Google Play rejection rule.
 
 How to detect.
 
@@ -570,6 +573,7 @@ python3 scripts/accessibility-audit.py . --rule ANDROID-ACCESSIBILITY-FONTSCALIN
 - What triggers it. Hardcoded hex color strings in layout files or hardcoded Color objects in Compose without using theme attributes.
 - How to fix it. Reference semantic colors or color resources so the app automatically respects high contrast themes.
 - Detection signals. color, textColor, Color(0xFF
+- Source. https://developer.android.com/guide/topics/ui/accessibility/apps, read 2026-12-24. The page recommends a contrast ratio of at least 4.5:1 for small text and 3:1 for large text. It does not ask for theme attributes, which is this playbook's way to get there. This is a recommendation. The page does not call it a Google Play rejection rule.
 
 How to detect.
 
@@ -586,6 +590,7 @@ python3 scripts/accessibility-audit.py . --rule ANDROID-ACCESSIBILITY-HIGHCONTRA
 - What triggers it. Clickable items or buttons defined with layout_width, layout_height, or padding that results in touch targets smaller than 48dp.
 - How to fix it. Ensure all interactive elements have a minimum touch target area of 48dp x 48dp by using padding, minWidth, and minHeight.
 - Detection signals. clickable, onClick, 48dp, 48.dp
+- Source. https://developer.android.com/guide/topics/ui/accessibility/apps, read 2026-12-24. The page recommends a touch target of at least 48dp by 48dp for each interactive element. This is a recommendation. The page does not call it a Google Play rejection rule.
 
 How to detect.
 
@@ -602,6 +607,7 @@ python3 scripts/accessibility-audit.py . --rule ANDROID-ACCESSIBILITY-SCANNER
 - What triggers it. Views or graphic components missing contentDescription or setting importantForAccessibility inappropriately.
 - How to fix it. Provide meaningful contentDescription values for all informative images and interactive views, and ensure importantForAccessibility is set correctly.
 - Detection signals. contentDescription, importantForAccessibility
+- Source. https://developer.android.com/guide/topics/ui/accessibility/apps, read 2026-12-24. The page asks for a contentDescription that describes each meaningful element. This is a recommendation. The page does not call it a Google Play rejection rule.
 
 How to detect.
 
@@ -655,6 +661,7 @@ How to detect.
 - How to fix it. Remove the orientation lock and the resizeableActivity opt-out, keep state across configuration changes, and test on the 1:1 and 4:3 foldable emulators.
 - Detection signals. android:resizeableActivity="false", android:screenOrientation="portrait", android:screenOrientation="landscape", android:screenOrientation="sensorPortrait", android:screenOrientation="sensorLandscape", android:screenOrientation="reversePortrait", android:screenOrientation="reverseLandscape", android:screenOrientation="userPortrait", android:screenOrientation="userLandscape", android:screenOrientation="nosensor", android:screenOrientation="locked"
 - Present means handled. android:screenOrientation="unspecified", android:screenOrientation="user", android:screenOrientation="fullSensor", android:screenOrientation="sensor", android:screenOrientation="fullUser", android:screenOrientation="behind"
+- Source. https://developer.android.com/docs/quality-guidelines/adaptive-app-quality/tier-3, read 2026-12-24. The page gives the Tier 3 criteria and tests, among them orientation on the 1:1 and 4:3 foldable emulators. It gives no date. April 2027 comes from the Android Developers Blog post named above.
 
 How to detect.
 

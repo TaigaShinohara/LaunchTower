@@ -774,27 +774,22 @@ class TestPatternSource(unittest.TestCase):
         mod.validate_pattern_source(pattern, "TEST-PATTERN", datetime.now(timezone.utc).date())
         return list(mod.errors), list(mod.warnings)
 
-    def unsourced(self, change):
+    def missing(self, *patterns):
         import importlib.util
         spec = importlib.util.spec_from_file_location("validate_mod", os.path.join(ROOT, "scripts", "validate.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mod.errors.clear()
-        count = mod.UNSOURCED_PATTERNS_ALLOWED + change
-        mod.validate_unsourced_patterns(
-            [{"id": f"OLD-{n}"} for n in range(count)] + [{"id": "SOURCED", "source_url": "https://example.org/p"}])
+        mod.validate_pattern_has_source(patterns)
         return list(mod.errors)
 
-    def test_the_allowed_number_without_a_source_passes(self):
-        self.assertEqual(self.unsourced(0), [])
+    def test_a_pattern_with_a_source_passes(self):
+        self.assertEqual(self.missing({"id": "SOURCED", "source_url": "https://example.org/p"}), [])
 
-    def test_one_more_pattern_without_a_source_fails(self):
-        errors = self.unsourced(1)
-        self.assertTrue(any("Add source_url" in e for e in errors), errors)
-
-    def test_fewer_without_a_source_asks_to_lower_the_number(self):
-        errors = self.unsourced(-1)
-        self.assertTrue(any("Lower UNSOURCED_PATTERNS_ALLOWED" in e for e in errors), errors)
+    def test_a_pattern_without_a_source_fails_and_is_named(self):
+        for value in ({}, {"source_url": ""}, {"source_url": None}):
+            errors = self.missing({"id": "NO-SOURCE", **value})
+            self.assertTrue(any("NO-SOURCE has no source_url" in e for e in errors), errors)
 
     def test_a_pattern_without_a_source_is_quiet(self):
         self.assertEqual(self.check(), ([], []))
