@@ -117,8 +117,20 @@ def describe(found):
     return "・".join(LABELS[kind] for kind in found)
 
 
+# What makes a text look like each kind, as a fixed sentence. The word that matched is never quoted: the value follows
+# it directly, so quoting one could show the other.
+SHAPES = {
+    "email": "「@」を挟んだアドレスの形は書けません。",
+    "phone": "数字を記号や空白で区切った、電話番号に見える並びは書けません（注文番号なども同じ形なら当たります）。",
+    "url": "「https://」や「www.」で始まるURLは書けません。画面の名前で書いてください。",
+    "secret": "「パスワード:」「pass:」「PIN:」「token=」のように、語の直後に「:」か「=」と文字を続ける形は書けません。"
+              "「パスワードの入力欄を直した」のように文で書くと通ります。",
+}
+
+
 def refusal(found, what="この欄"):
-    return f"{what}に{describe(found)}のような値は入れないでください（保存も表示もしません）。"
+    return (f"{what}に{describe(found)}のような値は入れないでください（保存も表示もしません）。"
+            + "".join(SHAPES[kind] for kind in found if kind in SHAPES) + "この形を避けて書き直すと保存できます。")
 
 
 def refuse(text, what="メモ"):

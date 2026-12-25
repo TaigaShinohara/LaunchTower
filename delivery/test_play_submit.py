@@ -222,6 +222,24 @@ class CommandTests(Fixture):
         self.assertEqual("received", self.call("submit", identifier, "--use-approval")[1]["state"])
         self.assertEqual(1, len(self.play.commits()))
 
+    def test_a_saved_approval_can_be_withdrawn_from_the_command_line_before_it_is_used(self):
+        identifier = self.release["id"]
+        self.call("play-api", "app", "--set", "on")
+        asked = self.call("submit", identifier)[1]
+        saved = self.call("submit", identifier, "--save-approval", asked["confirmation"])[1]
+        self.assertEqual("approval_saved", saved["state"])
+        self.assertIn("まだ審査には提出していません", saved["message"])
+        code, gone = self.call("submit", identifier, "--withdraw-approval")
+        self.assertEqual((0, "approval_withdrawn"), (code, gone.get("state")), gone)
+        again = self.call("submit", identifier, "--use-approval")[1]
+        self.assertEqual("confirmation_required", again.get("state"), again)
+        self.assertEqual([], self.play.commits())
+        self.assertEqual("no_saved_approval", self.call("submit", identifier, "--withdraw-approval")[1]["state"])
+        # Approving again works as before.
+        self.assertEqual("approval_saved", self.call("submit", identifier, "--save-approval", again["confirmation"])[1]["state"])
+        self.assertEqual("received", self.call("submit", identifier, "--use-approval")[1]["state"])
+        self.assertEqual(1, len(self.play.commits()))
+
     def test_reading_the_store_before_the_build_is_there_still_leads_to_the_submission(self):
         """Play answers that build 7 is not on the track yet. The reading is kept as it is, so the confirmation can be
         shown and the saved approval can be used. It used to be replaced by a screen match that nothing could pass."""

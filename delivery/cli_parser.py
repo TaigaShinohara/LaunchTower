@@ -371,6 +371,8 @@ def build_parser():
             permission.add_argument("--approve")
             permission.add_argument("--save-approval", help="確認済みの操作を保存する。ストアには送信しない")
             permission.add_argument("--use-approval", action="store_true", help="同じ影響範囲の保存済み承認で実行する")
+            permission.add_argument("--withdraw-approval", action="store_true",
+                                    help="保存した承認を取り消す。ストアには送信しない（すでに送った操作は取り消されない）")
         if name == "draft":
             command.add_argument("--discard-edit", action="store_true",
                                  help="Google Playの未確定の編集を捨てるだけ（commitしていないので公開中の内容は変わらない）")

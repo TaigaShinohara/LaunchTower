@@ -4,12 +4,14 @@ Nothing is written or translated here: a text is taken as it stands, from a plac
 is for. Two places that disagree give nothing. The person still reads the whole listing before it is sent.
   - fastlane/metadata/<locale>/*.txt (App Store) and fastlane/metadata/android/<locale>/*.txt (Google Play)
   - <name>.<locale>.md whose title names the App Store or Google Play, with one heading per field
-  - the section of a Markdown file headed "App Review Information" (the review notes)
+  - the section of a Markdown file headed "App Review Information" (the review notes), unless it holds what looks like
+    an address, a phone number or a sign-in: those belong on the store's own screen, so the section is left where it is
   - a line of a Markdown file that names the privacy policy or support URL, with the URL on the same line"""
 import os
 from pathlib import Path
 import re
 
+import privacy_text
 import suggest
 
 LIMIT = 256 * 1024
@@ -71,10 +73,16 @@ def locale_for(code, locales):
     return exact[0] if exact else alike[0] if len(alike) == 1 else None
 
 
-def find(repo, platform, locales, trace=None):
-    """{file name relative to the listing folder: (text, place it was read from)} for one target."""
+# What review notes must not carry into the listing folder and on to the store. A URL is usual in review notes and stays.
+NOT_COPIED = ("email", "phone", "secret")
+REVIEW_NOTES = "review_information/notes.txt"
+
+
+def find(repo, platform, locales, trace=None, held=None):
+    """{file name relative to the listing folder: (text, place it was read from)} for one target.
+    `held` collects (file name, place, kinds) for a text that was not taken because of what it appears to hold."""
     repo, store = Path(repo), "android" if platform == "android" else "apple"
-    rows = {}
+    rows, kept_back = {}, []
 
     def add(name, value, path):
         if value.strip():
@@ -95,8 +103,12 @@ def find(repo, platform, locales, trace=None):
             text = read(path)
             if store == "apple":
                 for heading, body in sections(text):
-                    if REVIEW.search(heading):
-                        add("review_information/notes.txt", body, path)
+                    if REVIEW.search(heading) and body.strip():
+                        private = tuple(kind for kind in privacy_text.kinds(body) if kind in NOT_COPIED)
+                        if private:
+                            kept_back.append((REVIEW_NOTES, path.relative_to(repo).as_posix(), private))
+                        else:
+                            add(REVIEW_NOTES, body, path)
             for key, pattern in URLS.items():
                 for match in pattern.finditer(text):
                     if key != "support_url" or store == "apple":
@@ -110,6 +122,11 @@ def find(repo, platform, locales, trace=None):
                 field = next((key for key, words in HEADINGS[store].items() if heading.lower() in words), None)
                 if field:
                     add(f"{locale}/{field}.txt", body, path)
+    # One section that is held back holds the file back: half of the notes is not copied as if it were all of them.
+    for name, _, _ in kept_back:
+        rows.pop(name, None)
+    if held is not None:
+        held.extend(kept_back)
     if trace is not None:
         for name, found in sorted(rows.items()):
             if len({value for value, _ in found}) > 1:
@@ -117,12 +134,22 @@ def find(repo, platform, locales, trace=None):
     return {name: found[0] for name, found in rows.items() if len({value for value, _ in found}) == 1}
 
 
-def fill(repo, platform, locales, folder, trace=None):
-    """Write what `find` returns into the listing files that exist and are empty. [{"file", "from"}]"""
-    folder, done = Path(folder), []
+def fill(repo, platform, locales, folder, trace=None, held=None):
+    """Write what `find` returns into the listing files that exist and are empty. [{"file", "from"}]
+    `held` collects {"file", "from", "kinds"} for an empty file whose text was not copied; `kinds` are names, never values."""
+    folder, done, kept_back = Path(folder), [], []
     if not Path(repo).is_dir() or not folder.is_dir():
         return done
-    for name, (text, place) in sorted(find(repo, platform, locales, trace).items()):
+    found = find(repo, platform, locales, trace, kept_back)
+    for name, place, private in kept_back:
+        path = folder / name
+        if path.is_file() and not path.is_symlink() and not path.read_text(encoding="utf-8", errors="ignore").strip():
+            words = privacy_text.describe(private)
+            if held is not None:
+                held.append({"file": name, "from": place, "kinds": words})
+            if trace is not None:
+                trace.append(f"{name}　写さず保留（{words}の形があります。App Store Connectに直接入力します）　{place}")
+    for name, (text, place) in sorted(found.items()):
         path = folder / name
         if path.is_file() and not path.is_symlink() and not path.read_text(encoding="utf-8", errors="ignore").strip():
             path.write_text(text + "\n", encoding="utf-8")

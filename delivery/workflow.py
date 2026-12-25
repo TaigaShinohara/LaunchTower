@@ -492,12 +492,12 @@ def production_steps(release, state, receipt):
             # オフと読んだ記録がある。記録を受け取ったことと、次にすることを言う。設定を変えるのは本人。
             return [step("managed_publishing", "公開の管理をオンにする", "owner", "waiting",
                          "公開の管理はオフと記録されています。公開方法は手動なので、このまま送ると審査の承認後に自動で公開されます。",
-                         "Play Consoleの「公開の概要」で公開の管理をオンにし、record-store-state の managed_publishing に on と記録し直す（24時間有効）。"),
+                         "Play Consoleの「公開の概要」で公開の管理をオンにする。オンにしたら、オンだったことを画面のURLと一緒に記録し直す（記録は24時間有効）。"),
                     *followups]
         if release.get("publication") == "manual" and not draft.get("managed_publishing"):
             return [step("managed_publishing", "公開の管理がオンかを確認", "operator", "waiting",
                          "公開方法は手動です。公開の管理がオフのまま送ると、審査の承認後に自動で公開されます。",
-                         "Play ConsoleのPublishing overviewで読み、record-store-state の managed_publishing に on か off を記録する（24時間有効）。"),
+                         "Play Consoleの「公開の概要」で、公開の管理がオンかオフかを読む。読んだ結果を、画面のURLと一緒に記録する（記録は24時間有効）。"),
                     *followups]
         return [publish_approval(identifier, "submit"), *followups]
     if not matches and not receipt.get("build", receipt.get("versionCode")) and remote_state in BUILD_NOT_SENT:
@@ -607,6 +607,9 @@ def environment_steps(rows):
     return tasks
 
 
+DRAFT_AGAIN = "済んだら、この工程をもう一度実行する（ストアに入ったことを読み直します）。"
+
+
 def draft_steps(release, state, receipt, phase):
     settings = state.get("draft_settings")
     if not settings:
@@ -662,9 +665,19 @@ def draft_steps(release, state, receipt, phase):
     if (not android and phase == "production" and settings["api_ready"] and receipt.get("source") != "console"
             and (receipt.get("state") in SUBMISSION_READY or returned)):
         if apple_draft and not listed and not open_checks & {"account", "account_setup"} and not settings.get("listing_verified"):
-            tasks.append(step("apple_draft", "Appleの掲載下書きを保存・照合", "ai", "ready",
-                              "編集可能な掲載下書きとローカル原稿を確認しました。",
-                              "原稿・画像を保存し、対象版の内容を読み戻す。", args=["draft", identifier]))
+            if left := settings.get("listing_left"):
+                # The last `draft` saved a part only. The step stays runnable, because running it again is what reads
+                # that the missing items are on the store now; it says what is missing and where it is entered.
+                tasks.append(step("apple_draft", "掲載下書きの残りの項目を入れる", "ai", "ready",
+                                  "掲載の下書きは一部だけ保存しました。まだストアに入っていない項目があります: "
+                                  + "、".join(row["title"] for row in left) + "。入るまで、審査用の下書きには進みません。",
+                                  " ".join(dict.fromkeys(row["how"] for row in left)) + DRAFT_AGAIN,
+                                  args=["draft", identifier]))
+                tasks[-1]["left_out"] = left
+            else:
+                tasks.append(step("apple_draft", "Appleの掲載下書きを保存・照合", "ai", "ready",
+                                  "編集可能な掲載下書きとローカル原稿を確認しました。",
+                                  "原稿・画像を保存し、対象版の内容を読み戻す。", args=["draft", identifier]))
             tasks[-1]["impact"] = "対象版の掲載下書きを更新します。"
         if (listed or settings.get("listing_verified")) and open_checks <= {"intake_production"} and receipt.get("build") == release["build"] and receipt.get("state") != "READY_FOR_REVIEW" and not settings.get("review_verified"):
             tasks.append(step("review_draft", "Appleの審査用下書きに追加", "ai", "ready",

@@ -121,6 +121,14 @@ class ManagedPublishingTest(unittest.TestCase):
         self.assertIn("オンにし", off["resume_when"])
         self.assertEqual(off["at_store"], [{"code": "managed_publishing", "title": off["title"]}])
 
+    def test_what_to_do_is_said_without_a_command_name(self):
+        for managed in (None, False):
+            task = self.step(managed)["resume_when"]
+            for word in ("record-store-state", "managed_publishing", "Publishing overview"):
+                self.assertNotIn(word, task)
+            self.assertIn("公開の概要", task)
+            self.assertIn("記録", task)
+
     def test_on_moves_to_the_approval(self):
         self.assertEqual(self.step(True)["code"], "approval")
 

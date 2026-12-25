@@ -12,7 +12,7 @@ from intake import WORLDWIDE
 from lazy import LazyModule
 from ledger import fingerprint, history, now, observe, record, save_config, save_operation, saved_setting
 from readings import READ_OUTCOME, READ_STATE, readback_scope, readback_subjects, saved_apple_results, saved_conditions
-from workflow import PUBLISHED, REVIEW_APPROVED, REVIEW_REJECTED, REVIEW_WAIT, SUBMISSION_READY
+from workflow import DRAFT_AGAIN, PUBLISHED, REVIEW_APPROVED, REVIEW_REJECTED, REVIEW_WAIT, SUBMISSION_READY
 
 apple_results = LazyModule("apple_results")
 
@@ -238,9 +238,102 @@ def saved_listing_draft(db, target, release, keys, images):
     return json.loads(row["data"]) if row else None
 
 
+# What `draft` could not put on the App Store draft, in the person's words: (what it is, how it gets there). No value and
+# no variable name is written here. The review contact and the sign-in are typed on App Store Connect itself; `draft` reads
+# afterwards that they are there. The rest is answered in Launch Tower and sent by the next `draft`.
+DRAFT_LEFT = {
+    "review_contact": ("審査の連絡先（氏名・電話番号・メールアドレス）",
+                       "App Store Connectでこのバージョンの「App Reviewに関する情報」を開き、連絡先を入力して保存する。"),
+    "review_signin": ("審査用のサインイン情報",
+                      "App Store Connectでこのバージョンの「App Reviewに関する情報」を開き、サインインが必要と選んで、"
+                      "審査用のユーザ名とパスワードを入力して保存する。"),
+    "review_signin_undecided": ("審査でサインインが要るかどうか", "このアプリの残りの質問で「審査での特別なアクセス」に答える。"),
+    "age_rating": ("年齢制限の回答", "このアプリの残りの質問で、対象年齢・広告・利用者の投稿・当てはまる内容に答える。"
+                   "当てはまる内容があるときは、App Store Connectの年齢制限の質問に直接答える。"),
+    "categories": ("App Storeのカテゴリ", "このアプリの残りの質問で「App Storeのカテゴリ」に答える。"),
+    "content_rights": ("コンテンツの権利の回答", "このアプリの残りの質問で「掲載・配信するコンテンツの権利」に答える。"),
+    "copyright": ("著作権表示", "このアプリの残りの質問で「著作権表示の権利者名」に答える。"),
+    "version_terms": ("公開方法", "このバージョンの公開方法（手動か自動か）を決める。"),
+    "price": ("価格", "このバージョンの価格を決める。有料のときは、このアプリの残りの質問で「基準の国」にも答える。"),
+}
+# Declared on the store's own screen when documents are needed, so it never keeps the draft open (see listing_verified).
+DRAFT_LEFT_ELSEWHERE = {"export_compliance"}
+
+
+def draft_left(required, signin_undecided=False):
+    """The required items a `draft` did not send, as [{"item", "title", "how"}] in the person's words. `required` is the
+    list the ledger keeps (item codes). Nothing here carries a value."""
+    rows = []
+    for item in required or ():
+        if item in DRAFT_LEFT_ELSEWHERE:
+            continue
+        key = "review_signin_undecided" if item == "review_signin" and signin_undecided else item
+        title, how = DRAFT_LEFT.get(key, (item, "このバージョンの設定で、この項目を決める。"))
+        rows.append({"item": item, "title": title, "how": how})
+    return rows
+
+
+def draft_left_message(left):
+    """One sentence for a result or a progress row: what is not on the store draft yet and how it gets there."""
+    if not left:
+        return ""
+    return ("掲載の下書きは一部だけ保存しました。まだストアに入っていない項目があります: " + "、".join(row["title"] for row in left)
+            + "。" + " ".join(dict.fromkeys(row["how"] for row in left)) + DRAFT_AGAIN)
+
+
+# What a store step answered, in one sentence. The Mac app shows it instead of the raw answer; a state that is not listed
+# gets no sentence, and the raw answer stays as it was.
+STORE_RESULT = {
+    ("upload-build", "processing"): "ビルドを送信しました。Appleの処理が終わるのを待っています。審査には出していません。",
+    ("upload-build", "build_verified"): "ビルドがこのバージョンに結び付いたことを、ストアで確かめました。審査には出していません。",
+    ("draft", "draft_verified"): "掲載の下書きを保存し、ストアから読み戻して確かめました。審査には出していません。",
+    ("draft", "uncommitted_edit_verified"): "Playの編集に内容を入れて、検証しました。確定も送信もしていません。",
+    ("draft", "console_required"): "ストアには何も送っていません。この内容をPlay Consoleの画面と見比べてください。",
+    ("review-draft", "verified"): "審査用の下書きに、このバージョンを入れました。審査への提出はしていません。",
+}
+
+
+def store_result_message(command, state, left=()):
+    """The sentence for a `draft`, `upload-build` or `review-draft` answer, or "" for a state without one."""
+    if command == "draft" and left:
+        return draft_left_message(left) + "審査には出していません。"
+    return STORE_RESULT.get((command, state), "")
+
+
 # The audits that follow the whole app tree. Each has to pass again before anything is sent, so an approval does not hang
 # on them: a README edit changes their keys and nothing of what is submitted.
 AUDIT_KEYS = {"source", "build_preflight", "finding_review"}
+
+
+def saved_approvals(db, release, action):
+    """The approvals of this action that were saved and not withdrawn, newest first."""
+    return [row for row in history(db, release, "authorization-" + action) if row["state"] == "approved"]
+
+
+APPROVAL_SAVED = {
+    "submit": "承認を保存しました。まだ審査には提出していません。保存した承認は、この内容のまま審査に提出するときに使います"
+              "（ストアまで進める操作を、審査への提出まで含めて始めたときも使います）。内容が変わると使えなくなります。"
+              "使う前なら取り消せます。",
+    "publish": "承認を保存しました。まだ公開していません。保存した承認は、この内容のまま公開するときに使います。"
+               "内容が変わると使えなくなります。使う前なら取り消せます。",
+}
+
+
+def withdraw_approval(db, release, action):
+    """Withdraw every saved approval of this action for this version. Nothing is sent to a store and no request that was
+    already made is undone. The rows stay in the ledger as `withdrawn`, so what was approved can still be read."""
+    saved = saved_approvals(db, release, action)
+    what = "審査への提出" if action == "submit" else "公開"
+    if not saved:
+        return {"state": "no_saved_approval", "withdrawn": 0,
+                "message": f"取り消す承認はありません。このバージョンの{what}の承認は保存されていません。"}
+    stamp = now()
+    for row in saved:
+        save_operation(db, release, "authorization-" + action, row["digest"], "withdrawn",
+                       {**json.loads(row["data"]), "withdrawn_at": stamp})
+    return {"state": "approval_withdrawn", "withdrawn": len(saved),
+            "message": f"保存した{what}の承認を取り消しました。ストアには何も送っていません。"
+                       "すでに送った操作は取り消されません。もう一度進めるときは、確認票を読んで承認し直してください。"}
 
 
 def approved_view(db, release, action, summary, sections):
@@ -418,7 +511,7 @@ def review_summary(db, release, sections, baseline):
                   for row in item["rows"] if row["label"] == "操作")
     if release.get("publication") == "manual" and release["platform"] != "android":
         effect = "審査に通った後、公開には別の承認が必要です。"
-    approvals = history(db, release, "authorization-submit")
+    approvals = saved_approvals(db, release, "submit")
     prior = json.loads(approvals[0]["data"]).get("sections") if approvals else None
     if prior:
         source = "前回の承認"

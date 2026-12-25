@@ -40,7 +40,7 @@ from requirements import CONDITIONS as STORE_CONDITIONS, console_source, product
 from screenshot_sizes import PLATFORM_KINDS as APPLE_SCREENSHOT_PLATFORMS, report as size_report, required_gaps
 from testing import latest_qa_issues, save_observation, test_progress, validate_invite
 from workflow import (
-    qa_coverage, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
+    qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
     workflows)
 # These moved out of this file. They stay importable from here, where the commands and the tests look them up.
 from ledger import (
@@ -61,7 +61,8 @@ from submission import (
     OPEN_REQUEST, PLAY_REJECTED, approved_view, discard_play_edits, earlier_upload, latest_rejection_note,
     listing_draft_digest, never_sent, play_return, publication_input, publication_plan, reconcile_requests,
     record_rejection_fix, rejected_since, rejection_fix, returned_submission, review_stage, review_summary,
-    review_watch, save_publication, saved_listing_draft, standing_approval, submission_outcome, turn_fix)
+    review_watch, save_publication, saved_listing_draft, standing_approval, submission_outcome, turn_fix,
+    APPROVAL_SAVED, draft_left, draft_left_message, saved_approvals, store_result_message, withdraw_approval)
 from cli_parser import APPLE_WAIT_LIMIT, GO_STORE_HELP, MANUAL, build_parser, workspace
 from lazy import LazyModule as _LazyModule
 
@@ -1064,9 +1065,11 @@ def go_run(folder, db, args, profile):
     releases = [fetch(db, "releases", release["id"]) for release in releases]
     # The store texts the app folder already holds go into the listing files that are still empty, before the audit reads them.
     trace = {r["id"]: [] for r in releases}
+    not_taken = {r["id"]: [] for r in releases}
     taken = {release["id"]: filled for release in releases if release.get("metadata")
              and (filled := existing_listing.fill(profile["repo"], release["platform"], profile["targets"][release["platform"]]["locales"],
-                                                  release["metadata"], trace[release["id"]]))}
+                                                  release["metadata"], trace[release["id"]], not_taken[release["id"]]))}
+    not_taken = {identifier: rows for identifier, rows in not_taken.items() if rows}
     # What signing needs is checked before the first build, so the person hears of it now and not after an archive.
     unbuilt = [release for release in releases if release["platform"] != "android"
                and profile["targets"][release["platform"]]["build_method"] != "ci"
@@ -1141,7 +1144,7 @@ def go_run(folder, db, args, profile):
         todo = [*waiting.get(release["id"], []), *result.get("steps", [])]
         rows.append((release, profile["targets"][release["platform"]], todo))
         stops = [s.get("reason", "") + " " + s.get("resume_when", "") for s in todo
-                 if s.get("state") in ("blocked", "waiting") or s.get("owner") == "owner"]
+                 if s.get("state") in ("blocked", "waiting") or s.get("owner") == "owner" or s.get("left_out")]
         for check in result.get("checks", []):
             if check["state"] != "blocked":
                 continue
@@ -1198,6 +1201,9 @@ def go_run(folder, db, args, profile):
             **({"version_warnings": warnings} if warnings else {}),
             **({"listing_taken": {"files": taken, "note": "アプリのフォルダにある文章を、空だった原稿へそのまま写しました。いまのアプリと合うか読み直してください。"}}
                if taken else {}),
+            **({"listing_held": {"files": not_taken, "note": "アプリのフォルダにある審査メモは、連絡先やサインイン情報の形を含むため、写していません。"
+                                 "連絡先とサインイン情報はApp Store Connectに直接入力し、審査メモにはそれ以外を書いてください。"}}
+               if not_taken else {}),
             **({"build_settings": settings} if any(item["filled"] or item["open"] for item in settings.values()) else {}),
             **({"mac_setup": mac} if mac else {}),
             **({"build_held": "ソースか配布設定の指摘を直すまで、ビルドは後回しにしました。"} if held else {}),
@@ -1604,6 +1610,10 @@ def attach_workflow(db, target, release, state, keys=None):
         "local_draft_prepared": bool(keys and any(row["digest"] == fingerprint([keys, "test" if release["track"] != "production" else "production"])
                                                    and row["state"] == "console_required" for row in history(db, release, "resume-local_draft"))),
     })
+    # What the last `draft` of this listing could not send, in the person's words, so the step that comes back says why.
+    kept = saved_listing_draft(db, target, release, keys, state.get("images", [])) if keys else None
+    if kept and (left := draft_left(kept.get("required"), review_access(release, target) is None)):
+        state["draft_settings"]["listing_left"] = left
     state["checks"] = list({item["name"]: item for item in state["checks"]}.values())
     if found := saved_apple_results(db, target, release):
         state["apple_results"] = found
@@ -2265,7 +2275,9 @@ def require_ready(state, excluded=()):
     open_checks = [item for item in state["checks"] if item["state"] != "pass" and item["name"] not in excluded
                    and item.get("category") not in NON_GATING]
     if open_checks:
-        raise Blocked("対象版の必須項目が残っています。", state)
+        # Named, so a refusal after an approval says what to finish first instead of only that something is left.
+        names = list(dict.fromkeys(CHECK_LABELS.get(item["name"], item.get("title") or "ほかの点検") for item in open_checks))
+        raise Blocked("対象版の必須項目が残っています。先に済ませる点検: " + "、".join(names) + "。済ませてから、もう一度進めてください。", state)
 
 
 def linked_test_statuses(db, target, release):
@@ -2645,7 +2657,8 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
     confirmation = fingerprint(view)
     authorized_by = None
     if use_approval:
-        approvals = history(db, release, "authorization-" + action)
+        # A withdrawn approval is not one: only what was saved and not taken back is compared.
+        approvals = saved_approvals(db, release, action)
         matched = bool(approvals) and approvals[0]["digest"] == confirmation
         # An approval of this exact version comes first; the standing one is looked at only without it.
         saved = saved_setting(db, standing.setting_id(release)) if action == "submit" and target and not matched else None
@@ -2671,7 +2684,8 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
     if save_approval:
         save_operation(db, release, "authorization-" + action, confirmation, "approved",
                        {"summary": summary, "sections": sections, "approved": view})
-        return {"state": "approval_saved", "confirmation": confirmation, "summary": summary}
+        return {"state": "approval_saved", "confirmation": confirmation, "summary": summary,
+                **({"message": APPROVAL_SAVED[action]} if action in APPROVAL_SAVED else {})}
     if authorized_by:
         # Kept apart from the owner's own approvals, with what was sent, so it can be read afterwards.
         save_operation(db, release, "standing-" + action, confirmation, "used",
@@ -3020,8 +3034,11 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
                 issue = str(exc) if isinstance(exc, ValueError) else "実行を完了できません。対象版と保存済みの結果を再照合してください。"
             left_out = [item["item"] for item in result.get("skipped") or () if isinstance(item, dict) and item.get("item")] \
                 if issue is None and code in {"apple_draft", "play_edit"} and isinstance(result, dict) else []
+            not_sent = result.get("left_out") if issue is None and code == "apple_draft" and isinstance(result, dict) else None
             progress.append({"check": code, "outcome": outcome, **({"message": issue} if issue else {}),
-                             **({"skipped": left_out} if left_out else {})})
+                             **({"skipped": left_out} if left_out else {}),
+                             # The draft is saved in part: what is missing and how it gets there, never a value.
+                             **({"left_out": not_sent, "message": draft_left_message(not_sent)} if not_sent else {})})
             save_operation(db, release, "resume-" + code, fingerprint([keys, phase]), outcome, {"message": issue})
             try:
                 state, keys = snapshot(db, profile, release)
@@ -3768,6 +3785,9 @@ def execute(folder, db, args, *, already_locked=False):
             elif result.returncode:
                 raise ValueError(f"再撮影の終了コードは {result.returncode} です。")
             return snapshot(db, profile, release)[0]
+        if command in ("submit", "publish") and getattr(args, "withdraw_approval", False):
+            # Only the ledger changes: no store is asked and nothing is sent.
+            return withdraw_approval(db, release, command)
         from stores import EDITABLE, RETURNED, Apple, Google, StoreError, play_listing, play_release_notes
         state, keys = snapshot(db, profile, release)
         android = release["platform"] == "android"
@@ -3816,7 +3836,8 @@ def execute(folder, db, args, *, already_locked=False):
                     raise ValueError("Appleのビルド処理が失敗しました。届いたメールとApp Store Connectの表示で原因を直し、"
                                      "ビルド番号を上げて作り直してください（待っても変わりません）。")
                 if existing["attributes"].get("processingState") != "VALID":
-                    return {"state": "processing", "build": release["build"]}
+                    return {"state": "processing", "build": release["build"],
+                            "message": "ビルドは送信済みです。Appleの処理が終わるのを待っています。審査には出していません。"}
                 # A version that came back from review still holds the rejected build: the new one takes its place.
                 if remote["build"] and remote["build"] != release["build"] and not returned:
                     raise ValueError("対象版に別のビルドが紐づいています。App Store Connectで確認してください。")
@@ -3826,10 +3847,12 @@ def execute(folder, db, args, *, already_locked=False):
                 if readback["build_id"] != existing["id"]:
                     raise ValueError("ストアのビルド紐づけを読み戻せません。")
                 save_operation(db, release, "upload-build", sha, "verified", {})
-                return {"state": "build_verified", "build": release["build"], "remote": readback}
+                return {"state": "build_verified", "build": release["build"], "remote": readback,
+                        "message": store_result_message("upload-build", "build_verified")}
             # An earlier run is reconciled with the store before the build is sent again.
             if known and earlier_upload(db, release, adapter, remote["platform"], known[0]) == "processing":
-                return {"state": "processing", "build": release["build"]}
+                return {"state": "processing", "build": release["build"],
+                        "message": "ビルドは送信済みです。Appleの処理が終わるのを待っています。審査には出していません。"}
             argv = adapter.transporter(path)
             if problem := transporter_problem(target):
                 raise ValueError(problem)
@@ -3850,7 +3873,8 @@ def execute(folder, db, args, *, already_locked=False):
                 raise ValueError(f"Transporterが終了コード {result.returncode} で止まりました。出力は伏せ字にしてログに残しました: {log.path}\n"
                                  f"{tail}\nApp Store Connectにこのビルドが届いていなければ、原因を直して upload-build をもう一度実行できます。")
             save_operation(db, release, "upload-build", sha, "requested", {})
-            return {"state": "processing", "build": release["build"]}
+            return {"state": "processing", "build": release["build"],
+                    "message": store_result_message("upload-build", "processing")}
         if command == "draft":
             required = {"screenshots", "metadata", "account", "account_setup"}
             require_ready(state, set(item["name"] for item in state["checks"]) - required)
@@ -3891,7 +3915,8 @@ def execute(folder, db, args, *, already_locked=False):
                 if not result.get("release_notes"):
                     left.append(skipped("release_notes", "各言語フォルダに release_notes.txt（500文字以内）がないため、"
                                         "リリースノートは送っていません。"))
-                return {**result, **({"skipped": left} if left else {})}
+                words = store_result_message("draft", result.get("state"))
+                return {**result, **({"skipped": left} if left else {}), **({"message": words} if words else {})}
             result = adapter.sync_draft(release, state["images"])
             left = []
             if release["track"] == "production":
@@ -3908,6 +3933,13 @@ def execute(folder, db, args, *, already_locked=False):
                            "partial" if required_left else "verified",
                            {**({"skipped": [item["item"] for item in left]} if left else {}),
                             **({"required": required_left} if required_left else {})})
+            if not_sent := draft_left(required_left, review_access(release, target) is None) if required_left else []:
+                # In the person's words, beside `skipped`: the reasons there name variables an app cannot set.
+                result["left_out"] = not_sent
+            if words := store_result_message("draft", result.get("state"), not_sent):
+                said = {row["item"] for row in not_sent}
+                others = list(dict.fromkeys(DRAFT_ITEMS.get(item["item"], "ほかの項目") for item in left if item["item"] not in said))
+                result.setdefault("message", words + ("ほかに送っていない項目: " + "、".join(others) + "。" if others else ""))
             return result
         if command == "review-draft":
             if release["platform"] == "android":
@@ -3920,7 +3952,7 @@ def execute(folder, db, args, *, already_locked=False):
                 raise ValueError("差し戻された版です。指摘に対応し、record-rejection の --fixed で直した内容を記録してから実行してください。")
             result = adapter.review_draft(remote, create=True)
             save_operation(db, release, "review-draft", fingerprint([readback_scope(target), keys["storefront"]]), "verified", {})
-            return {"draft": result}
+            return {"draft": result, "message": store_result_message("review-draft", "verified")}
         if command == "submit" and play_production(target, release):
             adapter.plan(release, state["images"], target["locales"],
                          next((item.get("sha256") for item in state["checks"] if item["name"] == "artifact"), None),

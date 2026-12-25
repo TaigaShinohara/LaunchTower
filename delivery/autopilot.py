@@ -365,6 +365,9 @@ def who(step, target):
         return "person" if target.get(DECIDED[code]) in (None, "", PENDING, "later", "undecided") else "agent"
     if code == "artifact" and UNSIGNED in (step["reason"] or ""):
         return "person"
+    # A store draft that lacks what only the person can enter (the review contact, an answer) waits for the person.
+    if code == "apple_draft" and step.get("left_out"):
+        return "person"
     return "person" if code in PERSON_STEPS else WHO.get(step["owner"], "agent")
 
 
