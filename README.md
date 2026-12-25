@@ -6,6 +6,8 @@ Get your release ready like a rocket on the pad. Launch Tower was formerly calle
 
 **日本語で読む方へ。** 初めての提出と、リジェクトされた直後の手順は、[日本語の案内](docs/ja.md)にまとめています。
 
+[初めて提出する](docs/ja.md#初めて提出する方) ・ [リジェクトされた](docs/ja.md#リジェクトされた直後の方) ・ [チャットのAIだけを使っている](docs/ja.md#chatgpt-などのチャットだけを使っている方) ・ [Macアプリで進める](docs/ja.md#macアプリlaunch-tower-desktop) ・ [困ったとき](docs/ja.md#困ったとき)
+
 Catch App Store and Google Play rejection causes before the reviewer does. A reference and a pre-submission guard for iOS and Android apps that is plain about what a scan can prove and what still needs a person. It does not guarantee approval.
 
 > Forked and customized from [mjmirza/app-store-compliance](https://github.com/mjmirza/app-store-compliance) (OpenRoots Agent License 2.3).
@@ -316,87 +318,13 @@ No agent is needed. Nothing is installed and nothing is hooked. Skip the install
 bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh /path/to/your/app
 ```
 
-### Apple Developer Requirements Monitor
+### Watch for rule changes
 
-Keep your projects in sync with Apple's continuously evolving requirements. The monitor tracks changes to 25 critical areas including App Store guidelines, privacy manifests, alternative payments, and child safety.
-
-Run a requirements check on your repository against the live Apple Developer RSS news feed. A long result opens with a count per track and shows the first 10 items. Add `--full` for every item. If the feed cannot be reached, the monitor says its items are samples.
-
-```
-cd ~/repositories/LaunchTower
-python3 scripts/monitor.py --project /path/to/your/app
-```
-
-You can simulate specific tracking updates to generate concrete migration tasks, draft pull requests, and estimate release impact:
-
-```
-# Simulate an update for Privacy Manifests
-python3 scripts/monitor.py --project /path/to/your/app --simulate "Privacy Manifests"
-
-# Simulate updates across all 25 tracks
-python3 scripts/monitor.py --project /path/to/your/app --simulate "all"
-```
-
-To integrate with CI/CD or automated pipelines, request JSON output:
-
-```
-python3 scripts/monitor.py --project /path/to/your/app --simulate "In-App Purchase policies" --json
-```
-
-### Other continuous monitors
-
-Eight more commands cover other tracks. Run them from the playbook folder. Start with the one that matches your platform.
-
-**Most of these print samples, not news.** Look at the last column before you act on what you read. A sample shows what a migration task looks like. It does not mean that a rule changed. Every monitor also prints one `Data.` line that says whether its items are live or sample.
-
-| Command | What it covers | What you see |
-|---|---|---|
-| `python3 scripts/monitor-android.py --dir /path/to/your/app` | Android and Google Play requirements | Sample. Add `--live` for real announcements |
-| `python3 scripts/monitor-ai-policy.py --dir /path/to/your/app` | Generative AI policy, Apple and Google | Sample. Add `--live` for real announcements |
-| `python3 scripts/monitor-privacy.py --dir /path/to/your/app` | Mobile and web privacy requirements | Sample. Add `--live` for real announcements |
-| `python3 scripts/monitor-regulatory.py --project /path/to/your/app` | EU, UK, US, Canada, Australia and Singapore, source-trust classified | Sample only. No live feed |
-| `python3 scripts/monitor-security.py --dir /path/to/your/app` | 17 mobile security requirements | Sample only. No live feed |
-| `python3 scripts/release-audit.py /path/to/your/app --metadata ./metadata` | Release readiness | Your own app |
-| `python3 scripts/accessibility-audit.py /path/to/your/app` | Accessibility | Your own app |
-| `python3 scripts/generate-timeline.py` | Regulatory deadlines in date order | The deadlines recorded in this playbook |
-
-What to expect, measured on 30 September 2026.
-
-| Command | Output and time | Writes a file |
-|---|---|---|
-| `monitor.py` | A count per track and the first 10 items. `--full` prints every item | No |
-| `monitor-regulatory.py` | About 95 lines | No |
-| `monitor-android.py`, `monitor-ai-policy.py` | About 205 and 95 lines | Only with `--output-docs <path>` or `--pr-output <path>` |
-| `monitor-privacy.py`, `monitor-security.py` | About 27 lines each | Only with `--output-docs <path>` or `--pr-output <path>` |
-| `release-audit.py` | It checks your app and the full listing passed with `--metadata <dir>`. `--self-check` first runs the playbook's own validation and tests, which takes about ten minutes in a full checkout. Exit 2 is blocked on a critical or high finding; otherwise exit 3 means manual verification remains. It cannot approve a submission because it does not receive runtime, account or legal evidence | `RELEASE-READINESS-REPORT.md` in your app folder |
-| `generate-timeline.py` | The open deadlines, then one completion line | Rewrites `docs/REGULATORY-TIMELINE.md` in the playbook folder |
-| `deadline-checker.py` | About 175 lines of detail. Add `--brief` for one line per open deadline | No |
-
-### Citation integrity
-
-Every rule in this playbook is only as good as the source behind it, so the
-citations are machine-verified rather than trusted.
-
-```
-python3 scripts/verify-citations.py --files docs/ data/ references/ scripts/
-```
-
-An HTTP 200 is not proof of a real page. Apple serves a byte-identical news
-index for any unknown article id, so an invented link returns 200 while being
-fabricated. The verifier fetches a deliberately bogus control id per host and
-flags any citation whose content fingerprint matches that control. It separates
-bot-blocked 4xx and host-fault 5xx from genuine fabrication, so the gate stays
-signal rather than noise.
-
-The regulatory deadline check runs on every guard invocation automatically, and can also be run standalone:
-
-```
-python3 scripts/deadline-checker.py
-```
+`python3 scripts/monitor.py --project /path/to/your/app` compares your app with Apple's developer news. Eight more commands cover Android, AI policy, privacy, security, regulation and accessibility. Most of those print samples unless you add `--live`. [The monitor guide](docs/MONITORS.md) says which one to run, what it prints and how the citations are checked.
 
 ### Updating an app that is already published
 
-Start with `python3 delivery/launchtower.py update` before building or editing the store listing. It registers the live app for its next version, runs the audits, and `update-status` shows what carries over from the previous version and everything only you can do, asked once. The exact options are in `AGENTS.md`.
+Start with `python3 delivery/launchtower.py update` before building or editing the store listing. It registers the live app for its next version, runs the audits, and `update-status` shows what carries over from the previous version and everything only you can do, asked once. The exact options are in [the store guide](agent-os/guides/STORE-WORK.md#update-a-published-app).
 
 ## If something goes wrong
 
@@ -430,67 +358,16 @@ Store and legal words, such as notarization, PKCE or provider, are in [store and
 
 ## What is inside
 
-| Path | What it holds |
+| Folder | What it holds |
 |---|---|
-| `docs/APPLE.md` | Apple rejection map, sections 1 to 5, every guideline with the trigger and the fix, plus the 2026 age rating and AI disclosure changes |
-| `docs/GOOGLE-PLAY.md` | Google Play rejection map across every policy, plus the four level enforcement ladder from rejection to account termination |
-| `docs/ADVANCED-2026.md` | The modern upload time layer (privacy manifests, export compliance), payments and DMA depth, the full legal layer (GDPR, EU AI Act, DSA, COPPA), gambling depth, AI content policy, and Android specifics |
-| `docs/EU-REGULATORY-2026.md` | The EU legal hard rules with dated sources. the EU AI Act (Article 50 transparency by 2 August 2026, Article 4 literacy, Article 5 prohibitions, penalties), the Digital Markets Act and the Core Technology Fee, DSA trader status, the European Accessibility Act and EN 301 549, and the Apple 2025 and 2026 platform changes |
-| `docs/GLOBAL-REGULATORY-2026.md` | The USA and other-global legal hard rules with dated sources. US COPPA and the state app-store age laws, the external-link rules, plus the UK, Australia, Brazil, and other jurisdictions, and what Apple tells developers to do per region |
-| `docs/PLATFORM-MECHANICS-2026.md` | The platform-mechanics and newer-policy hard rules with dated sources. macOS notarization, Guideline 4.2 and 4.3 with the June 2026 saturation tightening, reader-app entitlement, France ANSSI encryption, visionOS and watchOS and tvOS specifics, plus Android developer verification, Foreground Service types, Play Integrity, Play Billing v8, target API, Health Connect, and the cross-cutting CSAM, UGC, accessibility, sanctions, and PCI items |
-| `docs/CROSS-PLATFORM-FRAMEWORKS.md` | What the guard covers for Flutter, React Native, Expo, Capacitor, Ionic, Cordova, Unity, .NET MAUI, Tauri mobile, and Kotlin Multiplatform apps, and why it scans the built artifact surface rather than framework source |
-| `docs/BY-APP-TYPE.md` | The rejection map routed by app type. Universal, subscriptions, social, kids, health, games, macOS, AI, crypto and finance, VPN. A table at the top says which sections to read for dating, shopping, streaming, education and more |
-| `docs/CRYPTO-PLAY-COUNTRIES.md` | The licence Google Play asks for, by country, for crypto exchange and wallet apps |
-| `docs/COMPETITIVE-GAP-ANALYSIS.md` | A survey of the other open source compliance repositories, what each publishes and why, the gaps they surfaced, and what was folded in here |
-| `docs/REGULATORY-GAP-REPORT-2026.md` | Global and regional regulatory compliance gap analysis prepared by the Senior Compliance Officer, evaluating modern and upcoming frameworks |
-| `docs/OPEN-SOURCE-PATTERNS.md` | What the community already codified. The fastlane precheck metadata rule set, the Android Play Policy Insights and security lints, community rejection repositories, and the Google Play pre-launch report, folded in |
-| `docs/OTHER-STORES.md` | Huawei AppGallery, the Chinese stores, Samsung, Amazon, Microsoft, and RuStore, plus the cross store patterns worth adopting |
-| `docs/GAMBLING-MATRIX.md` | Per country loot box and real money gambling rules, for games that ship worldwide |
-| `docs/MISTAKE-PATTERNS.md` | The eight root cause patterns, the top mistakes, and the appeal playbook |
-| `docs/STORE-TERMS.md` | Store, code and legal words in plain language, in English and Japanese |
-| `docs/PRE-SUBMISSION-CHECKLIST.md` | Exhaustive pre submission checklists for both stores, every item a verifiable check |
-| `docs/GO-NO-GO.md` | When to start using Launch Tower and when an app may go to review: gates, evidence, GO, NO-GO and HOLD |
-| `docs/FLEET-SWEEP.md` | Run the guard across every app you ship for one release verdict, with expiring per-occurrence waivers for reviewed false positives and a GitHub code-scanning export |
-| `docs/RULING-REGISTER.md` | Release requirements a code scan cannot see, each with its legal standing, how it is proven, and a quoted source, built into Fleet Sweep and scored by `scripts/eval-scorecard.py` |
-| `docs/AI-POLICY-MIGRATION.md` | Platform-specific generative AI policy tracking, generated by `scripts/monitor-ai-policy.py` |
-| `docs/ANDROID-POLICY-MIGRATION.md` | Android and Google Play requirements tracking, generated by `scripts/monitor-android.py` |
-| `docs/MOBILE-PRIVACY-MONITOR-2026.md` | Mobile and web privacy compliance monitoring output |
-| `docs/PRIVACY-POLICY-MIGRATION.md` | Simulated privacy-policy migration output, generated by `scripts/monitor-privacy.py --simulate`, not live announcements |
-| `docs/SECURITY-POLICY-MIGRATION.md` | Simulated security-policy migration output, generated by `scripts/monitor-security.py --simulate`, not live announcements |
-| `docs/REGULATORY-TIMELINE.md` | Chronological global regulatory timeline, generated by `scripts/generate-timeline.py` from the deadline database |
-| `docs/GAP-ANALYSIS-2026-09.md` | September 2026 gap analysis. what changed on Apple, Google Play, and in law since the previous sweep, what developers report in public, and what the playbook added or corrected |
-| `docs/MOBILE-SECURITY-2026.md` | Mobile security requirements playbook (secure storage, backup exposure, deep link hijacking, and the checks each maps to) |
-| `AGENTS.md` | Release review guidelines for AI agents, plus the source trust hierarchy and verification rules every monitor script follows before citing a claim as fact. A monitor's corroboration is keyword based, so read the cited official source before acting |
-| `data/rejection-patterns.json` | Machine readable taxonomy of rejection patterns with detection signals and fixes. Drives the guard |
-| `data/detection-recipes.json` | The detection command for each rejection pattern a code scan can see (118 of 129), generated into `references/`. The other eleven are store listing and account checks done by hand |
-| `data/regulatory-deadlines.json` | Global regulatory deadline database (jurisdiction, law, effective/grace/mandatory/enforcement dates), read by `scripts/deadline-checker.py` |
-| `agent-os/skill/SKILL.md` | An agent skill that runs a full pre submission compliance audit |
-| `agent-os/hooks/launchtower-guard.sh` | The tested pre submission guard, usable standalone or as an agent hook |
-| `scripts/verify-citations.py` | Verifies every cited URL resolves to real content, catching soft-404 pages that return HTTP 200 |
-| `scripts/monitor-privacy.py` | Monitors mobile and web privacy requirements across Apple, Google, and EU sources |
-| `scripts/monitor-security.py` | Monitors 17 mobile security requirements, matching real API symbols in your code |
-| `scripts/generate-timeline.py` | Compiles a chronological regulatory timeline from the deadline database |
-| `scripts/monitor.py` | Monitors 25 Apple developer requirements tracks, maps announcements to tracks, identifies affected files, generates migration tasks, estimates release impact, and drafts pull requests |
-| `scripts/*-test.sh`, `scripts/test-*.py` | One test suite per script (guard, monitors, audits, deadline checker, timeline, citation verifier, metadata audit). CI runs every one of them on every push to main and on every pull request, and runs the guard, ruling register, installer and delivery tests and the Launch Tower build and checks again on macOS with `/bin/bash` 3.2 |
-| `scripts/monitor-regulatory.py` | The Regulatory Intelligence Agent. tracks EU/UK/US/CA/AU/SG regulatory developments through a source trust hierarchy classifier |
-| `scripts/monitor-android.py` | Android and Google Play requirements compliance monitor |
-| `scripts/monitor-ai-policy.py` | Platform-specific generative AI policy monitor (Apple and Google) |
-| `scripts/deadline-checker.py` | Prints every regulatory deadline inside a rolling 90-day window, timezone-aware. Runs automatically as part of the guard |
-| `scripts/release-audit.py` | Static findings and remaining manual verification, written to `RELEASE-READINESS-REPORT.md` in the audited project. Runs the guard and the full listing audit with `--metadata <dir>`. `--self-check` runs the playbook's own validation and tests first; there a check that depends on today's date is a warning. Exit 2 is blocked on a critical or high finding. Otherwise exit 3 is incomplete: the tool does not receive manual evidence and cannot approve submission |
-| `scripts/accessibility-audit.py` | Continuous accessibility compliance audit (VoiceOver, Dynamic Type, Reduce Motion, contrast, TalkBack, touch targets). Runnable standalone, deliberately not wired into the guard hook. A missing folder, or one with no iOS or Android source, is NOT CHECKED with exit 1, never Clean |
-| `scripts/validate.py` | Validates that `data/rejection-patterns.json`, `data/detection-recipes.json`, and `data/regulatory-deadlines.json` stay internally consistent. Runs in CI. `--user-audit` (used by `release-audit.py --self-check`) reports a passed deadline with no `absorbed_into` as a warning instead of an error |
-| `scripts/generate-references.py` | Regenerates `references/` from the pattern and recipe data, so the reference tree never drifts from the taxonomy |
-| `scripts/metadata-audit.py` | Audits the live store listing (name, subtitle, keywords, description, URLs) against the metadata rejection rules, with a propose and re validate loop. Every locale folder is audited on its own, filled from a fastlane `default/` folder and parent folders like fastlane does, and each finding names its locale. `--platform google` applies the Google Play limits and rules, and a fastlane `android` folder gets them automatically. It checks that every URL is a real http or https address, that an Apple listing has a support URL, and that a Google listing has a contact email. A large share of rejections live in the listing, not the code. It also lists the counts a listing or a screenshot manuscript (`--claims-from`) states, to check against the source. The words it looks for, in English and Japanese, are in `data/listing-vocabulary.json` with the store pages they come from, and are matched after NFKC, so full-width text counts. Apple keywords are counted in bytes (100, UTF-8). Given an app folder it reads only listing-shaped files, never `package.json` or dependency and build folders. Exit 2 on a critical or high finding, 1 when nothing was audited |
-| `scripts/install.sh` | One command install for Claude Code, and with `--tool` for Codex, Gemini CLI, OpenCode, Cursor, Copilot, Grok, Qwen Code, Kimi Code, Kiro, Factory Droid, Auggie and Windsurf. `doctor` proves the hook blocks a submit command, `uninstall` removes it, `--version` prints the version |
-| `scripts/install_harness.py` | The part of the install for the tools other than Claude Code. Merges each tool's own config file and writes the OpenCode plugin |
-| `scripts/pull-metadata.sh` | Pulls the live App Store Connect listing into a metadata directory via the asc CLI, with the Play API path documented |
-| `references/` | A structured, AI loadable reference tree. Rules by category (metadata, privacy, payments, design, performance, entitlements, safety, Android) and guidelines by app type, each with a detection command, generated from the taxonomy. Load the slices that match the task |
-| `docs/SCREENSHOT-COMPOSE.md` | `screenshot-compose render`: store screenshots with a background, a device frame drawn in code and a caption per language, from the pictures `device-capture shot` took. Japanese captions break between phrases and Thai, Lao, Khmer, Burmese and Chinese between words, from the word boundaries macOS finds. A picture that went stale after the import is replaced with `device-capture import --replace-stale`, which keeps the old file as `.bak`. Each capture's text is read with Vision before it is framed, and an email address, a phone number or placeholder words (test, debug, lorem ipsum) are warned by kind and place, never quoted. The Mac app shows the steps 撮影 → 加工 → 目視 → 取り込み. Checks the wording with the listing audit's own rules, the contrast (WCAG 2.1), the text size, Google Play's 20% text share and the store's sizes, and writes nothing unless every picture passes. macOS only |
-| `templates/screenshot-compose.example.json` | A starting template for `screenshot-compose render` |
-| `templates/feature-graphic.example.json` | A starting template for `screenshot-compose feature` (the Google Play feature graphic) |
-| `templates/REVIEW-NOTES-TEMPLATE.md` | A fill in the blanks App Store review notes template, the six sections that clear most 2.1 rejections |
-| `docs/CREDITS.md` | Attribution for every open source repository and tool this playbook learned from |
-| `LICENSE`, `NOTICE` | The OpenRoots Agent License 2.3 pointer and the short notice. See the License section below |
+| `docs/` | The guides a person reads. Start with [first steps](docs/FIRST-STEPS.md) and [the checklist](docs/PRE-SUBMISSION-CHECKLIST.md) |
+| `data/` | The rejection patterns, deadlines and store rules as data, each with its source |
+| `agent-os/` | The guard, the audit skill and the guides an AI agent follows. The agent's first page is [AGENTS.md](AGENTS.md) |
+| `scripts/` | The install, the audits, the monitors and the tests |
+| `delivery/`, `desktop/` | The delivery engine and the Mac app |
+| `references/` | The patterns as pages an AI tool can load one at a time |
+
+[The full list, file by file](docs/WHATS-INSIDE.md).
 
 ## The first principle
 

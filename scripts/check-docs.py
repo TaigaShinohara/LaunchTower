@@ -134,7 +134,8 @@ def check_file(path):
 
 
 # The pages a reader meets first. A number or a verdict stated there has to be the one the tools use.
-FRONT_PAGES = ("README.md", "docs/index.md", "docs/llms.txt", "docs/GO-NO-GO.md", "docs/ja.md", "docs/FIRST-STEPS.md")
+FRONT_PAGES = ("README.md", "docs/index.md", "docs/llms.txt", "docs/GO-NO-GO.md", "docs/ja.md", "docs/FIRST-STEPS.md",
+               "docs/WHATS-INSIDE.md")
 COUNT_RES = (
     (re.compile(r"\b(\d+)\s+(?:documented\s+|common\s+)?rejection patterns"), "patterns"),
     (re.compile(r"\b(\d+)\s+(?:tracked|regulatory)\s+deadlines"), "deadlines"),
