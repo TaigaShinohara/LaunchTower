@@ -123,6 +123,12 @@ struct LaunchTowerApp: App {
                     }
                 }
             }
+            // ヘルプブックは同梱していない。使い方と見返し方は「Launch Tower について」にある。
+            CommandGroup(replacing: .help) {
+                Button("Launch Tower について") {
+                    openWindow(id: "about")
+                }
+            }
         }
         Window("Launch Tower について", id: "about") {
             AboutView()
@@ -141,7 +147,8 @@ final class DeliveryApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var store: DeliveryStore?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store, store.saveProblem != nil else { return .terminateNow }
+        // 確認は1つだけ出す。保存できていない変更があれば、そちらを先に確かめる。
+        guard let store, store.saveProblem != nil else { return confirmRunningWork() }
         let alert = NSAlert()
         alert.messageText = "保存できていない変更があります"
         alert.informativeText = "終了する場合は、未保存の内容を別ファイルに保管します。保管できない場合は作業に戻ります。"
@@ -151,6 +158,25 @@ final class DeliveryApplicationDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         return .terminateNow
+    }
+
+    /// 実行中の作業（ビルド・点検・ストアへの送信など）があるときだけ確かめる。終了しても作業は止まらないので、
+    /// 止めたつもりの操作が画面なしで進むことを、終了の前に伝える。
+    private func confirmRunningWork() -> NSApplication.TerminateReply {
+        let work = LaunchTowerBridge.shared.runningWork()
+        guard work.count > 0 else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "実行中の作業があります"
+        alert.informativeText = Self.runningWorkNotice(writesToStore: work.writesToStore)
+        alert.addButton(withTitle: "作業に戻る")
+        alert.addButton(withTitle: "終了する")
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    static func runningWorkNotice(writesToStore: Bool) -> String {
+        "終了しても、いまの作業は最後まで続きます。"
+            + (writesToStore ? "ストアへ送っている途中なら、送信も最後まで進みます。" : "")
+            + "次に開いたとき、一覧で結果を確かめてください。"
     }
 }
 
@@ -164,6 +190,10 @@ private struct LaunchTowerEntry: View {
     @State private var startNewProject = false
     @State private var showingShared = true
     @State private var startAdding = false
+    /// Mac専用の一覧から開いた案内か。閉じたら、開いた元の一覧へ戻す。
+    @State private var guideFromMac = false
+    /// 起動時に自動で出した案内か（本人が開いた案内は、台帳にアプリがあっても下げない）。
+    @State private var guideIsAutomatic: Bool
     let workspace: URL
 
     init(delivery: DeliveryStore, sample: ReleaseStore, onboarding: OnboardingStore, workspace: URL) {
@@ -171,9 +201,11 @@ private struct LaunchTowerEntry: View {
         self.delivery = delivery
         self.sample = sample
         self.onboarding = onboarding
-        _showingOnboarding = State(initialValue: onboarding.automaticallyPresents(
+        let automatic = onboarding.automaticallyPresents(
             hasProjects: !delivery.workspace.projects.isEmpty, workspaceHealthy: delivery.loadProblem == nil
-        ))
+        )
+        _showingOnboarding = State(initialValue: automatic)
+        _guideIsAutomatic = State(initialValue: automatic)
     }
 
     var body: some View {
@@ -181,9 +213,17 @@ private struct LaunchTowerEntry: View {
             if showingOnboarding {
                 OnboardingView(store: onboarding) { destination in
                     showingOnboarding = false
-                    startAdding = destination == .createProject
-                    showingShared = true
+                    guideIsAutomatic = false
+                    if guideFromMac {
+                        // Mac専用の一覧から開いた案内は、そこへ戻す。追加も Mac専用の手順で始める（見本と同じ「配信の設定」に続く）。
+                        guideFromMac = false
+                        startNewProject = destination == .createProject
+                    } else {
+                        startAdding = destination == .createProject
+                        showingShared = true
+                    }
                 }
+                .task { await lowerGuideIfAppsExist() }
             } else if showingSample {
                 VStack(spacing: 0) {
                     HStack {
@@ -225,6 +265,7 @@ private struct LaunchTowerEntry: View {
             guard id != nil else { return }
             showingSample = false
             showingOnboarding = false
+            guideFromMac = false
             showingShared = true
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -237,8 +278,33 @@ private struct LaunchTowerEntry: View {
 
     private func openGuide(at page: OnboardingPage) {
         startNewProject = false
-        _ = onboarding.restart(at: page)
+        guideFromMac = !showingShared
+        guideIsAutomatic = false
+        // 進み具合を保存・読込できないときも、入口のページから読めるようにする（記録はしない）。
+        if !onboarding.restart(at: page) { onboarding.browse(to: page) }
         showingOnboarding = true
+    }
+
+    /// 共通の台帳にアプリが1件以上あれば、自動で出した初回案内を下げる（待っている作業を案内で覆わない）。
+    /// 台帳のファイルがない保存先では、配信エンジンを起動しない（初めての人の案内の裏で何も動かさない）。
+    /// 読んでいる間に本人がページを進めたら、下げない。案内は「その他」から見返せる。
+    private func lowerGuideIfAppsExist() async {
+        guard guideIsAutomatic, showingOnboarding,
+              FileManager.default.fileExists(atPath: workspace.appendingPathComponent("delivery.sqlite3").path) else { return }
+        let page = onboarding.state.page
+        let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
+        let folder = workspace.path
+        let listed = await Task.detached { () -> Bool in
+            guard let data = try? LaunchTowerBridge.shared.call(script: script, workspace: folder, arguments: ["list"]) else { return false }
+            return OnboardingStore.listHasApps(data)
+        }.value
+        guard !Task.isCancelled, guideIsAutomatic, showingOnboarding,
+              onboarding.lowersForExistingApps(listed: listed, askedOn: page) else { return }
+        // 次の起動で案内を一瞬出さないよう、省いたものとして記録する。保存できなくても、今回は下げる。
+        _ = onboarding.finish(.skipped)
+        guideIsAutomatic = false
+        showingOnboarding = false
+        showingShared = true
     }
 }
 

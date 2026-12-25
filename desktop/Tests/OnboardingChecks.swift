@@ -89,12 +89,26 @@ struct OnboardingChecks {
         completedAgain.leave()
         precondition(completedAgain.state.counters["leave.welcome"] == 1 && completedAgain.state.isComplete)
 
+        // 共通の台帳にアプリが1件以上あるときだけ、自動で出した案内を下げる。空の台帳・読めない応答・エラーでは下げない。
+        precondition(OnboardingStore.listHasApps(Data(#"{"releases":[{"id":"demo/ios/1.0/1/production"}]}"#.utf8)))
+        for answer in [#"{"releases":[]}"#, #"{"start_drafts":[{"id":"a"}]}"#, #"{"error":"x","releases":[{"id":"a"}]}"#, "", "not JSON"] {
+            precondition(!OnboardingStore.listHasApps(Data(answer.utf8)), "no apps: \(answer)")
+        }
+        let waiting = OnboardingStore(url: root.appendingPathComponent("ledger/onboarding-state.json"))
+        precondition(waiting.lowersForExistingApps(listed: true, askedOn: .welcome))
+        precondition(!waiting.lowersForExistingApps(listed: false, askedOn: .welcome))
+        precondition(waiting.advance(from: .welcome) && !waiting.lowersForExistingApps(listed: true, askedOn: .welcome))
+
         let resumeURL = root.appendingPathComponent("resume.json")
         let resume = OnboardingStore(url: resumeURL)
         precondition(resume.advance(from: .welcome))
         let resumed = OnboardingStore(url: resumeURL)
         precondition(resumed.state.page == .concern && !resumed.state.isComplete)
         precondition(resumed.back() && resumed.state.page == .welcome)
+        // 保存できている間は、記録しない読み進めを使わない。
+        precondition(resumed.problem == nil && !resumed.browse(forward: true) && resumed.state.page == .welcome)
+        resumed.browse(to: .practice)
+        precondition(resumed.state.page == .welcome)
 
         // A stale window cannot overwrite completion saved by another window.
         let sharedURL = root.appendingPathComponent("shared.json")
@@ -114,6 +128,15 @@ struct OnboardingChecks {
         precondition(broken.loadFailed && broken.problem != nil)
         precondition(!broken.automaticallyPresents(hasProjects: false, workspaceHealthy: true))
         precondition(!broken.finish(.skipped) && !broken.state.isComplete)
+        // 読み込めないときも、画面の中だけでページを送れる。ファイルには書かず、選択・練習・完了は記録しない。
+        precondition(broken.state.page == .welcome && broken.browse(forward: true) && broken.state.page == .concern)
+        precondition(broken.browse(forward: true) && broken.state.page == .answer && broken.state.focus == nil)
+        precondition(broken.browse(forward: false) && broken.state.page == .concern)
+        broken.browse(to: .practice)
+        precondition(broken.state.page == .practice && broken.browse(forward: true) && broken.state.page == .practiceResult)
+        precondition(!broken.browse(forward: true) && !broken.state.hasPracticed && !broken.state.isComplete)
+        broken.visit()
+        precondition(!broken.finish(.completed) && broken.problem != nil)
         let preservedBroken = try Data(contentsOf: brokenURL)
         precondition(preservedBroken == brokenBytes)
 
@@ -122,6 +145,7 @@ struct OnboardingChecks {
         let cannotSave = OnboardingStore(url: blocked.appendingPathComponent("state.json"))
         precondition(!cannotSave.finish(.skipped) && !cannotSave.state.isComplete)
         precondition(cannotSave.problem != nil)
+        precondition(cannotSave.browse(forward: true) && cannotSave.state.page == .concern && !cannotSave.state.isComplete)
         let preservedBlocked = try Data(contentsOf: blocked)
         precondition(preservedBlocked == Data("keep".utf8))
 

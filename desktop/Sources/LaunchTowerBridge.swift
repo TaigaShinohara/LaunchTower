@@ -55,6 +55,9 @@ final class LaunchTowerBridge: @unchecked Sendable {
         var timeLimitOverride: TimeInterval?
         /// 応答を待つ間に「中止」を確かめる間隔。
         var cancelPollInterval: TimeInterval = 0.2
+        /// 起動の合図が来なかったときに、Apple の開発ツールがあるかを確かめるコマンド。終了コードが 0 以外なら「入っていない」。
+        /// 空にすると確かめない。
+        var toolsProbe = ["/usr/bin/xcode-select", "-p"]
     }
 
     struct Snapshot: Equatable, Sendable {
@@ -116,6 +119,29 @@ final class LaunchTowerBridge: @unchecked Sendable {
         return false
     }
 
+    /// アプリを終了しても裏で最後まで続く、本人が始めた作業（ビルド・点検・撮影・ストアへの送信など）。
+    /// 一覧や状況を読むだけの呼び出しは含めない（終了の確認を、読み取りのたびに出さない）。
+    static func continuesAfterQuit(_ arguments: [String]) -> Bool {
+        if writesToStore(arguments) { return true }
+        let command = arguments.first ?? ""
+        if command == "resume" { return arguments.contains("--prepare") }
+        return ["build", "qa", "capture", "go", "prepare", "check"].contains(command)
+    }
+
+    /// 終了の前に知らせる、実行中の作業。
+    struct RunningWork: Equatable, Sendable {
+        var count = 0
+        var writesToStore = false
+    }
+
+    /// いま実行中の作業（`continuesAfterQuit` に当たる呼び出し）。なければ count は 0。
+    func runningWork() -> RunningWork {
+        lock.lock()
+        defer { lock.unlock() }
+        let work = inFlight.values.filter(Self.continuesAfterQuit)
+        return RunningWork(count: work.count, writesToStore: work.contains(where: Self.writesToStore))
+    }
+
     /// 結果が分からないときの言葉。ストアに書くコマンドでは「結果不明」とし、やり直しではなく照会を勧める。
     static func unknownOutcomeMessage(_ reason: UnknownReason, arguments: [String], limit: TimeInterval = 0) -> String {
         let lead: String
@@ -149,6 +175,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
         case timedOut
         case tooLarge
         case cancelled
+        case toolsMissing
     }
 
     private let settings: Settings
@@ -157,6 +184,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
     private var oneShotUntil: [Key: Date] = [:]
     private var generation = 0
     private var counts = Snapshot()
+    /// 実行中の呼び出しと、その引数。応答を返すときに必ず外す。
+    private var inFlight: [UUID: [String]] = [:]
     private var observer: NSObjectProtocol?
 
     init(settings: Settings = Settings()) {
@@ -175,12 +204,22 @@ final class LaunchTowerBridge: @unchecked Sendable {
     /// `launchtower.py --workspace <workspace> <arguments>` の応答（JSON 1つ）を返す。
     /// 応答が途切れたとき、上限時間を過ぎたとき、`control` で中止したときは、`error` と `"outcome": "unknown"` を持つ
     /// JSON を返す。単発の起動が何も返さなかったときも同じ（原因は分からないので、挙げない）。
-    /// 例外を投げるのは、配信エンジンを起動できなかったとき（処理は実行されていない）だけ。
+    /// 例外を投げるのは、配信エンジンを起動できなかったとき（処理は実行されていない）だけ。起動の合図が来ず、
+    /// Apple の開発ツールが入っていないと確かめられたときも、ここに入る。
     /// `onProgress` を渡すと、長い処理のどの部分が始まったかを、応答の前に受け取る（工程の名前と、対象のバージョン）。
     /// 知らせが来るのは常駐ワーカーで実行したときだけで、来なくても応答は変わらない。呼び出したスレッドで呼ばれる。
     func call(script: String, workspace: String, arguments: [String], control: LaunchTowerCallControl? = nil,
               onProgress: ((_ stage: String, _ release: String?) -> Void)? = nil) throws -> Data {
         let key = Key(script: script, workspace: workspace)
+        let ticket = UUID()
+        lock.lock()
+        inFlight[ticket] = arguments
+        lock.unlock()
+        defer {
+            lock.lock()
+            inFlight[ticket] = nil
+            lock.unlock()
+        }
         var body: [String: Any] = ["args": arguments]
         if onProgress != nil { body["progress"] = true }
         var request = try JSONSerialization.data(withJSONObject: body)
@@ -199,6 +238,10 @@ final class LaunchTowerBridge: @unchecked Sendable {
             do {
                 worker = try checkout(key)
             } catch {
+                // 合図が来なかった時点では、要求を何も渡していない。開発ツールが入っていない Mac では /usr/bin/python3 が
+                // 代理の実行ファイルで、何も実行せずに終わる。単発で同じことを繰り返さず、起動できなかったと伝える
+                // （呼び出し側が、入れ方の案内とボタンを出す）。
+                if developerToolsMissing() { throw Failure.toolsMissing }
                 startOneShotPeriod(key)
                 return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control)
             }
@@ -326,6 +369,21 @@ final class LaunchTowerBridge: @unchecked Sendable {
         }
         lock.unlock()
         if removed { worker.retire(grace: settings.exitGrace) }
+    }
+
+    /// Apple の開発ツール（Xcode かコマンドライン・デベロッパ・ツール）が入っていないと確かなときだけ true。
+    /// 確かめられなかったときは false（入っていないとは言わない）。
+    private func developerToolsMissing() -> Bool {
+        guard let tool = settings.toolsProbe.first else { return false }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = Array(settings.toolsProbe.dropFirst())
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationReason == .exit && process.terminationStatus != 0
     }
 
     private func usesOneShot(_ key: Key) -> Bool {

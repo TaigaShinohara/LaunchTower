@@ -44,6 +44,12 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
         default: "circle"
         }
     }
+
+    /// 記号に添える状態の言葉。確認済みか要対応かを記号だけで分けない。知らない状態には何も添えない。
+    var stateLabel: String {
+        ["pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認が必要",
+         "not_checked": "点検未完了", "waiting": "反映待ち", "no_local_copy": "控えなし"][state] ?? ""
+    }
 }
 
 private struct SharedSourceFinding: Decodable, Sendable {
@@ -913,8 +919,8 @@ struct SharedDeliveryView: View {
                     Button("Mac専用の手順で追加…", action: newMacProject)
                     Divider()
                     Button("はじめての使い方を見返す", action: openOnboarding)
-                    Button("架空の案件で練習・再開") { showPractice = true }
-                    Button("Macのアーカイブ訓練", action: openSample)
+                    Button("架空のアプリで試す") { showPractice = true }
+                    Button("Macの訓練モード（アーカイブの点検）", action: openSample)
                     if let skill = Bundle.main.resourceURL?.appendingPathComponent("skills/launchtower-review/SKILL.md") {
                         Button("審査判定スキルをFinderで表示") { NSWorkspace.shared.activateFileViewerSelecting([skill]) }
                     }
@@ -2481,7 +2487,7 @@ struct SharedDeliveryView: View {
                 ForEach(check.storefronts ?? []) { storefront in
                     if let url = storefront.url, let version = storefront.version {
                         Link(destination: url) {
-                            Label("\(storefront.region) · \(version)",
+                            Label("\(storefront.region) · \(version) · \(storefront.matches ? "一致" : "不一致")",
                                   systemImage: storefront.matches ? "checkmark.circle" : "exclamationmark.triangle")
                         }
                     } else {
@@ -2492,7 +2498,13 @@ struct SharedDeliveryView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     let category = ["additional_qa": " · 追加のテスト", "unverified_risk": " · 未確認のリスク",
                                     "observed_failure": " · 確認済みの問題"][check.category ?? ""] ?? ""
-                    Label(checkTitle(check.name) + category, systemImage: check.symbol)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label(checkTitle(check.name) + category, systemImage: check.symbol)
+                        if !check.stateLabel.isEmpty {
+                            Text(check.stateLabel).font(.caption)
+                                .foregroundStyle(check.state == "blocked" ? Color.warning : Color.subtle)
+                        }
+                    }
                     if let advice = check.rulesUpdated {
                         Text(advice.message).font(.caption).foregroundStyle(Color.subtle)
                     }
@@ -3092,8 +3104,10 @@ private struct ReviewFeedbackForm: View {
                 Link(play ? "Play Console でポリシーのステータスを確認" : "App Store Connect で審査メッセージを確認", destination: url)
             }
             Text("指摘の要点だけを書きます。個人情報やログイン情報は含めないでください。")
-            if !play { TextField("指摘番号（例 2.1、取り下げ時は不要）", text: $guideline) }
-            TextField("指摘の要点", text: $note, axis: .vertical).lineLimit(2...5)
+            if !play {
+                TitledField(title: "指摘番号") { TextField("指摘番号（例 2.1、取り下げ時は不要）", text: $guideline) }
+            }
+            TitledField(title: "指摘の要点") { TextField("指摘の要点", text: $note, axis: .vertical).lineLimit(2...5) }
             Picker("修正担当", selection: $assignee) {
                 Text("AIエージェント").tag("operator")
                 Text("自分").tag("owner")
@@ -3101,7 +3115,7 @@ private struct ReviewFeedbackForm: View {
             Button("指摘と担当を保存") { run(noteArguments) }
                 .disabled(busy || (play ? note : guideline).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Divider()
-            TextField("修正した内容", text: $fixed, axis: .vertical).lineLimit(2...5)
+            TitledField(title: "修正した内容") { TextField("修正した内容", text: $fixed, axis: .vertical).lineLimit(2...5) }
             Button("修正を記録") { run(noteArguments + ["--fixed=\(fixed)"]) }
                 .disabled(busy || fixed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (play && note.isEmpty))
             if let error { Text(error).foregroundStyle(Color.danger) }
@@ -3435,7 +3449,7 @@ private struct PublicPagesForm: View {
         }
         .onChange(of: privacy) { _, _ in checked = [] }
         .onChange(of: support) { _, _ in checked = [] }
-        .disabled(busy).interactiveDismissDisabled(busy).padding(24).frame(width: 580, height: 610)
+        .disabled(busy).interactiveDismissDisabled(busy).padding(24).frame(width: 580, height: 540)
     }
 
     private func export(approved: Bool) {

@@ -94,6 +94,37 @@ struct DeliveryFlowChecks {
         precondition(external.observeExistingStatus(.approved, note: "Pending Developer Release", observed: external.identity))
         precondition(external.observedBeforeReadiness && external.records.count == 1)
 
+        // フォルダを開けないときは、点検を走らせずに、直す場所を伝える（「もう一度お試しください」を繰り返さない）。
+        let gone = root.appendingPathComponent("moved-away").path
+        do {
+            _ = try await DeliveryAudit.checkSource(folder: gone)
+            preconditionFailure("a missing folder cannot be audited")
+        } catch {
+            precondition(error.localizedDescription.contains("フォルダを開けません") && error.localizedDescription.contains(gone)
+                         && error.localizedDescription.contains("基本情報") && !DeliveryAudit.isSourceChange(error))
+        }
+
+        // 配信条件の保存で未確認に戻る記録は、保存の前に予告できる。予告は保存と同じ判定を使い、何も変えない。
+        var warned = DeliveryProject(name: "Warned", folder: "/tmp/project", bundleID: "com.example.fixture")
+        precondition(warned.scopeChangeLosses(scope).isEmpty)
+        warned.setScope(scope)
+        for key in [DeliveryCheck.source, .runtime, .storefront] { warned.checks[key] = Verification(note: "checked") }
+        warned.ruleProof["rule"] = Verification(note: "checked")
+        let beforeWarning = warned
+        precondition(warned.scopeChangeLosses(scope).isEmpty)
+        var otherMethod = scope
+        otherMethod.method = scope.method == .manual ? .automatic : .manual
+        precondition(warned.scopeChangeLosses(otherMethod) == ["確認結果 1件"])
+        var withLogin = scope
+        withLogin.login.toggle()
+        precondition(warned.scopeChangeLosses(withLogin) == ["確認結果 2件", "適用ルールの確認 1件"])
+        var nextBuild = scope
+        nextBuild.build = "43"
+        precondition(warned.scopeChangeLosses(nextBuild) == ["確認結果 3件", "適用ルールの確認 1件"])
+        precondition(warned == beforeWarning)
+        warned.setScope(nextBuild)
+        precondition(warned.checks.isEmpty && warned.ruleProof.isEmpty)
+
         // A typo cannot add an unsupported locale or duplicate a differently cased locale.
         var languageCase = project
         languageCase.phase = .upload

@@ -19,6 +19,19 @@ final class OnboardingStore: ObservableObject {
         workspaceHealthy && !hasProjects && !loadFailed && !state.isComplete
     }
 
+    /// 一覧の応答に、アプリのバージョンが1件以上あるか。応答を読めないとき・エラーのときは「ない」として扱う（案内を下げない）。
+    /// 台帳のファイルがあるだけでは判定しない（一覧を一度読むだけで、空の台帳ができる）。
+    nonisolated static func listHasApps(_ answer: Data) -> Bool {
+        guard let object = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], object["error"] == nil,
+              let releases = object["releases"] as? [Any] else { return false }
+        return !releases.isEmpty
+    }
+
+    /// 自動で出した案内を、共通の台帳にアプリがあるときに下げてよいか。一覧を読んでいる間に本人がページを進めていたら下げない。
+    func lowersForExistingApps(listed: Bool, askedOn page: OnboardingPage) -> Bool {
+        listed && state.page == page
+    }
+
     func reload() {
         do {
             let data = try read()
@@ -35,7 +48,7 @@ final class OnboardingStore: ObservableObject {
             loadFailed = false
         } catch {
             loadFailed = true
-            problem = "使い方の進み具合を読み込めません。アプリのデータはそのまま利用できます。"
+            problem = "使い方の進み具合を読み込めません。案内はこのまま読めます（進み具合は記録しません）。アプリのデータはそのまま利用できます。"
         }
     }
 
@@ -52,7 +65,34 @@ final class OnboardingStore: ObservableObject {
     @discardableResult
     func restart(at page: OnboardingPage = .welcome) -> Bool { change { $0.restart(at: page) } }
 
+    /// 進み具合のファイル。読み込めないときに、Finder でこのファイルだけを示すために使う。
+    var file: URL { url }
+
+    /// 進み具合を保存・読込できない間の読み進め。画面の中だけでページを送り、ファイルには書かない。
+    /// 選択・練習・完了は記録しない（保存できるようになってから記録する）。
+    @discardableResult
+    func browse(forward: Bool) -> Bool {
+        guard problem != nil else { return false }
+        var candidate = state
+        if forward {
+            guard candidate.index + 1 < candidate.pages.count else { return false }
+            candidate.page = candidate.pages[candidate.index + 1]
+        } else {
+            guard candidate.back() else { return false }
+        }
+        state = candidate
+        return true
+    }
+
+    /// 保存・読込できない間に案内を開き直すとき、画面の中だけで入口へ戻す。
+    func browse(to entry: OnboardingPage) {
+        guard problem != nil, entry == .welcome || entry == .practice else { return }
+        state.page = entry
+    }
+
     func visit() {
+        // 保存できない間は集計も止める（ページを送るたびに書き込みを試して、同じ知らせを立て直さない）。
+        guard problem == nil else { return }
         _ = change { value in value.count("view.\(value.page.rawValue)"); return true }
     }
     func leave() {
@@ -90,7 +130,7 @@ final class OnboardingStore: ObservableObject {
         } catch StorageError.conflict {
             problem = "別のウインドウで使い方の進み具合が変わりました。読み直すか、案内を閉じて続けられます。"
         } catch {
-            problem = "使い方の進み具合を保存できません。案内を閉じても、アプリのデータはそのままです。"
+            problem = "使い方の進み具合を保存できません。案内はこのまま読めます（進み具合は記録しません）。アプリのデータはそのままです。"
         }
         return false
     }

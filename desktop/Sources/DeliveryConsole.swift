@@ -57,14 +57,21 @@ struct DeliveryConsole: View {
             Text("配信の工程").font(.headline)
             ForEach(DeliveryStep.allCases) { item in
                 Button { changeStep(item) } label: {
-                    Label(item.title, systemImage: project.completed(item) ? "checkmark.circle.fill" : item == project.activeStep ? "arrow.right.circle.fill" : "circle")
+                    // 記号と言葉は現在地パネルと同じ。「これから」は点線の丸だけで、文字は添えない。
+                    HStack(spacing: 6) {
+                        Label(item.title, systemImage: project.completed(item) ? "checkmark.circle.fill" : item == project.activeStep ? "arrow.right.circle.fill" : "circle.dotted")
+                        Spacer(minLength: 0)
+                        if project.completed(item) || item == project.activeStep {
+                            Text(project.completed(item) ? "完了" : "今ここ").font(.caption).foregroundStyle(Color.subtle)
+                        }
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(7)
                         .background(item == step ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(item.title + (project.completed(item) ? "、確認済み" : "、未完了") + (item == step ? "、表示中" : item == project.activeStep ? "、次の作業" : ""))
+                .accessibilityLabel(item.title + (project.completed(item) ? "、完了" : item == project.activeStep ? "、今ここ" : "、これから") + (item == step ? "、表示中" : ""))
             }
             if selected != nil && step != project.activeStep {
                 Button("次の作業を表示", systemImage: "arrow.forward") { changeStep(nil) }
@@ -181,6 +188,11 @@ struct ScopePane: View {
                         if $0 { draft.features.insert(code) } else { draft.features.remove(code) }
                     }))
                 }
+            }
+            // 保存で未確認に戻る記録は、押す前に伝える（消すこと自体は、古い条件の確認を新しい条件の根拠にしないため）。
+            let losses = project.phase.editable ? project.scopeChangeLosses(draft) : []
+            if !losses.isEmpty {
+                WorkNotice(text: "保存すると、次の記録が未確認に戻ります：" + losses.joined(separator: "、") + "。新しい条件で確かめ直します。")
             }
             Button("配信条件を保存") {
                 store.update(project.id) { $0.setScope(draft) }

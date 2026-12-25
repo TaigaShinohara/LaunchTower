@@ -111,6 +111,20 @@ struct SquareIconLabel: LabelStyle {
     }
 }
 
+/// 入力欄の上に、欄の名前を小さく置く。プレースホルダは入力すると消えるので、入れた後も何の欄かが見える。
+/// 読み上げは欄そのものの名前で足りるので、見出しは重ねて読ませない。
+struct TitledField<Field: View>: View {
+    let title: String
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(Color.subtle).accessibilityHidden(true)
+            field
+        }
+    }
+}
+
 /// ボタンの並び。幅が足りなければ縦に並べ、文字を省略しない。
 struct FittingRow<Content: View>: View {
     @ViewBuilder var content: Content
