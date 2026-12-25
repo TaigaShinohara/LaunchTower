@@ -64,7 +64,7 @@ struct Journey: Decodable, Sendable {
     }
 
     static func ownerLabel(_ owner: String?) -> String {
-        ["ai": "AI", "operator": "あなたかAIエージェント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner ?? ""] ?? ""
+        ["ai": "AI", "operator": "あなたかAIアシスタント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner ?? ""] ?? ""
     }
 
     func place(_ stage: Stage) -> String {

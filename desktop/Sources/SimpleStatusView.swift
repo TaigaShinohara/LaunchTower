@@ -243,7 +243,7 @@ struct DeliveryPracticePane: View {
                 Spacer()
                 Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("練習の進み具合だけをこのMacに保存します。実案件の変更やストアへの送信はありません。")
+            Text("練習の進み具合だけをこのMacに保存します。実際のアプリの変更やストアへの送信はありません。")
                 .font(.callout)
             Divider()
             SimpleStatusView(display: phase.display, name: "色メモ（練習）", scope: "Google Play・内部テスト・1.0（ビルド 3）",

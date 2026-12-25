@@ -19,7 +19,7 @@ struct MissingQuestionsResponse: Decodable, Sendable {
     let error: String?
 }
 
-/// 未回答の追加と、影響する版を確認したうえでの共通申告の訂正を分ける。
+/// 未回答の追加と、影響するバージョンを確認したうえでの共通申告の訂正を分ける。
 @MainActor
 struct MissingQuestionsPane: View {
     let workspace: URL
@@ -43,7 +43,7 @@ struct MissingQuestionsPane: View {
                 Text("あとで答える質問").tag(false)
                 Text("保存した申告の訂正").tag(true)
             }.pickerStyle(.segmented).disabled(busy || !given().isEmpty)
-            Text(correcting ? "ここで直せるのは申告だけです。テスター・連絡先・掲載文の書き手・ポリシーの置き場所は、決めた後はこの画面で変えられません。訂正は表示されたストアに共通です。版別に保存した回答は維持します。今回だけの変更は「最初の質問の回答を編集」から行います。" :
+            Text(correcting ? "ここで直せるのは申告だけです。テスター・連絡先・掲載文の書き手・ポリシーの置き場所は、決めた後はこの画面で変えられません。訂正は表示されたストアに共通です。バージョンごとに保存した回答は維持します。今回だけの変更は「最初の質問の回答を編集」から行います。" :
                   "回答した項目だけを追加します。保存済みの値は変わりません。テスター・連絡先・掲載文の書き手・ポリシーの置き場所は、決めた後はこの画面で変えられません。URL・メールアドレス・鍵は入力しません。")
                 .font(.callout).foregroundStyle(Color.subtle)
             ScrollView {
@@ -51,7 +51,9 @@ struct MissingQuestionsPane: View {
                     if let preview {
                         Text("訂正する申告").font(.headline)
                         ForEach(preview.changes, id: \.self) { Text($0) }
-                        Text("変更が及ぶ版と再確認").font(.headline)
+                        Text("変更が及ぶバージョンと再確認").font(.headline)
+                        // 見出しだけにしない。
+                        if preview.impacts.isEmpty { Text("変更が及ぶバージョンはありません。") }
                         ForEach(preview.impacts, id: \.self) { Text($0) }
                         Text("ストアへの送信はありません。")
                     } else if let report {
@@ -91,7 +93,7 @@ struct MissingQuestionsPane: View {
                 } else if !given().isEmpty {
                     Button("入力を取り消す") { answers = [:] }.disabled(busy)
                 }
-                Button(correcting ? (preview == nil ? "影響する版を確認" : "共通申告を訂正") : "保存") { save() }
+                Button(correcting ? (preview == nil ? "影響するバージョンを確認" : "共通申告を訂正") : "保存") { save() }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                     // Return で進むのは、足すだけの「保存」に限る。訂正は影響を見てから押す。
                     .keyboardShortcut(correcting ? nil : .defaultAction)

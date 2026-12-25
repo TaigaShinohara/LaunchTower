@@ -117,7 +117,7 @@ struct ReleaseIntakePane: View {
                 Button("閉じる", role: .cancel) { if dirty { discard = true } else { close() } }
                     .keyboardShortcut(.cancelAction).disabled(busy)
                     .launchTowerCheckID("release-sheet-close")
-                Button(changedDeclarations.isEmpty ? "保存して準備を進める" : "この版の申告変更を確認") {
+                Button(changedDeclarations.isEmpty ? "保存して準備を進める" : "このバージョンの申告変更を確認") {
                     if changedDeclarations.isEmpty { save(answers) } else { confirming = true }
                 }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
@@ -135,9 +135,9 @@ struct ReleaseIntakePane: View {
         .frame(width: 660, height: 540)
         .task(id: intake.id) { await loadEvidence() }
         .tracksUnsavedInput(dirty)
-        .alert("この版だけの申告を変更しますか？", isPresented: $confirming) {
+        .alert("このバージョンだけの申告を変更しますか？", isPresented: $confirming) {
             Button("入力に戻る", role: .cancel) {}
-            Button("この版に保存") { save(answers) }
+            Button("このバージョンに保存") { save(answers) }
         } message: {
             Text(([scope] + changedDeclarations + ["共通設定は変わりません。申告の準備・申告・提出前チェックリストを再確認してください。"]).joined(separator: "\n"))
         }
@@ -194,7 +194,7 @@ struct ReleaseIntakePane: View {
                 if let status = field.status { Text(status).font(.caption).foregroundStyle(Color.subtle) }
             }
             if let common = field.common {
-                Text("アプリ共通　\(field.label(common))" + (field.version_specific == true ? " ・ この版の回答を優先" : " ・ 共通から入力"))
+                Text("アプリ共通　\(field.label(common))" + (field.version_specific == true ? " ・ このバージョンの回答を優先" : " ・ 共通から入力"))
                     .font(.callout).foregroundStyle(Color.subtle)
             }
             if let hint = evidence[field.key] {

@@ -180,7 +180,7 @@ struct DeliveryCommandTextChecks {
         """#.utf8))
         expect(report.log == "/tmp/build.log", "go: the build log is found")
         expect(report.summary.contains("止まった作業") && report.summary.contains("ビルドできません"), "go: a stopped step is named")
-        expect(report.summary.contains("あなたの作業 1件: 契約") && report.summary.contains("AIエージェントの作業 1件: 紹介文"),
+        expect(report.summary.contains("あなたの作業 1件: 契約") && report.summary.contains("AIアシスタントの作業 1件: 紹介文"),
                "go: what is left is divided by who does it")
         let setup = try JSONDecoder().decode(GoReport.self, from: Data(#"""
         {"left":{"person":[{"code":"mac_setup","title":"証明書","why":"署名に使います。","do":"＋から選ぶ。","optional":false}]}}
@@ -207,7 +207,7 @@ struct DeliveryCommandTextChecks {
         let agent = try JSONDecoder().decode(GoReport.self, from: Data(#"""
         {"left":{"person":[],"agent":[{"code":"metadata","title":"紹介文","optional":false}]}}
         """#.utf8))
-        expect(first(agent.summary) == "次は AIエージェント: 紹介文", "go: without the person's work, the agent's comes first")
+        expect(first(agent.summary) == "次は AIアシスタント: 紹介文", "go: without the person's work, the agent's comes first")
         // 署名に要るものだけが残るときも、1行目にその題が出る（シンプル表示は1行目だけを出す）。
         expect(first(setup.summary) == "先に用意するもの: 証明書"
                && setup.summary.components(separatedBy: "先に用意するもの: 証明書").count == 2, "go: what signing needs leads, once")
@@ -283,7 +283,7 @@ struct DeliveryCommandTextChecks {
          "left":{"person":[],"agent":[{"code":"recheck","title":"このバージョンをもう一度確かめる","optional":false}],"store":[]}}
         """#.utf8))
         expect(first(broke.summary(viewing: id)) == "止まった作業　処理が時間内に終わりませんでした。"
-               && broke.summary.contains("AIエージェントの作業 1件: このバージョンをもう一度確かめる")
+               && broke.summary.contains("AIアシスタントの作業 1件: このバージョンをもう一度確かめる")
                && broke.summary.contains("ストアへ書いたかどうかは、この結果からは分かりません") && !broke.summary.contains("TimeoutExpired"),
                "results: a version that broke says why, what to redo, and that the store is unknown (\(broke.summary))")
         expect(!wrote.summary.contains("あとで答える質問に答える"), "results: the questions are answered from the button that exists")
@@ -336,7 +336,7 @@ struct DeliveryCommandTextChecks {
         """#) ?? ""
         expect(partial.hasPrefix("紹介文と画像の下書きを、一部だけストアに保存しました。")
                && partial.contains("まだ入っていない項目: 審査の連絡先、審査用のサインイン。")
-               && partial.contains("ストアの画面で入力するか、AIエージェントに頼みます。")
+               && partial.contains("ストアの画面で入力するか、AIアシスタントに頼みます。")
                && partial.contains("送っていない項目: リリースノート、ほかの項目。"),
                "result: what a draft could not send is named, with the way forward (\(partial))")
         for raw in ["LAUNCHTOWER", "環境変数", "{", "review_contact", "state"] {
@@ -360,7 +360,7 @@ struct DeliveryCommandTextChecks {
 
         // 承認の保存の後は、まだ送っていないことと、いつ使われるかを言う。
         let saved = DeliveryCommandText.approvalSaved("submit")
-        expect(saved.contains("まだ審査に提出していません") && saved.contains("内容が変わらない限り") && saved.contains("AIエージェント")
+        expect(saved.contains("まだ審査に提出していません") && saved.contains("内容が変わらない限り") && saved.contains("AIアシスタント")
                && saved.contains("確認が出ます") && !saved.contains("取り消"), "approval: saving says it is not sent, and when it is used")
         let publish = DeliveryCommandText.approvalSaved("publish")
         expect(publish.contains("まだ公開していません") && !publish.contains("審査に提出"), "approval: a saved publish approval speaks of publishing")
@@ -440,8 +440,29 @@ struct DeliveryCommandTextChecks {
                && view.contains("startDrafts = fresh.startDrafts"),
                "screen: closing a sheet reloads the list, drafts included, without clearing the last result")
 
-        let usesDefaults = try FileManager.default.contentsOfDirectory(atPath: desktop.appendingPathComponent("Sources").path)
-            .filter { $0.hasSuffix(".swift") }
+        // 画面の言葉は用語集（docs/GLOSSARY.md）に合わせる。コメントは対象外。
+        // 「承認版」（公開ページの承認した版）と、ストア自身の言葉（製品版アクセス、テスト版）は残す。
+        let sources = try FileManager.default.contentsOfDirectory(atPath: desktop.appendingPathComponent("Sources").path)
+            .filter { $0.hasSuffix(".swift") }.sorted()
+        let avoided = ["版", "自動チェック", "チェック結果", "AIエージェント", "ご本人", "案件", "ストア照合", "監査", "検査"]
+        for file in sources {
+            for (number, line) in try read("Sources/\(file)").components(separatedBy: "\n").enumerated() {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                guard !code.hasPrefix("//"), code.contains("\"") else { continue }
+                var shown = code.components(separatedBy: " // ")[0]
+                for kept in ["承認版", "製品版", "テスト版"] { shown = shown.replacingOccurrences(of: kept, with: "") }
+                for word in avoided where shown.contains(word) {
+                    expect(false, "words: \(file):\(number + 1) shows 「\(word)」, which the glossary replaces")
+                }
+            }
+        }
+        let guide = try read("Sources/StoreIdsPane.swift")
+        expect(!guide.contains("prompt: Text(field.key)"), "screen: a store ID field does not show its internal key")
+        let missing = try read("Sources/MissingQuestionsPane.swift")
+        expect(missing.contains("if preview.impacts.isEmpty { Text(\"変更が及ぶバージョンはありません。\") }"),
+               "screen: a correction that reaches no version does not leave a bare heading")
+
+        let usesDefaults = sources
             .contains { (try? read("Sources/\($0)"))?.contains("@AppStorage") == true }
         let privacy = try read("Resources/PrivacyInfo.xcprivacy")
         expect(!usesDefaults || (privacy.contains("NSPrivacyAccessedAPICategoryUserDefaults") && privacy.contains("CA92.1")),

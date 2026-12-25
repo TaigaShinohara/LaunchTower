@@ -237,7 +237,7 @@ enum SimpleStatus {
         let detail = firstLine(step.resumeWhen)
         if ["mac_setup", "authentication", "build_inputs", "build_failed"].contains(step.code) {
             return Display(kind: .turn, title: step.title, detail: detail, attention: failure ?? firstLine(step.reason),
-                           note: note ?? "ご本人の確認が必要です。確認後に再実行してください。", locked: busy)
+                           note: note ?? "あなたの確認が必要です。確認した後で、もう一度実行してください。", locked: busy)
         }
         if step.category == "store_wait" {
             return Display(kind: .waiting, title: step.title, detail: detail, attention: failure, note: note, locked: busy)
@@ -357,7 +357,7 @@ enum SimpleStatus {
     static func askButtons(_ ask: Ask, code: String, title: String, handed: Handed?) -> [AskButton] {
         let words = askWords(code, title: title)
         if !ask.isEmpty, handed == .arranged || handed == .received || handed == .checked {
-            return [AskButton(action: .done, label: "この版を再点検", main: true)]
+            return [AskButton(action: .done, label: "このバージョンを再点検", main: true)]
                 + (ask.text == nil ? [] : [AskButton(action: .copy, label: "もう一度コピー", main: false)])
                 + (ask.folder == nil ? [] : [AskButton(action: .open, label: "フォルダを開く", main: false)])
         }
@@ -460,7 +460,7 @@ enum DeliveryPractice: String, Sendable {
             detail = "1枚目を、赤と青に色分けしたメモが並ぶ画面に変更しました。"
         case .finished:
             title = "練習の点検が終わりました"
-            detail = "掲載文と画像が一致しました。実際の配信では、次の操作をする前に対象の版と配信先を確認します。"
+            detail = "掲載文と画像が一致しました。実際の配信では、次の操作をする前に対象のバージョンと配信先を確認します。"
         }
         return SimpleStatus.Display(kind: self == .finished ? .done : .turn, title: title, detail: detail,
                                     attention: self == .decide ? "1枚目に主要な機能が写っていません。" : nil,

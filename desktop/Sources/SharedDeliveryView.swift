@@ -896,7 +896,7 @@ struct SharedDeliveryView: View {
                         ForEach(["すべて", "自分の番", "任せている", "確認日順"], id: \.self) { Text($0) }
                     }
                     if let id = selectedID, !cachedVisibleItems.contains(where: { $0.id == id }) {
-                        Button("選択中の版を表示") { scopeFilter = "すべて"; query = "" }
+                        Button("選択中のバージョンを表示") { scopeFilter = "すべて"; query = "" }
                     }
                     // 確認日の付け方は行の右クリックにしかないので、まだ1件も付いていないときに知らせる。
                     if scopeFilter == "確認日順", !cachedVisibleItems.contains(where: { dates[$0.id] != nil }) {
@@ -922,7 +922,7 @@ struct SharedDeliveryView: View {
                 .accessibilityLabel("配信するアプリとバージョン")
                 Menu("その他", systemImage: "ellipsis.circle") {
                     Button("一覧を更新") { perform(["list"]) }
-                    Button("すべてのアプリの自動チェックをやり直す") { perform(["prepare"]) }
+                    Button("すべてのアプリを再点検") { perform(["prepare"]) }
                     Divider()
                     Button("アプリの設定ファイルを読み込む…") { importFile(command: "register") }
                     Button("バージョンの設定ファイルを読み込む…") { importFile(command: "release") }
@@ -1484,7 +1484,7 @@ struct SharedDeliveryView: View {
                     if packetIsPlay {
                         if let packetReport, !busy, let url = play?.console,
                            !playPublication || packetReport.play_console_ready == true {
-                            Link("Play Console で対象版と同時変更を確認", destination: url)
+                            Link("Play Console で対象のバージョンと同時変更を確認", destination: url)
                         } else if playPublication, !busy {
                             Text("公開前の必須項目とストアの状態を再確認してください。")
                         }
@@ -1565,7 +1565,7 @@ struct SharedDeliveryView: View {
                             Link("確認したストアページへ", destination: url)
                         }
                     }
-                    Button("次の版を準備…") { updateTarget = release }
+                    Button("次のバージョンを準備…") { updateTarget = release }
                     Button("今日はここまで") { closedFlight = release.id; showList = true }
                 } else { Button("公開の記録を見る") { closedFlight = nil } }
             } else if askIntake, let intake = release.intake {
@@ -1702,7 +1702,7 @@ struct SharedDeliveryView: View {
                         }
                         .launchTowerCheckID("simple-review-full")
                         if current.playDetails {
-                            Text("Play Console の「公開の概要」で、この版と一緒に送られる変更、公開の管理がオンかを確認してください。オフの場合は審査通過後に自動公開されることがあります。確認してから審査に提出してください。")
+                            Text("Play Console の「公開の概要」で、このバージョンと一緒に送られる変更、公開の管理がオンかを確認してください。オフの場合は審査通過後に自動公開されることがあります。確認してから審査に提出してください。")
                             if let url = release.console { Link("Play Consoleを開く", destination: url) }
                         } else if let confirmed {
                             SendConfirmation(publishing: false, target: sendTarget(release.id)) { ready in
@@ -2016,7 +2016,7 @@ struct SharedDeliveryView: View {
     private var watchToggle: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Toggle("待機中の全版を30分ごとに確認", isOn: Binding(get: { monitor.enabled }, set: { monitor.setEnabled($0) }))
+                Toggle("待機中の全バージョンを30分ごとに確認", isOn: Binding(get: { monitor.enabled }, set: { monitor.setEnabled($0) }))
                     .launchTowerCheckID("watch-store")
                 if monitor.enabled {
                     Button("今すぐ確認") { Task { await monitor.checkDue(force: true) } }.disabled(busy || monitor.running)
@@ -2029,17 +2029,17 @@ struct SharedDeliveryView: View {
             } else { Text("自動確認なし") }
             if let id = selectedID, let result = monitor.readings[id] {
                 if let failure = result.failure {
-                    Text("この版は取得失敗　" + failure.formatted()).foregroundStyle(Color.danger)
+                    Text("このバージョンは取得失敗　" + failure.formatted()).foregroundStyle(Color.danger)
                 }
                 if let success = result.success {
-                    Text("この版の最終確認 " + success.formatted() + (result.changed.map { "・変更検知 " + $0.formatted() } ?? "・変化なし"))
-                } else { Text("この版は未取得") }
+                    Text("このバージョンの最終確認 " + success.formatted() + (result.changed.map { "・変更検知 " + $0.formatted() } ?? "・変化なし"))
+                } else { Text("このバージョンは未取得") }
             } else if monitor.enabled {
                 // 自動で読むのは、ストアの処理や審査を待っているバージョンだけ。
                 let waiting = selected.flatMap { release in
                     release.workflow?.default_phase.map { Self.orderedSteps(release, phase: $0).next?.category == "store_wait" }
                 } ?? false
-                Text(waiting ? "この版は未取得" : "この版は自動確認の対象外（ストアの処理待ちのときだけ読み取ります）")
+                Text(waiting ? "このバージョンは未取得" : "このバージョンは自動確認の対象外（ストアの処理待ちのときだけ読み取ります）")
             }
         }
         .font(.caption)
@@ -2053,7 +2053,7 @@ struct SharedDeliveryView: View {
         monitor.destination = nil
         guard releases.contains(where: { $0.id == id }) else {
             messageRelease = nil
-            message = "通知の対象が一覧にありません。対象版を確認してください。" + StoreWatch.body(id)
+            message = "通知の対象が一覧にありません。対象のバージョンを確認してください。" + StoreWatch.body(id)
             return
         }
         query = ""
@@ -2133,7 +2133,7 @@ struct SharedDeliveryView: View {
             } else if step.code == "artifact" {
                 Button("アプリをビルド") { perform(["build", release.id]) }
             } else if ["source", "metadata", "screenshots", "build_preflight", "conditions", "local_audits"].contains(step.code) {
-                Button("自動チェックを実行") { perform(["prepare", release.id]) }
+                Button("点検を実行") { perform(["prepare", release.id]) }
                     .launchTowerCheckID("resume-run")
             } else if ["account", "device", "declarations", "checklist", "storefront"].contains(step.code) {
                 Button("確認結果を記録…") { openEvidence(step.code, release: release) }
@@ -2281,7 +2281,7 @@ struct SharedDeliveryView: View {
             if !excluded.isEmpty { Text("対象外　" + excluded.joined(separator: "、")) }
             Picker("選んだ地域の結果", selection: $publicationOutcome) {
                 Text("結果を選ぶ").tag("")
-                Text("対象版の入手を確認").tag("confirmed")
+                Text("対象のバージョンの入手を確認").tag("confirmed")
                 Text("反映待ち").tag("waiting")
                 Text("確認不能").tag("unavailable")
             }
@@ -2389,9 +2389,9 @@ struct SharedDeliveryView: View {
             }
         }
         Divider()
-        detailSection("チェック結果", id: "section-checks") {
+        detailSection("点検の結果", id: "section-checks") {
             FittingRow {
-                Button("自動チェックをやり直す") { perform(["prepare", release.id]) }
+                Button("点検をやり直す") { perform(["prepare", release.id]) }
                 Button("確認結果を記録…") { openEvidence("account", release: release) }
                 Button("始める前の確認…") { openPreflight(release) }
                     .launchTowerCheckID("preflight-open")
@@ -2436,7 +2436,7 @@ struct SharedDeliveryView: View {
 
     @ViewBuilder private func captureHistory(_ release: SharedRelease) -> some View {
         if let events = release.capture_history, !events.isEmpty {
-            Text("この版の記録（新しい順）").font(.headline)
+            Text("このバージョンの記録（新しい順）").font(.headline)
             if let total = release.capture_history_total, total > events.count {
                 Text("全\(total)件のうち、新しい\(events.count)件を表示しています。残りも保存されています。").font(.caption)
             }
@@ -2461,7 +2461,7 @@ struct SharedDeliveryView: View {
                 }
             }
         } else {
-            Text("この版の作業記録はありません。撮影済みの画像も記録できます。").font(.caption)
+            Text("このバージョンの作業記録はありません。撮影済みの画像も記録できます。").font(.caption)
         }
     }
 
@@ -2626,7 +2626,7 @@ struct SharedDeliveryView: View {
     private func checkTitle(_ name: String) -> String {
         [
             "conditions": "配信条件", "screenshots": "掲載画像", "artifact": "署名済みのビルド",
-            "build_preflight": "配布設定", "source": "ソースコードのチェック", "metadata": "ストアの紹介文",
+            "build_preflight": "配布設定", "source": "ソースコードの点検", "metadata": "ストアの紹介文",
             "account": "アカウントと権限", "device": "対象バージョンの実機確認", "declarations": "申告",
             "checklist": "提出前チェックリスト", "storefront": "ストアに保存した内容",
             "qa": "登録したテスト", "test_regressions": "実機テストで見つかった重大な問題",
@@ -2900,9 +2900,9 @@ struct SharedDeliveryView: View {
                     if let check = decoded.checks?.first(where: { $0.name == handoff.code }),
                        ["pass", "blocked"].contains(check.state) {
                         handoffData = handoffs.saving(.checked, for: handoff.key)
-                        message = check.state == "pass" ? "この版の再点検に合格しました。" : "再点検で指摘が残りました。"
+                        message = check.state == "pass" ? "このバージョンの再点検に合格しました。" : "再点検で指摘が残りました。"
                     } else {
-                        message = "この版の再点検結果を確認できませんでした。"
+                        message = "このバージョンの再点検の結果を確認できませんでした。"
                     }
                 }
                 let directReleaseCommands: Set<String> = [
@@ -3188,7 +3188,7 @@ private struct ReviewFeedbackForm: View {
             }
             TitledField(title: "指摘の要点") { TextField("指摘の要点", text: $note, axis: .vertical).lineLimit(2...5) }
             Picker("修正担当", selection: $assignee) {
-                Text("AIエージェント").tag("operator")
+                Text("AIアシスタント").tag("operator")
                 Text("自分").tag("owner")
             }.pickerStyle(.segmented)
             Button("指摘と担当を保存") { run(noteArguments) }
@@ -3203,7 +3203,7 @@ private struct ReviewFeedbackForm: View {
             HStack {
                 Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("再点検とストア照合") { run(["resume", release.id, "--phase", "production", "--prepare", "--store"]) }
+                Button("再点検してストアの状態を読み直す") { run(["resume", release.id, "--phase", "production", "--prepare", "--store"]) }
                 Button("提出の確認票…") { run(["approval-packet", release.id, "--action", "submit"]) }
             }.disabled(busy)
         }
@@ -3523,7 +3523,7 @@ private struct PublicPagesForm: View {
                         request(["pages-check", "--url", urls[0], "--url", urls[1]])
                     }.disabled(!valid)
                     if checked == urls {
-                        Text("両方の URL が応答しました。リンク先がこのアプリの正しい内容か、本人が確認してください。")
+                        Text("両方の URL が応答しました。リンク先がこのアプリの正しい内容か、あなたが確認してください。")
                         ForEach(urls.indices, id: \.self) { i in
                             if let url = URL(string: urls[i]) { Link(i == 0 ? "ポリシーを読む" : "サポートを読む", destination: url) }
                         }

@@ -117,7 +117,7 @@ struct ArchiveInspection: Codable, Equatable, Sendable {
         defer { try? file.close() }
         let data = try file.read(upToCount: plistLimit + 1) ?? Data()
         guard data.count <= plistLimit else {
-            throw InspectionError(message: "Info.plist が大きすぎて検査できません。Xcodeで作成したアーカイブを選んでください。")
+            throw InspectionError(message: "Info.plist が大きすぎて点検できません。Xcodeで作成したアーカイブを選んでください。")
         }
         guard let result = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
             throw InspectionError(message: "\(url.deletingLastPathComponent().lastPathComponent) の Info.plist を読み取れませんでした。")
@@ -187,8 +187,8 @@ struct ArchiveInspection: Codable, Equatable, Sendable {
 
         var errorDescription: String? {
             switch self {
-            case .timedOut: "アーカイブの検査が時間内に終わりませんでした。アーカイブをMac内に置いて再検査してください。"
-            case .tooMuchOutput: "アーカイブ検査の出力が上限を超えました。Xcodeでアーカイブを確認してください。"
+            case .timedOut: "アーカイブの点検が時間内に終わりませんでした。アーカイブをMac内に置いて再点検してください。"
+            case .tooMuchOutput: "アーカイブの点検の出力が上限を超えました。Xcodeでアーカイブを確認してください。"
             }
         }
     }

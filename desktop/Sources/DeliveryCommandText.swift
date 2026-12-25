@@ -40,7 +40,7 @@ enum DeliveryCommandText {
                 + "内容が変わらない限り、この承認で公開できます。このアプリから使うときは、確認が出ます。"
         }
         return "このバージョンを審査に提出する承認を保存しました。まだ審査に提出していません。\n"
-            + "内容が変わらない限り、この承認で審査に提出できます（AIエージェントにストアまで進めるよう頼んだときも使われます）。"
+            + "内容が変わらない限り、この承認で審査に提出できます（AIアシスタントにストアまで進めるよう頼んだときも使われます）。"
             + "このアプリから使うときは、確認が出ます。"
     }
 
@@ -119,7 +119,7 @@ enum DeliveryCommandText {
             }
             if !required.isEmpty {
                 lines.append("まだ入っていない項目: \(names(required))。入るまで、この作業は終わりになりません。"
-                             + "ストアの画面で入力するか、AIエージェントに頼みます。")
+                             + "ストアの画面で入力するか、AIアシスタントに頼みます。")
             }
             if !others.isEmpty { lines.append("送っていない項目: \(names(others))。要るときは、ストアの画面で入力します。") }
             lines.append(notSubmitted)
@@ -228,7 +228,7 @@ struct GoReport: Decodable, Sendable {
         } else if let next = (left?["person"] ?? []).first(where: { $0.optional != true }) {
             lines.append("次は あなた: \(next.title)")
         } else if let next = (left?["agent"] ?? []).first(where: { $0.optional != true }) {
-            lines.append("次は AIエージェント: \(next.title)")
+            lines.append("次は AIアシスタント: \(next.title)")
         } else {
             lines.append("自動でできるところまで進めました。")
         }
@@ -245,7 +245,7 @@ struct GoReport: Decodable, Sendable {
             lines += [item.why, item.do.map { "手順: " + $0 }].compactMap { $0 }
         }
         if let build_held, !reasons.isEmpty { lines.append(build_held) }
-        for (side, label) in [("person", "あなたの作業"), ("agent", "AIエージェントの作業"), ("store", "ストアの処理待ち")] {
+        for (side, label) in [("person", "あなたの作業"), ("agent", "AIアシスタントの作業"), ("store", "ストアの処理待ち")] {
             let titles = (left?[side] ?? []).filter { $0.optional != true }.map(\.title)
             guard !titles.isEmpty else { continue }
             var known = Set<String>()
@@ -284,7 +284,7 @@ struct HandsFreeRun: Identifiable, Equatable, Sendable {
 
     var scope: String {
         let rows = targets.filter { only == nil || $0 == only }.map(GoReport.scope)
-        return "対象は\(rows.count)件です。ほかの版は含みません。\n" + rows.joined(separator: "\n")
+        return "対象は\(rows.count)件です。ほかのバージョンは含みません。\n" + rows.joined(separator: "\n")
     }
 
     static func app(of release: String) -> String { String(release.split(separator: "/").first ?? "") }
@@ -430,10 +430,10 @@ enum ScreenshotRoute {
     /// 照合の状態を、手順の前置きの1文にする。
     static func summary(checkState: String?) -> String {
         switch checkState {
-        case "pending": "素材パックに、まだ掲載画像がありません。この版の記録を確認してください。"
+        case "pending": "素材パックに、まだ掲載画像がありません。このバージョンの記録を確認してください。"
         case "stale": "加工した画像の元（撮影画像・キャプション・テンプレートなど）が、取り込んだあとで変わりました。加工からやり直し、差し替えます。"
         case "pass": "素材パックの掲載画像は、点検が済んでいます。"
-        case "blocked": "素材パックの点検で止まっている点があります。チェック結果の指摘を直してから、必要な手順をやり直します。"
+        case "blocked": "素材パックの点検で止まっている点があります。点検の結果の指摘を直してから、必要な手順をやり直します。"
         default: "掲載画像は、この順に作ります。"
         }
     }

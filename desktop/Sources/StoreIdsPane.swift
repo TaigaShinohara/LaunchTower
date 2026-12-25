@@ -118,7 +118,8 @@ struct StoreIdsPane: View {
             ForEach(value.missing) { field in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(field.title)
-                    TextField(field.title, text: binding(platform, field.key), prompt: Text(field.key))
+                    // 欄の名前は上に出している。内部のキー名を薄い文字で出さない。
+                    TextField(field.title, text: binding(platform, field.key))
                         .labelsHidden().textFieldStyle(.roundedBorder).autocorrectionDisabled()
                         .accessibilityLabel(field.title)
                     Text(field.place).font(.caption).foregroundStyle(Color.subtle)

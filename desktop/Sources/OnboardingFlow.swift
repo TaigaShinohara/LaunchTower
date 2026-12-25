@@ -66,7 +66,7 @@ enum OnboardingPage: String, Codable, CaseIterable, Identifiable {
         case .review: "まだ確かめていないことが見える"
         case .folder: "アプリのフォルダを選ぶ"
         case .stores: "届けたいストアを決める"
-        case .settings: "設定を確認して登録する"
+        case .settings: "設定を確認して追加する"
         case .launch: "世界に届いたら、打ち上げです"
         case .start: "あなたのアプリを、発射台へ"
         case .practice: "次の作業を、開いてみる"
@@ -83,9 +83,9 @@ enum OnboardingPage: String, Codable, CaseIterable, Identifiable {
         case .review: "点検が済んだところから、少しずつロケットが組み上がります。"
         case .folder: "ソースが入ったフォルダから、配信に使える設定を読み取ります。"
         case .stores: "一つのアプリを、複数のストアに向けて準備できます。"
-        case .settings: "提案の根拠を見て、必要なところだけ直します。登録先はこのMacです。"
+        case .settings: "提案の根拠を見て、必要なところだけ直します。追加する先はこのMacです。"
         case .launch: "予定した地域で公開を確認できたら、ロケットが飛び立ちます。"
-        case .start: "まずフォルダを選び、何回かに分けて答え、設定ファイルを作ってこのMacに登録します。点検後に残りの質問をご案内します。"
+        case .start: "まずフォルダを選び、何回かに分けて答え、設定ファイルを作ってこのMacの一覧に追加します。点検後に残りの質問をご案内します。"
         case .practiceResult: "この画面から、配信するバージョンを設定していきます。"
         }
     }

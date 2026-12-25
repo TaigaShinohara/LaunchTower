@@ -30,7 +30,7 @@ enum DeliveryCheck: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .account: "アプリ登録・契約・提出権限"
+        case .account: "ストアのアプリ・契約・提出権限"
         case .source: "ソースと権限"
         case .privacy: "プライバシー申告"
         case .reviewAccess: "審査用アクセス"

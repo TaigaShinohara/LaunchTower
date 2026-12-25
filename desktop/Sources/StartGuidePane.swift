@@ -528,7 +528,7 @@ struct StartGuidePane: View {
         // 主役は質問。この一覧は必要な人だけ開く。本人の分と、AIエージェントに頼める分を分けて数える。
         if let person = report.person_tasks, let agent = report.agent_tasks {
             taskList("あなたが行うこと（\(person.count)件）", person, id: "guide-person-tasks")
-            taskList("ストア画面の操作（\(agent.count)件）　AIエージェントに頼めます", agent, id: "guide-agent-tasks")
+            taskList("ストア画面の操作（\(agent.count)件）　AIアシスタントに頼めます", agent, id: "guide-agent-tasks")
         } else {
             taskList("あなたがストア画面で行う作業（\(report.your_tasks.count)件）", report.your_tasks, id: "guide-your-tasks")
         }
