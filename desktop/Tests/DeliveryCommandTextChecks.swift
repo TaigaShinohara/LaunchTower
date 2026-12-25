@@ -226,6 +226,28 @@ struct DeliveryCommandTextChecks {
         expect(view.contains("listQueue.request(whileBusy: busy)") && view.contains("listQueue.take()"),
                "screen: a list reload during work is queued")
         expect(view.contains("control: control") && view.contains("runningControl?.cancel()"), "screen: work can be cancelled")
+        // 一覧の読み直し中に押された操作は、無言で捨てない。確定のボタンは押せなくして、シートを閉じない。
+        if let from = view.range(of: "        guard !busy else {\n            // 一覧の読み直し中などに押された操作は始めない。"),
+           let to = view.range(of: "\n        busy = true\n", range: from.upperBound..<view.endIndex) {
+            let dropped = String(view[from.lowerBound..<to.lowerBound])
+            expect(dropped.contains("message = notStarted") && dropped.contains("settled(notStarted)")
+                   && dropped.contains("packetError = notStarted") && dropped.contains("return"),
+                   "screen: a press that was not started says so where it was pressed")
+        } else {
+            expect(false, "screen: a press while busy has one place that answers it")
+        }
+        expect(view.contains(".disabled(!confirmed || busy)") && view.contains("}.disabled(busy)\n                        Button(item.arguments[0] == \"submit\""),
+               "screen: approval buttons cannot be pressed while the list is being read again")
+        expect(view.contains(".sheet(item: $evidenceTarget)") && view.contains("saveEvidence([\"attest\", releaseID, evidenceCheck")
+               && !view.contains("showEvidence") && view.contains("evidenceTarget = nil\n            }\n        })"),
+               "screen: a record goes to the version the sheet was opened for, and the sheet closes only after it was saved")
+        expect(view.contains("decoded.update?.id") && !view.contains("registered = [id]") && view.contains("finish(error)"),
+               "screen: the next version is selected from the engine's answer, without starting a build")
+        expect(view.contains("RunNotice.title(command: arguments[0], failed: outcome == .failed || stopped, mine: personTurn)")
+               && !view.contains("自動作業が終了しました"), "screen: the finish notice names the result and the app")
+        expect(view.contains("StartGuidePane(workspace: workspace, processing: busy, opening: startOpening) { added in\n                registered = added\n                reloadQueuedList()")
+               && view.contains("startDrafts = fresh.startDrafts"),
+               "screen: closing a sheet reloads the list, drafts included, without clearing the last result")
 
         let usesDefaults = try FileManager.default.contentsOfDirectory(atPath: desktop.appendingPathComponent("Sources").path)
             .filter { $0.hasSuffix(".swift") }

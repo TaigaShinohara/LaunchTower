@@ -112,7 +112,8 @@ struct ReleaseIntakePane: View {
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("保存・確認中") }
                 Spacer()
-                Button("閉じる", role: .cancel, action: close).disabled(busy).launchTowerCheckID("release-sheet-close")
+                Button("閉じる", role: .cancel, action: close).keyboardShortcut(.cancelAction).disabled(busy)
+                    .launchTowerCheckID("release-sheet-close")
                 Button(changedDeclarations.isEmpty ? "保存して準備を進める" : "この版の申告変更を確認") {
                     if changedDeclarations.isEmpty { save(answers) } else { confirming = true }
                 }

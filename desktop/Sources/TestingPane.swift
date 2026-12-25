@@ -350,7 +350,7 @@ struct TestEntrySheet: View {
                     Button("リンクを外す") { submit(["test-link", releaseID, "--clear"]) }
                 }
                 Spacer()
-                Button("キャンセル", role: .cancel) { dismiss() }.disabled(busy)
+                Button("キャンセル", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
                 Button("保存") { submit(arguments) }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)

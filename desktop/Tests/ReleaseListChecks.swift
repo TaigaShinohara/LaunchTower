@@ -55,6 +55,13 @@ struct ReleaseListChecks {
         var aliases = ReleaseAliases(url: file)
         check(aliases.set("  本命  ", for: "a") && ReleaseAliases(url: file)["a"] == "本命", "別名の保存と読み直し")
         check(aliases.set("", for: "a") && ReleaseAliases(url: file)["a"] == nil, "空で別名を外す")
+        // ウインドウを2つ開いたとき。片方が古い内容のまま保存しても、もう片方で付けた別名を消さない。
+        var second = ReleaseAliases(url: file)
+        check(aliases.set("一号", for: "a") && second.set("二号", for: "b"), "2つの画面から別名を保存")
+        check(ReleaseAliases(url: file)["a"] == "一号" && ReleaseAliases(url: file)["b"] == "二号" && second["a"] == "一号",
+              "保存の直前に読み直し、1件だけ変える")
+        check(second.set("", for: "a") && aliases.set("三号", for: "c") && ReleaseAliases(url: file)["a"] == nil,
+              "ほかの画面で外した別名を戻さない")
         try Data("broken".utf8).write(to: file)
         check(!aliases.set("x", for: "a"), "壊れた保存は上書きしない")
 
@@ -77,8 +84,45 @@ struct ReleaseListChecks {
         let orderFile = root.appendingPathComponent("list-order.json")
         var order = ReleaseOrder(url: orderFile)
         check(order.set(["b", "a"]) && ReleaseOrder(url: orderFile).ids == ["b", "a"], "並び順の保存と読み直し")
+        // ほかのウインドウが保存した並びは、動かす前に読み直す。同じなら何もしない。
+        var stale = ReleaseOrder(url: orderFile)
+        check(!stale.refresh(), "並びが同じなら読み直さない")
+        check(order.set(["a", "b"]) && stale.refresh() && stale.ids == ["a", "b"] && !stale.refresh(), "ほかの画面の並びを読み直す")
         try Data("broken".utf8).write(to: orderFile)
         check(!order.set(["a"]), "壊れた並び順は上書きしない")
+        check(!order.refresh() && order.ids == ["a", "b"], "壊れた並び順では表示を変えない")
+
+        // 確認日順は並べ替えだけ。確認日のない行は隠さず、元の順のまま後ろに残す。
+        let now = Date(timeIntervalSinceReferenceDate: 0)
+        let dated = ReleaseListArrangement.byCheckDate(keys, dates: ["c": now, "b": now.addingTimeInterval(86_400)]).map(\.id).joined()
+        check(dated == "cba", "確認日の近い順、確認日のない行は後ろ \(dated)")
+        check(ReleaseListArrangement.byCheckDate(keys, dates: [:]).map(\.id).joined() == "abc", "確認日がなければ元の順")
+
+        // Play Console で読んだ対象国だけの保存。押せない理由を1行で言う。メモがあるときは保存させない（黙って捨てない）。
+        let console = "https://play.google.com/console/u/0/developers/123/app/456/app-dashboard"
+        check(ConsoleRegionsInput.ready(note: "", selected: false, source: console, regions: "JP, US")
+              && ConsoleRegionsInput.problem(note: "", selected: false, source: console, regions: "JP, US") == nil, "対象国を保存できる")
+        check(!ConsoleRegionsInput.ready(note: "見た", selected: false, source: console, regions: "JP")
+              && ConsoleRegionsInput.problem(note: "見た", selected: false, source: console, regions: "JP")?.contains("メモ") == true,
+              "メモがあると保存できず、理由を言う")
+        check(!ConsoleRegionsInput.ready(note: "", selected: true, source: console, regions: "JP")
+              && ConsoleRegionsInput.problem(note: "", selected: true, source: console, regions: "JP") != nil, "地域を選んでいるときも同じ")
+        check(!ConsoleRegionsInput.ready(note: "", selected: false, source: console + "?hl=ja", regions: "JP")
+              && ConsoleRegionsInput.problem(note: "", selected: false, source: console + "?hl=ja", regions: "JP")?.contains("URL") == true,
+              "クエリ付きのURLは理由を言う")
+        check(ConsoleRegionsInput.problem(note: "", selected: false, source: console, regions: "JPN")?.contains("国コード") == true,
+              "国コードの形式の理由")
+        check(!ConsoleRegionsInput.ready(note: "", selected: false, source: "", regions: "")
+              && ConsoleRegionsInput.problem(note: "", selected: false, source: "", regions: "") == nil, "まだ空のときは何も言わない")
+
+        // 終了の通知。失敗を先に見て、次があなたの作業のときだけ「あなたの番」と言う。本文は対象の名前だけ。
+        check(RunNotice.title(command: "go", failed: true, mine: true) == "途中で止まりました", "通知: 失敗が先")
+        check(RunNotice.title(command: "go", failed: false, mine: true) == "あなたの番です", "通知: あなたの番")
+        check(RunNotice.title(command: "go", failed: false, mine: false) == "点検とビルドが終わりました"
+              && RunNotice.title(command: "build", failed: false, mine: false) == "ビルドが終わりました", "通知: 終わった作業の名前")
+        check(RunNotice.body(app: "Sample", version: "1.2", build: "7") == "Sample　1.2（ビルド 7）"
+              && RunNotice.body(app: "Sample", version: nil, build: nil) == "Sample"
+              && RunNotice.body(app: nil, version: "1.2", build: "7") == "Launch Tower で結果を確かめてください。", "通知: 本文はアプリ名とバージョン")
         print("Release list checks passed.")
     }
 }
