@@ -4,6 +4,7 @@ The command line names some choices as literals and imports most modules on firs
 module. These tests keep the literals equal to the constants they stand for, keep each deferred name importable, and keep
 the modules a plain call does not need out of it."""
 import argparse
+import inspect
 import json
 import re
 import subprocess
@@ -94,8 +95,8 @@ class DeferredImportTests(unittest.TestCase):
                              ("suggestions", suggest)):
             with self.subTest(name=name):
                 self.assertTrue(callable(getattr(module, name)))
-                self.assertIn(f"from {module.__name__} import {name} as _fn",
-                              Path(launchtower.__file__).read_text(encoding="utf-8"))
+                home = Path(inspect.getfile(getattr(launchtower, name)))
+                self.assertIn(f"from {module.__name__} import {name} as _fn", home.read_text(encoding="utf-8"))
 
     def test_setting_an_attribute_reaches_the_module(self):
         import update
