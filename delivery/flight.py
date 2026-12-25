@@ -41,7 +41,7 @@ def systems(checks, non_gating, test_steps=None, flown=False, progress=None):
 
 def flight(phase, steps, checks, non_gating, flown=False, published=False, focus=None, progress=None):
     """flown はテスト版を端末に入れて保留なく確かめた事実、published は過去に公開を確認した記録。
-    focus は現在地パネル（journey.next）が示す一手。テスト phase のホールドはこれで判定し、パネルの要対応と揃える。"""
+    focus は現在地パネル（journey.next）が示す一手。ホールドはこれで判定し、パネルの要対応と揃える。"""
     parts = systems(checks, non_gating, steps if phase == "test" else None, flown, progress if phase == "test" else None)
     counted = [item for item in parts if item["status"] != "none"]
     ready = sum(item["status"] == "complete" for item in counted)
@@ -54,8 +54,9 @@ def flight(phase, steps, checks, non_gating, flown=False, published=False, focus
     else:
         attention = ""
     reason = first["reason"]
-    # テスト phase の工程には前提条件（アカウント・成果物など）が現れないので、パネルが選んだ一手で止まっているかを見る。
-    held = (focus or first) if phase == "test" else first
+    # ホールドは、パネルが選んだ一手が止まっているときだけ。テスト phase の工程には前提条件（アカウント・成果物など）が
+    # 現れず、本番でも先頭の工程と選ばれる一手は違うことがある。先頭だけで決めると、パネルと別のことを言う。
+    held = focus or first
     if code == "complete" or phase == "production" and published:
         # 公開は起きた事実として残し、後から古くなった確認とは分けて伝える。
         state, label, headline = "launched", "打ち上げ成功", "打ち上げ成功：公開を確認しました"
@@ -75,7 +76,8 @@ def flight(phase, steps, checks, non_gating, flown=False, published=False, focus
         state, label = "confirming", "追跡中" + attention
         headline = "追跡中：予定地域での公開を確認しています" + ("・要対応あり" if attention else "")
     elif code == "review_feedback" or held["state"] == "blocked" and (
-            phase == "test" or code in failed or code in ("store_build", "store_connection", "apple_processing_failed")):
+            phase == "test" or held["code"] in failed
+            or held["code"] in ("store_build", "store_connection", "apple_processing_failed")):
         # 作業名は言わない。次にする作業は journey.next だけが示し、止まっている事実だけをここで伝える。
         state, label, headline = ("hold", "NO-GO", "NO-GO：ストアの審査結果に対応が必要です") if code == "review_feedback" \
             else ("hold", "ホールド", "ホールド：対応が必要です")
