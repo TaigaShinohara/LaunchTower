@@ -207,6 +207,151 @@ class GoTests(unittest.TestCase):
             result = self.go(self.repo, "--no-build")
         self.assertIn("照合できない版があります", result["next"])
         self.assertTrue(result["left"]["agent"])
+        # 落ちた版は残りの作業の先頭に出る。
+        first = result["left"]["agent"][0]
+        self.assertEqual(("recheck", ["simple-timer/android/1.2.0/3/closed"]), (first["code"], first["releases"]))
+        self.assertEqual("照合できません。", first["why"])
+
+    def failing_go(self, error):
+        self.register()
+        with patch.object(launchtower, "resume_release", side_effect=error):
+            return self.go(self.repo, "--no-build")
+
+    def test_when_every_version_fails_the_result_does_not_say_nothing_is_left(self):
+        result = self.failing_go(KeyError("secret-value"))
+        self.assertEqual("unconfirmed", result["state"])
+        self.assertIn("照合できない版があります", result["next"])
+        self.assertNotIn("止まっている作業はありません", result["next"])
+        entry, = result["left"]["agent"]
+        self.assertEqual(2, len(entry["releases"]))
+        self.assertTrue(entry["title"] and entry["do"] and entry["commands"])
+        row = result["releases"][0]["progress"][-1]
+        self.assertEqual(("unconfirmed", "KeyError"), (row["outcome"], row["error"]))
+        # 例外の本文は出さない。
+        self.assertNotIn("secret-value", json.dumps(result, ensure_ascii=False))
+
+    def test_a_failure_says_its_kind_and_the_path_it_names(self):
+        missing = self.failing_go(FileNotFoundError(2, "No such file or directory", "/Volumes/gone/app"))
+        self.assertIn("対象：/Volumes/gone/app", missing["releases"][0]["progress"][-1]["message"])
+        self.assertNotIn("No such file", json.dumps(missing))
+        late = launchtower.failure_words(subprocess.TimeoutExpired(["tool", "--password", "x"], 5))
+        self.assertIn("時間内", late["message"])
+        self.assertNotIn("password", late["message"])
+        self.assertEqual({"message": "理由です。"}, launchtower.failure_words(ValueError("理由です。")))
+
+    def resume_with(self, answer, *argv):
+        """Run `go` with the engine's resume answered by `answer(args)`: returns its result, the calls and the waits."""
+        if not self.rows("profiles"):
+            self.register()
+        calls, real = [], launchtower.execute
+
+        def fake(folder, db, args, **rest):
+            if args.command != "resume":
+                return real(folder, db, args, **rest)
+            calls.append(args)
+            return {"resume": {"id": args.id, "state": "waiting", "steps": [], "progress": [], "checks": [], **answer(args)}}
+        with patch.object(launchtower, "execute", fake), patch.object(launchtower, "wait_for_host") as wait:
+            return self.go(self.repo, *argv), calls, wait
+
+    def test_a_failure_of_the_second_pass_keeps_what_the_first_found(self):
+        step = {"code": "checklist", "title": "確認項目", "owner": "operator", "state": "waiting", "reason": "理由", "resume_when": "確認する"}
+
+        def answer(args):
+            if args.build_missing:
+                raise TypeError("x")
+            return {"steps": [step], "checks": [{"name": "source", "state": "pass"}, {"name": "artifact", "state": "pending"}]}
+        result, calls, _ = self.resume_with(answer)
+        closed = result["releases"][0]
+        self.assertEqual("waiting", closed["state"])
+        self.assertEqual(["理由 確認する"], closed["stops"])
+        self.assertEqual("unconfirmed", closed["progress"][-1]["outcome"])
+        self.assertEqual(["recheck", "checklist"], [item["code"] for item in result["left"]["agent"]])
+        self.assertIn("照合できない版があります", result["next"])
+
+    def test_a_build_that_did_not_succeed_is_not_started_again_for_the_next_track(self):
+        stopped = {"check": "build", "outcome": "unconfirmed", "message": "ビルドできません。"}
+
+        def answer(args):
+            return {"progress": [stopped] if args.build_missing else [],
+                    "checks": [{"name": "source", "state": "pass"}, {"name": "artifact", "state": "pending"}]}
+        result, calls, wait = self.resume_with(answer)
+        self.assertEqual(2, len(result["releases"]))
+        self.assertEqual(1, len([call for call in calls if call.build_missing]))
+        self.assertEqual(1, wait.call_count)
+        # 2つめの版にも同じ理由を出す。
+        self.assertEqual([[stopped], [stopped]], [row["progress"] for row in result["releases"]])
+        # ストアへ進めるときは、2つめの版もビルドなしで流す。
+        _, calls, wait = self.resume_with(answer, "--to-store")
+        self.assertEqual([True, False], [call.build_missing for call in calls if call.store])
+        self.assertEqual(1, wait.call_count)
+
+    def test_the_stops_count_and_name_the_findings_instead_of_the_audit_output(self):
+        from test_audit_text import GUARD, LISTING
+        import audit_text
+        said = audit_text.summary(GUARD)
+
+        def answer(args):
+            steps = [] if args.id.endswith("closed") else [
+                {"code": "source", "title": "ソース", "owner": "ai", "state": "blocked", "reason": said, "resume_when": "直す。"}]
+            return {"steps": steps, "checks": [{"name": "source", "state": "blocked", "message": GUARD},
+                                               {"name": "metadata", "state": "blocked", "message": LISTING},
+                                               {"name": "artifact", "state": "blocked", "message": "成果物がありません。"}]}
+        result, _, _ = self.resume_with(answer, "--no-build")
+        for row in result["releases"]:
+            text = "\n".join(row["stops"])
+            self.assertNotIn("== Launch Tower Guard ==", text)
+            self.assertNotIn("== Metadata Audit ==", text)
+            self.assertNotIn("fix.", text)
+            # テストの版にも、指摘の件数が日本語で入る。同じ文は1回だけ。
+            self.assertEqual(1, len([stop for stop in row["stops"] if stop.startswith(said)]), row["id"])
+            self.assertIn(audit_text.summary(LISTING), row["stops"])
+            self.assertIn("成果物がありません。", row["stops"])
+
+    def test_a_missing_app_folder_is_said_first_and_nothing_else_is_run(self):
+        self.register()
+        self.repo.rename(self.base / "moved")
+        with patch.object(launchtower, "resume_release") as resume:
+            result = self.go("simple-timer", "--no-build")
+        resume.assert_not_called()
+        self.assertEqual("unconfirmed", result["state"])
+        first = result["left"]["person"][0]
+        self.assertEqual("app_folder", first["code"])
+        self.assertIn(f"アプリのフォルダが見つかりません: {self.repo}", first["why"])
+        self.assertEqual(2, len(first["releases"]))
+        self.assertEqual([], result["left"]["agent"])
+        self.assertIn(str(self.repo), result["releases"][0]["progress"][0]["message"])
+        self.assertIn("アプリのフォルダが見つかりません", result["next"])
+
+    def test_a_folder_that_cannot_be_read_is_not_called_missing(self):
+        self.assertIsNone(launchtower.app_folder_problem(self.repo))
+        with patch("os.scandir", side_effect=PermissionError(1, "Operation not permitted", str(self.repo))):
+            code, title, message, how = launchtower.app_folder_problem(self.repo)
+        self.assertEqual("unreadable", code)
+        self.assertIn("読めません", message)
+        self.assertNotIn("見つかりません", message)
+        self.assertEqual("missing", launchtower.app_folder_problem(self.repo / "app/build.gradle")[0])
+
+    def test_a_busy_mac_is_not_counted_and_one_failed_build_is_one_piece_of_work(self):
+        def step(code, **more):
+            return {"code": code, "title": code, "owner": "operator", "state": "waiting", "reason": "理由", "resume_when": "待つ", **more}
+
+        def answer(busy, artifact_on_production=True):
+            def made(args):
+                closed = args.id.endswith("closed")
+                steps = [step("build_failed")] if closed else [step("artifact")] if artifact_on_production else []
+                return {"steps": steps + ([step("build_memory"), step("build_running")] if busy else [])}
+            return made
+        quiet, _, _ = self.resume_with(answer(False), "--no-build")
+        busy, _, _ = self.resume_with(answer(True), "--no-build")
+        self.assertEqual(quiet["next"], busy["next"])
+        self.assertIn("エージェントの作業が1件", busy["next"])
+        self.assertEqual(["artifact", "build_memory", "build_running"], [item["code"] for item in busy["left"]["agent"]])
+        self.assertEqual([False, True, True], [item["optional"] for item in busy["left"]["agent"]])
+        # 待つ理由は、版ごとの理由には残る。
+        self.assertEqual(["理由 待つ"], busy["releases"][0]["stops"])
+        # 成果物の工程を持つ版が無いときは、前回のビルドの失敗が唯一の手がかりなので残す。
+        alone, _, _ = self.resume_with(answer(False, artifact_on_production=False), "--no-build")
+        self.assertEqual(["build_failed"], [item["code"] for item in alone["left"]["agent"]])
 
 
 class StoreScopeTests(unittest.TestCase):
@@ -262,7 +407,8 @@ class StoreScopeTests(unittest.TestCase):
         store = Store()
         state = {**self.target, **self.release, "images": [], "checks": [], "intake": {}, "readbacks": {}, "store_conditions": {},
                  "workflow": {"default_phase": "production", "pending_audits": [], "phases": {"production": [
-                     {"state": "complete", "category": "complete", "code": "complete", "owner": "none"}]}}}
+                     {"state": "waiting", "category": "store_wait", "code": "review", "owner": "store", "title": "審査",
+                      "reason": "審査を待っています。", "resume_when": "結果を読む。"}]}}}
         with patch.multiple(launchtower, fill_build_settings=lambda *a: {}, version_warnings=lambda *a: {},
                             snapshot=lambda *a: (state, {}), testing_section=lambda *a: {}, attach_workflow=lambda *a: None,
                             auth_checks=lambda *a: [], capacity_checks=lambda *a: [], build_readiness=lambda *a: [],
@@ -293,6 +439,82 @@ class StoreScopeTests(unittest.TestCase):
             self.assertEqual(4, read.call_count)
             self.go("--to-store")
             submit.assert_called_once()
+
+    def published(self, first):
+        """`go` with this version's production phase starting with `first`, and no step of the engine run for real."""
+        state = {**self.target, **self.release, "images": [], "checks": [], "intake": {}, "readbacks": {}, "store_conditions": {},
+                 "workflow": {"default_phase": "production", "pending_audits": [], "phases": {"production": [
+                     {"state": first, "category": first, "code": "complete" if first == "complete" else "review", "owner": "none",
+                      "title": "工程", "reason": "理由", "resume_when": "次"}]}}}
+        return patch.multiple(launchtower, fill_build_settings=lambda *a: {}, version_warnings=lambda *a: {},
+                              snapshot=lambda *a: (state, {}), testing_section=lambda *a: {}, attach_workflow=lambda *a: None,
+                              auth_checks=lambda *a: [], capacity_checks=lambda *a: [], build_readiness=lambda *a: [],
+                              device_choices=lambda *a: [], device_inventory=lambda *a: None)
+
+    def test_a_version_confirmed_as_published_is_left_out(self):
+        with self.published("complete"), patch("launchtower.resume_release") as resume:
+            for flags in ([], ["--to-store", "--draft-only", "--expected-release", self.release["id"]]):
+                result = self.go(*flags)
+                self.assertEqual(("complete", [], [self.release["id"]]),
+                                 (result["state"], result["releases"], result["skipped_published"]))
+                self.assertIn("公開を確認済み", result["next"])
+            resume.assert_not_called()
+            # 見ていない版や、もう無い版が混じる確認は、今までどおり止める。
+            with self.assertRaises(ValueError):
+                self.go("--to-store", "--draft-only", "--expected-release", self.release["id"], "--expected-release", "other")
+        # 公開の確認が済んでいない版は、今までどおり対象に入り、確認した一覧に無ければ止まる。
+        with self.published("waiting"), patch("start.missing_report", return_value={"missing": []}):
+            self.assertEqual([self.release["id"]], [row["id"] for row in self.go()["releases"]])
+            with self.assertRaises(ValueError):
+                self.go("--to-store", "--draft-only", "--expected-release", "other")
+
+    def test_what_was_written_to_the_store_is_said_from_what_the_ledger_holds(self):
+        def said(progress):
+            return launchtower.store_written(self.db, self.release, progress)
+        lines, wrote = said([{"check": "store", "outcome": "unconfirmed"}])
+        self.assertEqual((1, False), (len(lines), wrote))
+        self.assertIn("ストアには何も書いていません。ストアの状態を読み取れていない", lines[0])
+        self.assertIn("いま書き込める工程がない", said([{"check": "store", "outcome": "observed"}])[0][0])
+        # 台帳に読み戻しの記録が無いものを、保存したとは言わない。
+        tried = [{"check": "upload_build", "outcome": "processing"}, {"check": "apple_draft", "outcome": "draft_verified"},
+                 {"check": "review_draft", "outcome": "checked"}, {"check": "play_edit", "outcome": "checked"}]
+        lines, wrote = said(tried)
+        self.assertFalse(wrote)
+        self.assertEqual(4, len(lines))
+        self.assertTrue(all("いません" in line or "待っています" in line for line in lines), lines)
+        launchtower.save_operation(self.db, self.release, "upload-build", "a", "requested", {})
+        launchtower.save_operation(self.db, self.release, "listing-draft", "b", "partial",
+                                   {"skipped": ["review_contact", "review_notes", "new_item"], "required": ["review_contact"]})
+        launchtower.save_operation(self.db, self.release, "review-draft", "c", "verified", {})
+        launchtower.save_operation(self.db, self.release, "play-edit", "d", "validated", {"edit": "e1"})
+        lines, wrote = said([*tried[:3], {**tried[3], "skipped": ["play_contact"]}])
+        self.assertTrue(wrote)
+        self.assertIn("送信済み", lines[0])
+        self.assertEqual("掲載の下書きを、一部だけ保存しました。送っていない項目: 審査の連絡先、審査メモ、ほかの項目。", lines[1])
+        self.assertIn("提出はしていません", lines[2])
+        self.assertEqual("Playの編集に内容を入れて、検証しました。確定も送信もしていません。送っていない項目: 連絡先。", lines[3])
+        self.assertNotIn("e1", "".join(lines))
+        self.assertIn("保存できていません", said([{"check": "apple_draft", "outcome": "unconfirmed", "message": "x"}])[0][0])
+        self.assertEqual(["審査には提出していません。"], said([{"check": "upload_build", "outcome": "build_verified"},
+                                                    {"check": "submit", "outcome": "confirmation_required"}])[0][1:])
+
+    def test_the_store_sentence_says_it_went_forward_only_when_a_step_did(self):
+        answers = {}
+        with self.published("waiting"), patch("start.missing_report", return_value={"missing": []}), \
+                patch("launchtower.execute", side_effect=lambda *a, **k: {"resume": {"state": "waiting", "steps": [], "checks": [],
+                                                                                    "progress": answers["progress"]}}):
+            answers["progress"] = [{"check": "store", "outcome": "unconfirmed", "message": "読めません。"}]
+            nothing = self.go("--to-store", "--draft-only", "--expected-release", self.release["id"])
+            self.assertNotIn("進めました", nothing["store"])
+            self.assertIn("下書き限定", nothing["store"])
+            self.assertIn("ストアには何も書いていません", nothing["releases"][0]["store_written"][0])
+            launchtower.save_operation(self.db, self.release, "review-draft", "c", "verified", {})
+            answers["progress"] = [{"check": "store", "outcome": "observed"}, {"check": "review_draft", "outcome": "checked"}]
+            some = self.go("--to-store", "--draft-only", "--expected-release", self.release["id"])
+            self.assertIn("進めました", some["store"])
+            self.assertEqual(1, len(some["releases"][0]["store_written"]))
+            # ストアへ進めない実行には、この欄を付けない。
+            self.assertNotIn("store_written", self.go()["releases"][0])
 
     def test_submit_and_publish_confirmations_are_not_interchangeable(self):
         from test_standing import Store
@@ -343,6 +565,12 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(2, len(undecided["person"]))
         decided = autopilot.handoff([({"id": "a", "app": "a"}, {"public_pages": "github_pages", "listing_copy": "draft"}, steps)])
         self.assertEqual(2, len(decided["agent"]))
+
+    def test_waiting_for_this_mac_is_not_counted_as_work(self):
+        steps = [self.step("checklist", "operator"), self.step("build_memory", "operator"), self.step("build_running", "operator")]
+        left = autopilot.handoff([({"id": "a/1", "app": "a"}, {}, steps)])
+        self.assertEqual([False, True, True], [item["optional"] for item in left["agent"]])
+        self.assertIn("エージェントの作業が1件", autopilot.outcome(left))
 
     def test_an_audit_is_cut_down_to_the_findings(self):
         text = ("== Guard ==\n  [HIGH]     APPLE-EXPORT-COMPLIANCE-MISSING  not set\n      fix. x\n"

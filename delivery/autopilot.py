@@ -366,9 +366,14 @@ def who(step, target):
     return "person" if code in PERSON_STEPS else WHO.get(step["owner"], "agent")
 
 
+# This Mac being busy (memory, another build) is nobody's work: it passes by waiting, so it is not counted.
+HOST_WAITS = ("build_memory", "build_running")
+
+
 def handoff(rows, repo=None):
     """What is left over all versions, divided by who does it. `rows` is [(release, target, steps)]. The same step of two
-    versions with the same reason is one entry with a command each. Steps that do not stop a submission are marked."""
+    versions with the same reason is one entry with a command each. Steps that do not stop a submission, and waits for
+    this Mac to be free, are marked `optional` and are not counted."""
     result, seen = {name: [] for name in LABELS}, {}
     for release, target, steps in rows:
         codes = {step["code"] for step in steps if step["state"] != "complete"}
@@ -399,7 +404,7 @@ def handoff(rows, repo=None):
             if entry is None:
                 entry = seen[key] = {
                     "code": code, "title": step["title"], "why": why, "do": how or step["resume_when"], "releases": [], "commands": [],
-                    "optional": code == "connected_devices"
+                    "optional": code in ("connected_devices", *HOST_WAITS)
                     or step.get("check_category") in ("additional_qa", "unverified_risk", "decision")}
                 result[side].append(entry)
             entry["releases"].append(release["id"])

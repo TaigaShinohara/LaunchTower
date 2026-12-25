@@ -108,6 +108,7 @@ class GoSigningTests(unittest.TestCase):
         rows = [{**apple_signing.SIGN_IN, "state": state, "platforms": ["macos"]}]
         with patch.object(launchtower, "execute", fake), patch.object(launchtower, "wait_for_host"), \
                 patch.object(launchtower, "fill_build_settings", return_value={}), \
+                patch.object(launchtower, "app_folder_problem", return_value=None), \
                 patch.object(launchtower, "fetch", lambda db, table, name: profile if table == "profiles" else release), \
                 patch.object(launchtower, "version_warnings", return_value={}), \
                 patch("start.missing_report", return_value={"missing": []}), \

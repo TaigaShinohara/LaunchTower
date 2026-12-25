@@ -85,6 +85,7 @@ pages = _LazyModule("pages")
 catalog = _LazyModule("products")
 guide = _LazyModule("start")
 autopilot = _LazyModule("autopilot")
+audit_text = _LazyModule("audit_text")
 existing_listing = _LazyModule("existing_listing")
 apple_signing = _LazyModule("apple_signing")
 build_settings = _LazyModule("build_settings")
@@ -802,6 +803,122 @@ def go_register(folder, db, args, repo):
                     "推奨値を直すときも、同じ --answers-json に書きます。"}
 
 
+def failure_words(exc):
+    """What to say about a version whose run broke: the kind of failure in Japanese, and the path an OSError names.
+    The exception's own text is not repeated (it can carry a value read from the environment), except a ValueError,
+    whose text was written here for the person. `error` is the exception's class, for an agent."""
+    if isinstance(exc, ValueError):
+        return {"message": str(exc)}
+    if isinstance(exc, subprocess.TimeoutExpired):
+        said = "処理が時間内に終わりませんでした。"
+    elif isinstance(exc, OSError):
+        said = "ファイルかフォルダを読み書きできませんでした。" + (f"対象：{exc.filename}。" if exc.filename else "")
+    else:
+        said = "保存してある内容かストアの応答が、想定と違う形でした。"
+    return {"message": said + "アプリの設定を確かめて、もう一度進めてください。", "error": type(exc).__name__}
+
+
+def app_folder_problem(repo):
+    """Why the app folder cannot be used right now, as (code, title, message, what to do), or None. A folder that is gone
+    (moved, or on a drive that is not connected) and one this Mac may not read are told apart."""
+    path = Path(repo)
+    try:
+        with os.scandir(path):
+            return None
+    except (FileNotFoundError, NotADirectoryError):
+        return ("missing", "アプリのフォルダをつなぐ", f"アプリのフォルダが見つかりません: {path}",
+                "ドライブをつなぐか、フォルダを元の場所へ戻す。場所を変えたときは、いまの場所でアプリを追加し直す。")
+    except OSError:
+        return ("unreadable", "アプリのフォルダを読めるようにする", f"アプリのフォルダを読めません: {path}",
+                "このMacの設定で、フォルダへのアクセスを許可する。")
+
+
+def confirmed_published(db, profile, release):
+    """Whether this is a production version whose publication was confirmed: the first step of its production phase is
+    `complete`, the same reading `list` gives the Mac app. Anything that cannot be read is not taken as published."""
+    if release.get("track") != "production":
+        return False
+    try:
+        state, _ = snapshot(db, profile, release)
+        steps = state["workflow"]["phases"].get("production") or [{}]
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, subprocess.TimeoutExpired):
+        return False
+    return steps[0].get("state") == "complete"
+
+
+# The parts of a store draft, as a result names the ones that were not sent. Never a value: a contact or a sign-in is
+# named, not shown.
+DRAFT_ITEMS = {"review_contact": "審査の連絡先", "review_signin": "審査用のサインイン", "review_notes": "審査メモ",
+               "age_rating": "年齢制限の回答", "export_compliance": "輸出コンプライアンスの回答", "categories": "カテゴリ",
+               "content_rights": "コンテンツの権利の回答", "version_terms": "公開方式", "copyright": "著作権表示", "price": "価格",
+               "app_info": "アプリ名・サブタイトル・プライバシーポリシーのURL", "release_notes": "リリースノート",
+               "play_contact": "連絡先"}
+
+
+def store_written(db, release, progress):
+    """What a `go --to-store` run wrote to the store for one version: (one sentence for each step, whether any step
+    went forward). A sentence says "saved" or "confirmed" only for what the ledger holds as read back; a build that was
+    sent and not seen yet is said as sent. Items that were not sent are named, never their values."""
+    def newest(action):
+        rows = history(db, release, action)
+        return rows[0] if rows else None
+
+    def left_out(names):
+        said = list(dict.fromkeys(DRAFT_ITEMS.get(name, "ほかの項目") for name in names or ()))
+        return ("送っていない項目: " + "、".join(said) + "。") if said else ""
+
+    lines, wrote, build = [], False, release["build"]
+    for row in progress:
+        code, outcome = row.get("check"), row.get("outcome")
+        if code == "upload_build":
+            last = newest("upload-build")
+            if outcome == "build_verified" and last and last["state"] == "verified":
+                lines.append(f"ビルド {build} がこのバージョンに結び付いたことを、ストアで確かめました。")
+                wrote = True
+            elif outcome == "processing":
+                lines.append(f"ビルド {build} は送信済みです。Appleの処理が終わるのを待っています。")
+                wrote |= bool(last and last["state"] == "requested")
+            else:
+                lines.append(f"ビルド {build} がストアに入ったことは、確かめられていません。")
+        elif code == "apple_draft":
+            last = newest("listing-draft")
+            if outcome == "unconfirmed" or not last or last["state"] not in ("verified", "partial"):
+                lines.append("掲載の下書きは、保存できていません。")
+            else:
+                lines.append(("掲載の下書きを、一部だけ保存しました。" if last["state"] == "partial" else
+                              "掲載の下書きを保存し、ストアから読み戻して確かめました。")
+                             + left_out(json.loads(last["data"]).get("skipped")))
+                wrote = True
+        elif code == "review_draft":
+            last = newest("review-draft")
+            if outcome != "unconfirmed" and last and last["state"] == "verified":
+                lines.append("審査用の下書きに、このバージョンを入れました。審査への提出はしていません。")
+                wrote = True
+            else:
+                lines.append("審査用の下書きには、入れられていません。")
+        elif code == "play_edit":
+            last = newest("play-edit")
+            if outcome != "unconfirmed" and last and last["state"] == "validated":
+                lines.append("Playの編集に内容を入れて、検証しました。確定も送信もしていません。" + left_out(row.get("skipped")))
+                wrote = True
+            else:
+                lines.append("Playの編集は、検証できていません。")
+        elif code == "submit":
+            if outcome == "received":
+                lines.append("審査への提出を、ストアが受け付けたことを確かめました。")
+                wrote = True
+            elif outcome == "requested":
+                lines.append("審査への提出を送りました。受け付けは、次にストアを読んだときに確かめます。")
+                wrote = True
+            else:
+                lines.append("審査には提出していません。")
+    if not any(row.get("check") in ("upload_build", "apple_draft", "review_draft", "play_edit") for row in progress):
+        read = next((row for row in progress if row.get("check") == "store"), None)
+        lines.insert(0, "ストアには何も書いていません。" + ("ストアの状態を読み取れていないためです。" if not read or read.get("outcome") != "observed"
+                                                  else "いま書き込める工程がないためです。"))
+    return list(dict.fromkeys(lines)), wrote
+
+
 def go_run(folder, db, args, profile):
     """Run what can run for every current version of the app. Nothing is written to a store without --to-store, and a
     submission still needs the person's approval (per version, or the standing one)."""
@@ -810,14 +927,35 @@ def go_run(folder, db, args, profile):
         (profile["id"],))]
     if not releases:
         raise ValueError("このアプリには、進められる版がありません。新しい版は update で登録してください。")
+    nothing = {name: [] for name in autopilot.LABELS}
+    if problem := app_folder_problem(profile["repo"]):
+        # Without the folder nothing can be audited or built, and a store draft cannot be compared with the source.
+        code, title, message, how = problem
+        left = {**nothing, "person": [{"code": "app_folder", "title": title, "why": message, "do": how,
+                                       "releases": [release["id"] for release in releases], "commands": [], "optional": False}]}
+        return {"state": "unconfirmed", "app": profile["id"], "left": left,
+                "releases": [{"id": release["id"], "progress": [{"check": "app_folder", "outcome": "unconfirmed",
+                                                                 "message": f"{message}。{how}"}]} for release in releases],
+                "store": "アプリのフォルダを確かめられないため、点検もストアへの書込みもしていません。",
+                "next": f"{message}。" + autopilot.outcome(left)}
+    # A production version whose publication was confirmed is finished: it is not audited against today's source again.
+    published = [release["id"] for release in releases if confirmed_published(db, profile, release)]
+    current = {release["id"] for release in releases}
+    releases = [release for release in releases if release["id"] not in published]
     expected = getattr(args, "expected_release", None)
-    if expected and set(expected) != {release["id"] for release in releases}:
+    # What the person saw may still list a published version (nothing is done to it). A version they did not see, or one
+    # that is gone, stops the run.
+    if expected and not {release["id"] for release in releases} <= set(expected) <= current:
         raise ValueError("確認した対象版と現在の対象版が異なります。配信一覧を更新して確認し直してください。")
     only = getattr(args, "only_release", None)
     if only:
         if not expected or (args.to_store and not args.draft_only) or only not in expected:
             raise ValueError("再開する版を対象一覧と照合できません。")
         releases = [r for r in releases if r["id"] == only]
+    if not releases:
+        return {"state": "complete", "app": profile["id"], "releases": [], "left": nothing, "skipped_published": published,
+                "store": "ストアへの書込みはありません。",
+                "next": "公開を確認済みのバージョンだけです。進める作業はありません。次のバージョンは update で追加してください。"}
     to_store = bool(args.to_store)
     submit = to_store and not getattr(args, "draft_only", False)
     settings = fill_build_settings(folder, db, profile["id"])
@@ -840,12 +978,14 @@ def go_run(folder, db, args, profile):
                                         if target["build_method"] == "xcode" and apple_signing.automatic(target.get("export_options"))}
                                ) if unbuilt else []
     waiting = {release["id"]: apple_signing.steps(mac, release["platform"]) for release in unbuilt}
-    rows, done, warnings, held, built = [], [], [], False, {}
+    rows, done, warnings, held, built, stalled, failed, wrote = [], [], [], False, {}, {}, {}, False
+    broke = (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
     for release in releases:
         def run(**flags):
             options = {"phase": None, "prepare": True, "run": True, "store": False, "build_missing": False, "apply_drafts": False,
                        "upload_build": False, "submit": False, "device": None, "device_id": None, **flags}
             return execute(folder, db, argparse.Namespace(command="resume", id=release["id"], **options))["resume"]
+        identifier, progress, broken = release["id"], [], None
         try:
             same = (release["platform"], release["version"], release["build"])
             if same in built and not release.get("artifact"):
@@ -857,48 +997,102 @@ def go_run(folder, db, args, profile):
             checks = {item["name"]: item["state"] for item in result.get("checks", [])}
             # An artifact made before the source findings are fixed has to be made again, so the build waits for them.
             clear = not {"source", "build_preflight"} & {name for name, state in checks.items() if state == "blocked"}
-            build_now = (not args.no_build and checks.get("artifact") in ("pending", "blocked") and clear
-                         and not waiting.get(release["id"]))
+            wanted = (not args.no_build and checks.get("artifact") in ("pending", "blocked") and clear
+                      and not waiting.get(release["id"]))
+            # A build that did not succeed in this run is not waited for and started again for the next track of the
+            # same version: that track is told the same reason. Nothing of this is kept after the run.
+            build_now = wanted and same not in stalled
+            if wanted and not build_now:
+                progress.append(dict(stalled[same]))
             held |= not args.no_build and checks.get("artifact") in ("pending", "blocked") and not clear
             if build_now:
                 wait_for_host((10 if getattr(args, "wait", None) is None else args.wait) * 60,
                               waiting=lambda code: announce("memory_wait", release) if code == "memory_pressure" else announce("build_wait", release))
             if build_now or to_store:
-                result = run(build_missing=build_now, store=to_store, apply_drafts=to_store, upload_build=to_store,
-                             submit=submit)
-                progress += result.get("progress", [])
+                try:
+                    again = run(build_missing=build_now, store=to_store, apply_drafts=to_store, upload_build=to_store,
+                                submit=submit)
+                except broke as exc:
+                    # What the first pass found is kept: the version stays in what is left, with this failure added.
+                    broken = failure_words(exc)
+                    progress.append({"check": "resume", "outcome": "unconfirmed", **broken})
+                    if build_now:
+                        stalled[same] = {"check": "build", "outcome": "unconfirmed", "message": broken["message"]}
+                else:
+                    result = again
+                    progress += result.get("progress", [])
+                    stopped = next((row for row in result.get("progress", [])
+                                    if row.get("check") == "build" and row.get("outcome") == "unconfirmed"), None)
+                    if build_now and stopped:
+                        stalled[same] = stopped
             release = fetch(db, "releases", release["id"])
             if any(item["name"] == "artifact" and item["state"] == "pass" for item in result.get("checks", [])):
                 built[same] = release["artifact"]
-        except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired) as exc:
-            message = str(exc) if isinstance(exc, ValueError) else "案件の登録・設定を確認してください。"
-            done.append({"id": release["id"], "progress": [{"check": "resume", "outcome": "unconfirmed", "message": message}]})
+        except broke as exc:
+            words = failure_words(exc)
+            failed.setdefault(words["message"], []).append(identifier)
+            done.append({"id": identifier, "progress": [*progress, {"check": "resume", "outcome": "unconfirmed", **words}],
+                         **({"store_written": ["途中で止まったため、ストアへ書いたかどうかは、この結果からは分かりません。履歴で確かめてください。"]}
+                            if to_store else {})})
             continue
-        rows.append((release, profile["targets"][release["platform"]], [*waiting.get(release["id"], []), *result.get("steps", [])]))
+        if broken:
+            failed.setdefault(broken["message"], []).append(identifier)
         todo = [*waiting.get(release["id"], []), *result.get("steps", [])]
+        rows.append((release, profile["targets"][release["platform"]], todo))
         stops = [s.get("reason", "") + " " + s.get("resume_when", "") for s in todo
                  if s.get("state") in ("blocked", "waiting") or s.get("owner") == "owner"]
-        stops += [c.get("message", "") for c in result.get("checks", []) if c["state"] == "blocked"]
+        for check in result.get("checks", []):
+            if check["state"] != "blocked":
+                continue
+            text = check.get("message", "")
+            if check["name"] in ("source", "metadata", "build_preflight"):
+                # An audit's own output is long and in English: the findings are counted and named instead, and the
+                # output stays with `resume`. A step that already says the same is not repeated.
+                text = audit_text.summary(text) or autopilot.short(check["name"], text)
+                if any(said.startswith(text) for said in stops):
+                    continue
+            stops.append(text)
         versions = source_version.source_versions(profile.get("repo"), "android" if release["platform"] == "android" else "apple")
         artifact = next((c for c in result.get("checks", []) if c["name"] == "artifact"), {})
         intended = f'{release["version"]} ({release["build"]})'
         actual = intended if artifact.get("state") == "pass" else artifact.get("message") or "未照合"
         overview = [f"申請予定 {intended}　成果物 {actual}", "ソース " + ("、".join(f"{k} {v}" for k, v in versions.items()) or "未確認")]
-        done.append({"id": release["id"], "state": result["state"], "progress": progress,
-                     "stops": list(dict.fromkeys(x.strip() for x in stops if x.strip())),
-                     "details": overview + trace[release["id"]]})
+        entry = {"id": release["id"], "state": result["state"], "progress": progress,
+                 "stops": list(dict.fromkeys(x.strip() for x in stops if x.strip())),
+                 "details": overview + trace[release["id"]]}
+        if to_store:
+            if broken:
+                entry["store_written"] = ["途中で止まったため、ストアへ書いたかどうかは、この結果からは分かりません。履歴で確かめてください。"]
+            else:
+                entry["store_written"], went = store_written(db, release, progress)
+                wrote |= went
+        done.append(entry)
         warnings += version_warnings(profile, release).get("version_warnings", [])
+    # The failed build of a version is one piece of work: the track without an artifact step does not list it again
+    # while another track of the same version carries that step.
+    carried = {(release["platform"], release["version"], release["build"]) for release, _, steps in rows
+               if any(step["code"] == "artifact" and step["state"] != "complete" for step in steps)}
+    rows = [(release, target, [step for step in steps if step["code"] != "build_failed"
+                               or (release["platform"], release["version"], release["build"]) not in carried])
+            for release, target, steps in rows]
     left = autopilot.handoff(rows, profile["repo"])
+    for message, versions in reversed(failed.items()):
+        left["agent"].insert(0, {"code": "recheck", "title": "このバージョンをもう一度確かめる", "why": message,
+                                 "do": "少し待ってから、同じ go をやり直す。同じ結果が続くときは、アプリの設定とフォルダを確かめる。",
+                                 "releases": versions, "commands": [f"go {profile['id']} --no-build"], "optional": False})
     store = wording.for_stores("ストアへの書込みはありません。署名確認でAppleの開発者アカウントに照会する場合があります。",
                                [release["platform"] for release in releases]) + GO_STORE_HELP
     if to_store:
-        store = ("選択した版で" if only else "進行中の全版を対象に、") + "ストア照会・ビルド投入・下書き反映を進めました。各版の結果は releases の progress にあります。"
+        store = (("選択した版で" if only else "進行中の全版を対象に、")
+                 + ("ストア照会・ビルド投入・下書き反映を進めました。" if wrote else "ストアを照会しました。ストアへ書いた工程はありません。")
+                 + "各版でストアに書いたことは releases の store_written に、工程ごとの結果は progress にあります。")
         store += ("版ごとの保存済み承認か事前承認が有効なら審査提出も対象です。公開操作は行いません。" if submit else
                   "下書き限定のため、承認の有無にかかわらず審査提出も公開操作も行いません。")
     # Answers that stand for work still to do (an address to make, a page to publish) are in `left` already.
     missing = [item for item in guide.missing_report(profile, releases[0])["missing"] if item["key"] not in autopilot.FOLLOWS]
-    failed = [item["id"] for item in done if "state" not in item]
+    unread = [identifier for versions in failed.values() for identifier in versions]
     return {"state": "in_progress" if rows else "unconfirmed", "app": profile["id"], "releases": done, "left": left,
+            **({"skipped_published": published} if published else {}),
             **({"unanswered": [{"key": item["key"], "title": item["title"]} for item in missing]} if missing else {}),
             **({"version_warnings": warnings} if warnings else {}),
             **({"listing_taken": {"files": taken, "note": "アプリのフォルダにある文章を、空だった原稿へそのまま写しました。いまのアプリと合うか読み直してください。"}}
@@ -907,7 +1101,7 @@ def go_run(folder, db, args, profile):
             **({"mac_setup": mac} if mac else {}),
             **({"build_held": "ソースか配布設定の指摘を直すまで、ビルドは後回しにしました。"} if held else {}),
             "store": store,
-            "next": (f"照合できない版があります: {', '.join(failed)}。" if failed else "") + autopilot.outcome(left)}
+            "next": (f"照合できない版があります: {', '.join(unread)}。" if unread else "") + autopilot.outcome(left)}
 
 
 def declaration_revision(db, profile, answers, confirmation):
@@ -2568,7 +2762,8 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
     try:
         state, keys = snapshot(db, profile, release)
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        local_issue = str(exc) if isinstance(exc, ValueError) else "ローカルの配信設定・ソースを確認してください。"
+        local_issue = str(exc) if isinstance(exc, ValueError) else "ローカルの配信設定・ソースを確認してください。" + (
+            f"対象：{exc.filename}" if isinstance(exc, OSError) and exc.filename else "")
         state = incomplete_snapshot(db, target, release, local_issue)
     phase = args.phase or state["workflow"]["default_phase"]
     if phase not in state["workflow"]["phases"]:
@@ -2683,7 +2878,10 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
             except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
                 outcome = "unconfirmed"
                 issue = str(exc) if isinstance(exc, ValueError) else "実行を完了できません。対象版と保存済みの結果を再照合してください。"
-            progress.append({"check": code, "outcome": outcome, **({"message": issue} if issue else {})})
+            left_out = [item["item"] for item in result.get("skipped") or () if isinstance(item, dict) and item.get("item")] \
+                if issue is None and code in {"apple_draft", "play_edit"} and isinstance(result, dict) else []
+            progress.append({"check": code, "outcome": outcome, **({"message": issue} if issue else {}),
+                             **({"skipped": left_out} if left_out else {})})
             save_operation(db, release, "resume-" + code, fingerprint([keys, phase]), outcome, {"message": issue})
             try:
                 state, keys = snapshot(db, profile, release)
@@ -3098,8 +3296,7 @@ def execute(folder, db, args, *, already_locked=False):
                 try:
                     batch.append(execute(folder, db, argparse.Namespace(**{**vars(args), "id": row["id"]}))["resume"])
                 except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired) as exc:
-                    message = str(exc) if isinstance(exc, ValueError) else "案件の登録・設定を確認してください。"
-                    batch.append({"id": row["id"], "state": "unconfirmed", "message": message})
+                    batch.append({"id": row["id"], "state": "unconfirmed", **failure_words(exc)})
             pending = db.execute("SELECT data FROM settings WHERE id = ?", (guide.DRAFT_ID,)).fetchone()
             draft = json.loads(pending["data"]) if pending else {}
             return {"releases": batch, **({"start": "初回ガイドが途中です。`start` で続きから答えられます。"}
