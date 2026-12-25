@@ -222,6 +222,30 @@ class CommandTests(Fixture):
         self.assertEqual("received", self.call("submit", identifier, "--use-approval")[1]["state"])
         self.assertEqual(1, len(self.play.commits()))
 
+    def test_reading_the_store_before_the_build_is_there_still_leads_to_the_submission(self):
+        """Play answers that build 7 is not on the track yet. The reading is kept as it is, so the confirmation can be
+        shown and the saved approval can be used. It used to be replaced by a screen match that nothing could pass."""
+        identifier = self.release["id"]
+        self.call("play-api", "app", "--set", "on")
+        target = launchtower.fetch(self.db, "profiles", "app")["targets"]["android"]
+        with patch("stores.Client", lambda *_: self.play):
+            launchtower.save_readback(self.db, target, self.release, "production_store", "",
+                                      launchtower.store_readback(target, self.release, "production"))
+        kept = launchtower.saved_readbacks(self.db, target, self.release, include_history=False)["production_store"]
+        self.assertEqual(("play_api", "observed", "not_observed", ["6"]),
+                         (kept["source"], kept["outcome"], kept["state"], kept["other_builds"]))
+        self.state["readbacks"] = {"production_store": kept}
+        settings = {"play_production": True, "play_staging": True, "managed_publishing": None, "play_edit_state": "validated",
+                    "api_ready": True}
+        steps = workflow.production_steps(self.release, {**self.state, "draft_settings": settings, "intake": {"saved_at": "x"},
+                                                         "store_states": [], "regions": []}, kept)
+        self.assertEqual(["approval"], [row["code"] for row in steps])
+        asked = self.call("submit", identifier)[1]
+        self.assertEqual("confirmation_required", asked.get("state"), asked)
+        self.assertEqual("approval_saved", self.call("submit", identifier, "--save-approval", asked["confirmation"])[1]["state"])
+        self.assertEqual("received", self.call("submit", identifier, "--use-approval")[1]["state"])
+        self.assertEqual(1, len(self.play.commits()))
+
     def test_rejection_stays_with_the_build_and_requires_new_consent(self):
         target = launchtower.fetch(self.db, "profiles", "app")["targets"]["android"]
         identifier = self.release["id"]
