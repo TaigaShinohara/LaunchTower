@@ -169,10 +169,22 @@ def unread_source(check, task):
     return task
 
 
-def audit_words(task):
+def manual_only(check):
+    """Only a complete scan can show that nothing in the code prevents a local build."""
+    if check["name"] != "source" or not check.get("audit_complete"):
+        return False
+    stops = [row for row in check.get("findings", [])
+             if row["severity"] in ("critical", "high") and "resolution" not in row]
+    return bool(stops) and all(row["id"].startswith("MANUAL-") for row in stops)
+
+
+def audit_words(task, check):
     """監査の出力は英語なので、画面には指摘の数と日本語の名前を先に出す。出力そのものは output に残す。"""
-    if task["code"] in AUDITS and (said := audit_text.summary(task["reason"])):
+    if task["code"] in AUDITS and (said := audit_text.summary(task["reason"], check)):
         task.update(reason=said, output=task["reason"])
+        if manual_only(check):
+            task.update(owner="owner", title="手動確認の記録を見直す",
+                        resume_when="対象ビルドで確認し、アプリの .app-review-readiness.json を更新して再点検してください。")
     return task
 
 
@@ -459,7 +471,7 @@ def production_steps(release, state, receipt):
             continue
         task = step(name, CHECK_LABELS.get(name, name), owner, status, check["message"],
                     WHAT_TO_DO.get(name) or f"{CHECK_LABELS.get(name, name)}の根拠を対象版で確認する。", args=args)
-        audit_words(task)
+        audit_words(task, check)
         unread_source(check, task)
         if name == "metadata" and release.get("metadata") and not has_metadata:
             # A folder that was registered and is not there (moved, or mistyped): writing the listing would not help.
@@ -733,7 +745,7 @@ def test_prerequisites(release, state, steps, audits):
                         check["name"], CHECK_LABELS[check["name"]],
                         "owner" if check["name"] in OWNER_PREREQUISITES else "operator",
                         "blocked" if check["state"] == "blocked" else "waiting", check["message"],
-                        WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。")))
+                        WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。"), check))
                     for check in state["checks"]
                     if check["name"] in TEST_PREREQUISITES and check["state"] != "pass" and check["name"] not in audits
                     and check.get("category") not in NON_GATING)

@@ -1423,7 +1423,7 @@ struct SharedDeliveryView: View {
                     Text("問題を確認").tag("confirmed_issue")
                 }
                 TextField("判断理由", text: $findingReason, axis: .vertical).lineLimit(2...4)
-                TextField("点検記録の場所（ファイルやURL）", text: $findingEvidence)
+                TextField("点検記録の名前（URL・連絡先・認証情報は入力しない）", text: $findingEvidence)
                 HStack {
                     Spacer()
                     Button("キャンセル", role: .cancel) { findingReview = nil }.keyboardShortcut(.cancelAction)
@@ -2584,7 +2584,10 @@ struct SharedDeliveryView: View {
                                 Text([decision.note, decision.evidence, decision.packaged_manifest].compactMap { $0 }.joined(separator: "\n"))
                                     .font(.caption).textSelection(.enabled)
                             }
-                            if check.audit_complete == true && release.checks?.contains(where: { $0.name == "artifact" && $0.state == "pass" }) == true {
+                            if finding.id?.hasPrefix("MANUAL-") == true {
+                                Text("手動確認の結果を .app-review-readiness.json に記録し直して、点検をやり直してください。")
+                                    .font(.caption).textSelection(.enabled)
+                            } else if check.audit_complete == true && release.checks?.contains(where: { $0.name == "artifact" && $0.state == "pass" }) == true {
                                 Button("この指摘を確認…") {
                                     findingOutcome = ""
                                     findingReason = ""

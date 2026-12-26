@@ -1053,6 +1053,7 @@ class DeliveryTests(unittest.TestCase):
                  patch("launchtower.run", return_value=Mock(stdout=report, returncode=0)) as runner:
                 audit(db, profile, release)
             env = runner.call_args.kwargs["env"]
+            self.assertEqual("1 (2)", env["APP_STORE_GUARD_EXPECTED_BUILD"])
             self.assertNotIn("LAUNCHTOWER_WAIVERS", env)
             self.assertNotIn("APP_STORE_GUARD_OK", env)
 

@@ -40,7 +40,7 @@ from requirements import CONDITIONS as STORE_CONDITIONS, console_source, product
 from screenshot_sizes import PLATFORM_KINDS as APPLE_SCREENSHOT_PLATFORMS, report as size_report, required_gaps
 from testing import latest_qa_issues, save_observation, test_progress, validate_invite
 from workflow import (
-    qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
+    manual_only, qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
     workflows)
 # These moved out of this file. They stay importable from here, where the commands and the tests look them up.
 from ledger import (
@@ -283,6 +283,22 @@ def contexts(profile, target, release, source, images, artifact, *, declared=Non
     return context_keys(profile, target, release, source, images, artifact, declared=declared, rules=rules)[0]
 
 
+def readiness_input(repo):
+    """The guard also reads local, potentially gitignored evidence and checks its age."""
+    path = Path(repo) / ".app-review-readiness.json"
+    required = os.environ.get("APP_STORE_GUARD_REQUIRE_READINESS") == "1"
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        if not path.is_symlink() and not required:
+            return None
+        return [required, "broken" if path.is_symlink() else "missing"]
+    except OSError:
+        return [required, "unreadable"]
+    return [required, datetime.now().date().isoformat(), info.st_dev, info.st_ino,
+            info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
 def context_keys(profile, target, release, source, images, artifact, *, declared=None, rules=None):
     """(keys, legacy): `legacy` holds, for the evidence in CARRIED, the key the inputs used before gave."""
     identity = [target["platform"], target["bundle"], release["version"], release["build"], release["track"]]
@@ -309,6 +325,9 @@ def context_keys(profile, target, release, source, images, artifact, *, declared
     packaged = ({"sdk": artifact.get("sdk")} if target["platform"] == "android" else
                 {"privacy_manifests": artifact.get("privacy_manifests")})
     source_rules = [identity, profile["repo"], source, guard_rules]
+    readiness = readiness_input(profile["repo"])
+    if readiness is not None:
+        source_rules.append(readiness)
     if target["platform"] == "android":
         source_rules.extend([artifact_digest, artifact.get("sdk")])
     if target.get("privacy_manifest_sources"):
@@ -1257,7 +1276,9 @@ def go_run(folder, db, args, profile):
             progress = list(result.get("progress", []))
             checks = {item["name"]: item["state"] for item in result.get("checks", [])}
             # An artifact made before the source findings are fixed has to be made again, so the build waits for them.
-            clear = not {"source", "build_preflight"} & {name for name, state in checks.items() if state == "blocked"}
+            # Manual tests need the local binary. Their submission gate stays closed.
+            clear = not any(item["name"] in ("source", "build_preflight") and item["state"] == "blocked"
+                            and not manual_only(item) for item in result.get("checks", []))
             wanted = (not args.no_build and checks.get("artifact") in ("pending", "blocked") and clear
                       and not waiting.get(release["id"]))
             # A build that did not succeed in this run is not waited for and started again for the next track of the
@@ -1310,7 +1331,7 @@ def go_run(folder, db, args, profile):
             if check["name"] in ("source", "metadata", "build_preflight"):
                 # An audit's own output is long and in English: the findings are counted and named instead, and the
                 # output stays with `resume`. A step that already says the same is not repeated.
-                text = audit_text.summary(text) or autopilot.short(check["name"], text)
+                text = audit_text.summary(text, check) or autopilot.short(check["name"], text)
                 if any(said.startswith(text) for said in stops):
                     continue
             stops.append(text)
@@ -2130,6 +2151,9 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
             if not {"id", "severity", "title", "file", "fix"} <= item.keys():
                 continue
             item["finding_key"] = fingerprint({name: item[name] for name in ("id", "severity", "title", "file", "fix")})
+            # A recorded manual failure needs a new check. A package inspection cannot clear it.
+            if item["id"].startswith("MANUAL-"):
+                continue
             carry_forward(db, release, "finding-" + item["finding_key"], keys["finding_review"], legacy["finding_review"])
             decision = observe(db, release, "finding-" + item["finding_key"], keys["finding_review"], "")
             if decision["state"] == "stale" and "resolution" not in item:
@@ -2257,10 +2281,13 @@ def review_finding(db, profile, release, args):
     items = [item for item in source.get("findings", []) if item.get("finding_key") == args.finding]
     if len(items) != 1:
         raise ValueError("現在の監査から個別の指摘の確認値を指定してください。")
+    if items[0]["id"].startswith("MANUAL-"):
+        raise ValueError("手動確認の結果を .app-review-readiness.json に記録し直して、点検をやり直してください。")
     note, evidence = args.note.strip(), args.evidence.strip()
     if not note or not evidence:
         raise ValueError("指摘ごとの判断理由と、照合した根拠の参照先を入力してください。")
     privacy_text.refuse(note, "判断理由")
+    privacy_text.refuse(evidence, "点検記録の場所")
     record(db, release, "finding-" + args.finding, keys["finding_review"], "reviewed", {"message": note, "decision": {
         "outcome": args.outcome, "note": note, "evidence": evidence, "artifact_sha256": checks["artifact"]["sha256"],
     }})
@@ -2316,6 +2343,7 @@ def audit_source(db, profile, release, target, artifact, key):
         sdk_evidence["android_target"] = {"sdk": artifact["sdk"], "artifact_sha256": artifact["sha256"]}
     env = dict(os.environ)
     env.pop("APP_STORE_GUARD_OK", None)
+    env["APP_STORE_GUARD_EXPECTED_BUILD"] = f'{release["version"]} ({release["build"]})'
     # The release record reviews every finding itself (review-finding), so a guard waiver never hides one here.
     for name in envnames.both("LAUNCHTOWER_WAIVERS"):
         env.pop(name, None)

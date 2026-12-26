@@ -14,7 +14,28 @@ STOPS = ("CRITICAL", "HIGH")
 SHOWN = 8
 
 # What a finding is about, by its ID. A finding not listed keeps the audit's own words.
+MANUAL_CHECKS = {
+    "DEMO-ACCOUNT": "審査用アカウントでのログイン",
+    "LIVE-BACKEND": "本番サーバーの稼働と審査用データ",
+    "REVIEW-NOTES": "審査メモにある各機能への手順",
+    "SCREENSHOTS-MATCH-BUILD": "掲載画像とこのビルドの一致",
+    "ACCOUNT-DELETION-DEVICE-TEST": "実機でのアカウント削除",
+    "PRIVACY-LABELS-MATCH-RUNTIME": "データ収集の申告と実際の動作の一致",
+    "IAP-REACHABLE-BY-REVIEWER": "審査担当者によるアプリ内購入",
+}
 NAMES = {
+    **{f"MANUAL-{key}-{suffix}": f"{title}（{status}）"
+       for key, title in MANUAL_CHECKS.items()
+       for suffix, status in (("FAILED", "手動確認で問題あり"), ("INVALID", "記録形式に誤りあり"), ("UNVERIFIED", "未確認"))},
+    "MANUAL-READINESS-BUILD-MISMATCH": "手動確認の版とビルド番号が対象と一致しません",
+    "MANUAL-READINESS-MISSING": "手動確認の記録が必要です",
+    "MANUAL-READINESS-UNREADABLE": "手動確認の記録を読み取れません",
+    "MANUAL-READINESS-UNREAD": "手動確認の記録を読むにはPython 3が必要です",
+    "MANUAL-READINESS-NOTES-INVALID": "対象外の理由を記録するnotesの形式を直してください",
+    "MANUAL-READINESS-DUPLICATE-KEY": "手動確認の記録に重複した項目があります",
+    "MANUAL-READINESS-STALE": "このビルドで手動確認をやり直し、確認日を更新してください",
+    "MANUAL-READINESS-ENFORCE-INVALID": "手動確認のenforceにはtrueかfalseを指定してください",
+    "MANUAL-READINESS-UNKNOWN-CHECK": "手動確認の項目名をテンプレートと照合してください",
     "BOTH-MISSING-REQUIRED-METADATA": "必須の掲載欄が空です",
     "BOTH-MISSING-PRIVACY-POLICY": "掲載情報にプライバシーポリシーのURLがありません",
     "GOOGLE-MISSING-CONTACT-EMAIL": "掲載情報に連絡先メールがありません",
@@ -198,9 +219,14 @@ def findings(output):
     return [{"severity": level, "id": name, "text": text.strip()} for level, name, text in FINDING.findall(listed)]
 
 
-def summary(output):
+def summary(output, check=None):
     """The findings counted and named in Japanese, or None when the output lists none (a message, not an audit)."""
-    found = findings(output)
+    if check and check.get("name") == "source" and check.get("audit_complete") and check.get("findings"):
+        # Keep the original report for inspection, but count only the findings still open on this build.
+        found = [{"severity": row["severity"].upper(), "id": row["id"], "text": row["title"]}
+                 for row in check["findings"] if "resolution" not in row]
+    else:
+        found = findings(output)
     if not found:
         return None
     count = {level: sum(1 for row in found if row["severity"] == level) for level in LEVEL}

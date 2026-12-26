@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -504,11 +505,19 @@ class ResumeTests(unittest.TestCase):
                    {"message": "fixture", "findings": findings, "audit_complete": True})
             source = next(item for item in self.call("status", release)["checks"] if item["name"] == "source")
             first = source["findings"][0]["finding_key"]
+            with self.assertRaisesRegex(ValueError, "メールアドレス"):
+                self.call("review-finding", release, finding=first, outcome="not_applicable",
+                          note="Package inspection", evidence="review@example.com")
             result = self.call("review-finding", release, finding=first, outcome="not_applicable",
                                note="Capability excluded from signed package", evidence="fixture report")
             source = next(item for item in result["checks"] if item["name"] == "source")
             self.assertEqual(source["finding_counts"]["unresolved"]["high"], 1)
             self.assertEqual(source["state"], "blocked")
+            task = next(row for row in self.resume(release, phase="production")["steps"] if row["code"] == "source")
+            self.assertIn("高1件", task["reason"])
+            self.assertIn("Actual defect", task["reason"])
+            self.assertNotIn("Dormant capability", task["reason"])
+            self.assertEqual("fixture", task["output"])
             artifact["sha256"] = "b" * 64
             source = next(item for item in self.call("status", release)["checks"] if item["name"] == "source")
             self.assertTrue(source["findings"][0]["review_stale"])
@@ -638,6 +647,35 @@ class EvidenceScopeTests(unittest.TestCase):
             with self.subTest(note=note), self.assertRaises(ValueError) as caught:
                 self.call("attest", check="device", outcome="pass", note=note, region=None)
             self.assertNotIn(note, str(caught.exception))
+
+    def test_manual_evidence_and_enforcement_invalidate_only_the_source_audit(self):
+        (self.app / ".gitignore").write_text(".app-review-readiness.json\n")
+        self.confirm()
+        self.audited()
+        with patch.dict(os.environ, {"APP_STORE_GUARD_REQUIRE_READINESS": "1"}):
+            self.assertEqual("stale", self.states()[0]["source"])
+        path = self.app / ".app-review-readiness.json"
+        for value in ("pass", "fail"):
+            path.write_text(json.dumps({"checks": {"demo_account": value}}))
+            self.assertEqual("stale", self.states()[0]["source"])
+            self.audited()
+        self.assertTrue(all(self.states()[0][key] == "pass" for key in self.PERSON))
+
+    def test_a_manual_failure_cannot_be_cleared_by_reviewing_the_binary(self):
+        _, keys = snapshot(self.db, self.profile, self.release)
+        item = {"id": "MANUAL-DEMO-ACCOUNT-FAILED", "title": "Demo", "file": "", "severity": "critical", "fix": "Retry"}
+        record(self.db, self.release, "source", keys["source"], "blocked",
+               {"message": "fixture", "findings": [item], "audit_complete": True})
+        source = self.states()[1]["source"]
+        result = self.call("resume", phase="production", prepare=False, store=False, device=None, device_id=None)
+        task = next(step for step in result["resume"]["steps"] if step["code"] == "source")
+        self.assertEqual("owner", task["owner"])
+        self.assertIn("手動確認で問題あり", task["reason"])
+        self.assertIn(".app-review-readiness.json", task["resume_when"])
+        with self.assertRaisesRegex(ValueError, "手動確認"):
+            self.call("review-finding", finding=source["findings"][0]["finding_key"],
+                      outcome="verified_fixed", note="Reviewed", evidence="Package")
+        self.assertEqual("blocked", self.states()[0]["source"])
 
     def test_readme_edit_and_untracked_note_keep_what_the_person_confirmed(self):
         self.confirm()

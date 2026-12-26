@@ -59,6 +59,19 @@ class SourceDigestTests(FolderTestCase):
             seen.append(builds.git_source(self.folder))
         self.assertEqual(len(set(seen)), len(seen))
 
+    def test_nested_app_repeated_edits_change_the_source_identity(self):
+        self.git("init", "-q")
+        app = self.folder / "apps" / "My App"
+        app.mkdir(parents=True)
+        source = app / "Main.swift"
+        source.write_text("original")
+        self.git("add", ".")
+        self.git("commit", "-qm", "first")
+        source.write_text("first edit")
+        previous = builds.git_source(app)
+        source.write_text("next edit")
+        self.assertNotEqual(previous, builds.git_source(app))
+
     def test_folder_outside_git_is_refused(self):
         with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(self.folder.parent)}):
             with self.assertRaisesRegex(ValueError, "Git管理下"):

@@ -11396,7 +11396,10 @@ def run():
             data["checks"], bad_part = merge_checks(data["checks"])
             if bad_part and data["checks"] is not None:
                 emit("critical", "MANUAL-READINESS-UNREADABLE", ".app-review-readiness.json repeats checks and one of them is not an object, so a fail inside it cannot be ruled out", "Keep one checks object, as in templates/app-review-readiness.json.")
-        strict = required or (data.get("enforce") is True if not isinstance(data.get("enforce"), Dup) else any(v is True for v in data["enforce"]))
+        flags = list(flat(data.get("enforce", False)))
+        if any(not isinstance(flag, bool) for flag in flags):
+            emit("critical", "MANUAL-READINESS-ENFORCE-INVALID", "enforce is not a JSON boolean", "Use true or false without quotes.")
+        strict = required or any(flag is True for flag in flags)
     else:
         # Only an unparsed file falls back to the raw text, to stay on the safe side.
         strict = required or (data is None and re.search(rb'"enforce"\s*:\s*true', raw) is not None)
@@ -11404,6 +11407,11 @@ def run():
         emit("critical", "MANUAL-READINESS-UNREADABLE", ".app-review-readiness.json is not valid JSON with a checks object, so a fail inside it cannot be seen", "Fix the file using templates/app-review-readiness.json as the shape. Until then no manual check counts as done.")
         return
     checks = data["checks"]
+    unknown = checks.keys() - {row[0] for row in CHECKS}
+    if unknown:
+        failed = any(not isinstance(v, str) or v.strip().lower() == "fail" for k in unknown for v in flat(checks[k]))
+        emit("critical" if failed or strict else "high", "MANUAL-READINESS-UNKNOWN-CHECK",
+             "Unrecognized check name in .app-review-readiness.json", "Compare checks with templates/app-review-readiness.json. Correct the name and keep any failed result.")
     notes = data.get("notes")
     if notes is None:
         notes = {}
@@ -11424,7 +11432,13 @@ def run():
         seen = {v.strip().lower() for v in values}
         value = "fail" if "fail" in seen else (seen.pop() if len(seen) == 1 else "conflicting")
         reason = notes.get(key)
-        has_reason = isinstance(reason, str) and reason.strip() != ""
+        # Older templates shipped an instruction as the example reason.
+        has_reason = (isinstance(reason, str) and bool(reason.strip())
+                      and not reason.strip().startswith("Replace with a reason, or delete this line."))
+        if value not in ("pass", "fail", "todo", "n/a", "na", "conflicting") and key in checks:
+            emit("critical", tag + "-INVALID", title + ", unknown result", "Use pass, fail, n/a or todo. Do not enter account details.")
+            still_open.append(key)
+            continue
         if value == "pass" or (value in ("n/a", "na") and na_ok and has_reason):
             passed += 1
             continue
@@ -11445,6 +11459,10 @@ def run():
     except (TypeError, ValueError):
         age = None
     build = data.get("build")
+    expected = os.environ.get("APP_STORE_GUARD_EXPECTED_BUILD")
+    if expected and (not isinstance(build, str) or build.strip() != expected):
+        emit("critical", "MANUAL-READINESS-BUILD-MISMATCH", "Manual checks do not identify the selected build",
+             "Repeat the checks on this build and set build to the version and build number, for example 1.0.0 (1).")
     build = build if isinstance(build, str) and build.strip() else "an unnamed build"
     emit("info", "Manual checks. %d of %d attested for %s%s%s.%s" % (
         passed, len(CHECKS), build, (", checked %s" % when) if age is not None else ", no valid checked_on date", src,

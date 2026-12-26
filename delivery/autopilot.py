@@ -438,7 +438,7 @@ def handoff(rows, repo=None, to_store=False):
             if step.get("command"):
                 command = " ".join(step["command"])
             command = command.replace("{id}", release["id"]).replace("{app}", release["app"])
-            why = short(code, step.get("output") or step["reason"])
+            why = short(code, step["reason"])
             key = (side, code, why)
             if code == "review_feedback" and release.get("platform") == "android":
                 how = step["resume_when"]
@@ -483,7 +483,8 @@ LISTED = {"metadata": "紹介文", "screenshots": "掲載画像"}
 LEAD = {"source": ("ソースコードの指摘", "直して"), "build_preflight": ("配布設定の指摘", "直して"),
         "metadata": ("紹介文", "用意して"), "screenshots": ("掲載画像", "用意して")}
 # What every request ends with: the actions that stay with the person, and what goes into no file and no chat.
-REQUEST_RULES = ("ストアへの送信と公開、規約や申告への同意、IDの登録はしないでください。必要になったら、私に知らせてください。",
+REQUEST_RULES = ("手動確認の結果は本人が記録します。.app-review-readiness.json を書き換えないでください。",
+                 "ストアへの送信と公開、規約や申告への同意、IDの登録はしないでください。必要になったら、私に知らせてください。",
                  "パスワード・鍵・連絡先のアドレスは、ファイルにもこの会話にも書かないでください。",
                  "終わったら、変えたファイルと、残った指摘を短く知らせてください。")
 
@@ -511,7 +512,7 @@ def request(step, release, target, name, repo=None, workspace=None):
     what, verb = LEAD[code]
     lines = [f"{name} の {store}向けの{what}を、Launch Tower の手順で{verb}ください。", "",
              f"バージョン: {release['version']}（ビルド {release['build']}）",
-             f"対象の工程: {step['title']}", f"止まっている理由: {short(code, step.get('output') or step['reason'])}", f"進め方: {how}"]
+             f"対象の工程: {step['title']}", f"止まっている理由: {short(code, step['reason'])}", f"進め方: {how}"]
     if code == "metadata":
         tone = dict(guide.listing_copy.TONES).get(guide.listing_copy.decision(target)["tone"])
         if tone and tone != dict(guide.listing_copy.TONES)["none"]:

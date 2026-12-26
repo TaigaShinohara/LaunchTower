@@ -257,7 +257,8 @@ class GoTests(unittest.TestCase):
                 return real(folder, db, args, **rest)
             calls.append(args)
             return {"resume": {"id": args.id, "state": "waiting", "steps": [], "progress": [],
-                               "checks": [{"name": name, "state": state} for name, state in checks.items()]}}
+                               "checks": [{"name": name, **(state if isinstance(state, dict) else {"state": state})}
+                                          for name, state in checks.items()]}}
         with patch.object(launchtower, "execute", fake), patch.object(launchtower, "wait_for_host"):
             return self.go(self.repo, *argv), calls
 
@@ -265,6 +266,16 @@ class GoTests(unittest.TestCase):
         result, calls = self.run_with({"source": "blocked", "artifact": "pending"})
         self.assertIn("build_held", result)
         self.assertFalse([call for call in calls if call.build_missing or call.store or call.submit or call.apply_drafts])
+
+    def test_only_manual_checks_left_allow_the_local_build_needed_for_testing(self):
+        check = {"state": "blocked", "audit_complete": True, "message": "manual",
+                 "findings": [{"id": "MANUAL-DEMO-ACCOUNT-UNVERIFIED", "severity": "critical", "title": "Demo"}]}
+        _, calls = self.run_with({"source": check, "artifact": "pending"})
+        self.assertTrue(any(call.build_missing for call in calls))
+        self.assertFalse(any(call.store or call.submit or call.upload_build for call in calls))
+        check["findings"].append({"id": "OTHER-ISSUE", "severity": "high", "title": "Fix"})
+        _, calls = self.run_with({"source": check, "artifact": "pending"})
+        self.assertFalse(any(call.build_missing for call in calls))
 
     def test_a_clean_source_is_built_without_touching_the_store(self):
         _, calls = self.run_with({"source": "pass", "artifact": "pending"})

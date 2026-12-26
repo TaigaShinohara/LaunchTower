@@ -10013,6 +10013,12 @@ rd_case "rd-12 enforce rejects n/a on privacy even with a reason" "{\"enforce\":
 rd_case "rd-12b n/a without a reason is not accepted" "{\"enforce\":true,\"checked_on\":\"$TODAY\",\"checks\":{\"demo_account\":\"n/a\"}}" "" 2 'MANUAL-DEMO-ACCOUNT-UNVERIFIED' ''
 NA_IAP="${ALLPASS/\"iap_reachable_by_reviewer\":\"pass\"/\"iap_reachable_by_reviewer\":\"n/a\"}"
 rd_case "rd-13 n/a with a reason in notes is accepted" "{\"enforce\":true,\"checked_on\":\"$TODAY\",\"notes\":{\"iap_reachable_by_reviewer\":\"no in-app purchases\"},\"checks\":{$NA_IAP}}" "" 0 '7 of 7 attested' 'UNVERIFIED'
+rd_case "rd-build a different build needs its own checks" "{\"build\":\"1.0 (2)\",\"checked_on\":\"$TODAY\",\"checks\":{$ALLPASS}}" "APP_STORE_GUARD_EXPECTED_BUILD=1.0 (3)" 2 'MANUAL-READINESS-BUILD-MISMATCH' ''
+rd_case "rd-build matching evidence passes" "{\"build\":\"1.0 (3)\",\"checked_on\":\"$TODAY\",\"checks\":{$ALLPASS}}" "APP_STORE_GUARD_EXPECTED_BUILD=1.0 (3)" 0 '7 of 7 attested' 'BUILD-MISMATCH'
+rd_case "rd-template the original instruction cannot excuse a missing test" "{\"enforce\":true,\"checked_on\":\"$TODAY\",\"notes\":{\"iap_reachable_by_reviewer\":\"Replace with a reason, or delete this line.\"},\"checks\":{$NA_IAP}}" "" 2 'MANUAL-IAP-REACHABLE-BY-REVIEWER-UNVERIFIED' '7 of 7 attested'
+rd_case "rd-enforce quoted true cannot silently disable enforcement" '{"enforce":"true","checks":{}}' "" 2 'MANUAL-READINESS-ENFORCE-INVALID' ''
+rd_case "rd-unknown a typo cannot hide a failed result" '{"checks":{"demo_acount":"fail"}}' "" 2 'MANUAL-READINESS-UNKNOWN-CHECK' ''
+rd_case "rd-value a bad result is not echoed" '{"checks":{"demo_account":"private-example"}}' "" 2 'MANUAL-DEMO-ACCOUNT-INVALID' 'private-example'
 rd_case "rd-14 a far future checked_on is flagged" "{\"checked_on\":\"2099-01-01\",\"checks\":{$ALLPASS}}" "" 0 'date in the future' ''
 rd_case "rd-14b tomorrow counts as the future" "{\"checked_on\":\"$TOMORROW\",\"checks\":{$ALLPASS}}" "" 0 'date in the future' ''
 BS="$(printf '\134')"

@@ -114,14 +114,17 @@ NO_GIT = "Git管理下のソースを確認してください。"
 
 
 def git_source(repo):
-    tree = run(["git", "rev-parse", "HEAD^{tree}"], repo)
+    tree = run(["git", "rev-parse", "HEAD^{tree}", "--show-toplevel"], repo)
     changes = run(["git", "--no-optional-locks", "status", "--porcelain=v1", "-z",
                    "--no-renames", "--untracked-files=all"], repo)
     if tree.returncode or changes.returncode:
         raise ValueError(NO_GIT)
-    result = hashlib.sha256(tree.stdout)
+    # Porcelain v1 reports paths relative to the worktree even when the app is a subdirectory.
+    tree_id, _, root = tree.stdout.partition(b"\n")
+    worktree = Path(os.fsdecode(root.removesuffix(b"\n")))
+    result = hashlib.sha256(tree_id + b"\n")
     for entry in sorted(set(changes.stdout.split(b"\0")) - {b""}):
-        path = repo / os.fsdecode(entry[3:])
+        path = worktree / os.fsdecode(entry[3:])
         if path.is_symlink():
             value = os.readlink(path)
         elif path.is_file():
