@@ -125,7 +125,9 @@ def record_rejection_fix(db, target, release, fixed):
     privacy_text.refuse(fixed, "直した内容")
     returned = returned_submission(db, target, release)
     if not returned:
-        raise ValueError(f"この版の差し戻しを、最新のストア照会で確認できません。先に resume {release['id']} --phase production --store を実行してください。")
+        raise ValueError(f"この版の差し戻しを、最新のストア照会で確認できません。先に resume {release['id']} --phase production --store を実行してください。"
+                         + ("" if release["platform"] == "android" else
+                            f"ストアへ照会できないときは、画面で直して再提出し、record-store-state {release['id']} release --value in_review で記録すると先へ進みます。"))
     note = latest_rejection_note(db, target, release) or {}
     play = release["platform"] == "android"
     if play and not note:

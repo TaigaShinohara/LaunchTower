@@ -122,9 +122,87 @@ class GoTests(unittest.TestCase):
         self.assertFalse({"price_type", "features", "ads"} & set(self.keys(page)))
         self.assertEqual([], self.rows("profiles"))
 
+    # P1-01: 登録済みアプリへの --answers-json は未回答だけを足す。決めた答えを変えなかったことを結果が言う。
+    def test_answers_for_a_registered_app_say_what_was_not_changed(self):
+        app = self.register()["app"]
+        before = self.rows("profiles")[0]["targets"]["android"]["declarations"]
+        self.assertEqual("local", before["data"])
+        result = self.go(app, "--no-build", "--answers-json", json.dumps({"data": "transmitted"}))
+        self.assertEqual(["data"], result["answers"]["kept_unchanged"])
+        self.assertEqual([], result["answers"]["added"])
+        self.assertEqual(before, self.rows("profiles")[0]["targets"]["android"]["declarations"])
+        self.assertTrue(result["next"].startswith("すでに決めた答えは変えていません"), result["next"])
+        self.assertIn("--review-declarations", result["next"])
+        self.assertNotIn("answers", self.go(app, "--no-build"))
+
+    # P1-11: 「当てはまるもの」の選択肢は、当てはまる場合の例で説明する。
+    def test_each_choice_of_the_grouped_question_is_explained_by_a_case_where_it_applies(self):
+        page = self.go(self.repo)
+        options = next(item for item in page["questions"] if item["key"] == "features")["options"]
+        hints = {option["value"]: option.get("hint", "") for option in options if option["value"] != "none"}
+        self.assertEqual({"ads", "purchases", "ugc", "ai", "account_creation", "app_access", "sensitive_content"}, set(hints))
+        for key, hint in hints.items():
+            self.assertTrue(hint, key)
+            for word in ("表示なし", "ログイン不要"):
+                self.assertNotIn(word, hint, key)
+
+    # P1-03・P1-04・P1-09: 確認票は、待ち時間・配信の前に確かめる国・ソースの状態・追加で作るものも見せる。確認値は変えない。
+    def test_the_sheet_shows_the_waits_the_countries_the_source_and_what_is_made(self):
+        page = self.go(self.repo)
+        self.assertIn("GOOGLE-PLAY-PERSONAL-CLOSED-TEST", [row["id"] for row in page["waits"]])
+        self.assertTrue(any("ブラジル" in text for text in page["region_notes"]), page["region_notes"])
+        self.assertNotIn(page["source"]["state"], ("no_git", "no_commit"))
+        shown = "".join(page["creates"])
+        for word in ("初回の公開", "手動", "クローズドテスト", "update"):
+            self.assertIn(word, shown)
+        self.assertNotIn("notes", page)
+        self.assertNotIn("Git管理でない", page["next"])
+
+    def test_a_folder_without_git_is_said_on_the_sheet_and_the_source_step_does_not_ask_for_fixes(self):
+        repo = self.base / "plain"
+        (repo / "app/src/main").mkdir(parents=True)
+        (repo / "app/src/main/AndroidManifest.xml").write_text('<manifest><application android:label="Plain"/></manifest>')
+        (repo / "app/build.gradle").write_text('android { defaultConfig {\napplicationId "com.example.plain"\nversionCode 1\nversionName "1.0"\n} }\n')
+        page = self.go(repo)
+        self.assertEqual("no_git", page["source"]["state"])
+        self.assertIn("本人に確かめて", page["next"])
+        result = self.register(repo)
+        source = next(item for item in result["left"]["agent"] if item["code"] == "source")
+        self.assertEqual([], source["commands"])
+        self.assertIn("Git管理", source["do"])
+        self.assertNotIn("指摘を直し", source["do"])
+
+    def test_a_folder_that_shows_no_app_is_said_on_the_sheet(self):
+        empty = self.base / "empty"
+        empty.mkdir()
+        page = self.go(empty)
+        self.assertIn("読み取れませんでした", page["notes"][0])
+
+    # P1-03: 個人アカウントで「自分だけ」のとき、製品版の前の条件を登録後の結果が言う。
+    def test_the_personal_closed_test_condition_is_said_after_registering_with_only_me(self):
+        result = self.register()
+        self.assertIn("12人以上が14日以上", result["tester_note"])
+        self.assertNotIn("tester_note", self.register(self.app("org", "com.example.org", "Org"), play_account="organization"))
+
+    # P1-10: 全バージョンをアーカイブした後は、戻し方を言う。
+    def test_an_app_whose_versions_are_all_archived_says_how_to_bring_them_back(self):
+        app = self.register()["app"]
+        launchtower.run_parsed(launchtower.parse(["--workspace", str(self.workspace), "archive", app, "--app"]))
+        for target in (app, self.repo):
+            error = self.go(target, "--no-build")["error"]
+            self.assertIn("アーカイブ済みのバージョンが 2 件", error)
+            self.assertIn(f"archive {app} --app --restore", error)
+
+    # P1-12: 空の名前は「今いるフォルダ」ではない。
+    def test_an_empty_target_is_refused(self):
+        for target in ("", "  "):
+            self.assertIn("アプリのフォルダか", self.go(target)["error"])
+        self.assertEqual([], self.rows("settings"))
+
     def test_undecided_addresses_and_unknown_features_are_refused(self):
         page = self.go(self.repo)
         for answers in ({"data": "pending"}, {"features": "none,ads"}, {"features": ""}, {"features": "location"},
+                        {"data": ""}, {"play_account": " "}, {"tester_plan": ""},
                         {"support": "pending"}, {"bundle_confirm": "yes"}, {"contact_public": "person@example.com"}):
             result = self.go(self.repo, "--accept", page["confirmation"], "--answers-json", json.dumps(answers))
             self.assertIn("error", result, answers)
@@ -551,10 +629,47 @@ class HandoffTests(unittest.TestCase):
                  self.step("qa", "ai", command=["qa", "x"]), self.step("approval", "owner"), self.step("old", "ai", state="complete")]
         rows = [({"id": name, "app": "a"}, {}, steps) for name in ("a/1", "a/2")]
         left = autopilot.handoff(rows)
-        self.assertEqual({"agent": ["qa", "checklist"], "person": ["authentication", "approval", "approval"], "store": ["review"]},
+        # P1-06: キーを設定していないアプリの「ストアAPIの認証参照」は、なくても進められるので数えず、後ろに並ぶ。
+        self.assertEqual({"agent": ["qa", "checklist"], "person": ["approval", "approval", "authentication"], "store": ["review"]},
                          {side: [item["code"] for item in items] for side, items in left.items()})
+        self.assertTrue(left["person"][-1]["optional"])
+        self.assertTrue(left["person"][-1]["do"].startswith("APIで自動照会したい場合だけ"))
         self.assertEqual(["a/1", "a/2"], left["store"][0]["releases"])
         self.assertIn("エージェントの作業が2件", autopilot.outcome(left))
+        self.assertIn("本人の作業（2件）", autopilot.outcome(left))
+
+    def test_a_store_key_that_was_set_up_or_is_needed_now_stays_required(self):
+        release = {"id": "a/1", "app": "a"}
+        for target, step, flags in (({"auth_env": "KEY"}, {}, {}), ({"play_staging": True}, {}, {}),
+                                    ({}, {"state": "blocked"}, {}), ({}, {}, {"to_store": True})):
+            with self.subTest(target=target, step=step, flags=flags):
+                item, = autopilot.handoff([(release, target, [self.step("authentication", "operator", **step)])], **flags)["person"]
+                self.assertFalse(item["optional"])
+                self.assertEqual(autopilot.PERSON_HOW["authentication"], item["do"])
+
+    # P1-07: 開始時の確認リストの残りには、答える手段を付ける。
+    def test_the_open_items_of_the_opening_checklist_come_with_the_way_to_answer(self):
+        step = self.step("intake_production", "owner", check_category="decision")
+        item, = autopilot.handoff([({"id": "a/1", "app": "a"}, {}, [step])])["person"]
+        self.assertEqual(["intake a/1"], item["commands"])
+        self.assertIn("--answers-json", item["do"])
+        self.assertTrue(item["optional"])
+
+    # P1-04・P1-05: 直す指摘がないとき、読めない案を返すときは fix-plan を付けない。
+    def test_the_source_step_says_what_fits_the_project_and_the_reason(self):
+        release = {"id": "a/1", "app": "a"}
+        def agent(target, **more):
+            item, = autopilot.handoff([(release, target, [self.step("source", "operator", **more)])])["agent"]
+            return item
+        for target in ({}, {"build_method": "flutter"}, {"build_method": "xcode"}):
+            self.assertEqual(["fix-plan a/1"], agent(target)["commands"], target)
+        gradle = agent({"build_method": "gradle"})
+        self.assertEqual(["resume a/1"], gradle["commands"])
+        self.assertIn("fix の行", gradle["do"])
+        no_git = agent({"build_method": "flutter"}, cause="no_git")
+        self.assertEqual([], no_git["commands"])
+        self.assertIn("Git管理", no_git["do"])
+        self.assertIn("本人に確かめ", no_git["do"])
 
     def test_approval_is_separate_for_each_action_and_release_in_both_orders(self):
         from workflow import publish_approval
@@ -611,6 +726,12 @@ class RequestTests(unittest.TestCase):
         self.assertIn(tool + "go timer --no-build", lines)
         self.assertEqual(["- " + rule for rule in autopilot.REQUEST_RULES], lines[-len(autopilot.REQUEST_RULES):])
         self.assertNotIn("--to-store", found["text"])
+
+    def test_a_project_fix_plan_cannot_read_is_sent_to_the_audit_output(self):
+        found = autopilot.request(self.step("source"), self.RELEASE, {"build_method": "gradle"}, "Simple Timer")
+        self.assertNotIn("fix-plan", found["text"])
+        self.assertIn("launchtower.py resume timer/ios/1.0/3/production", found["text"])
+        self.assertIn("fix の行", found["text"])
 
     def test_only_work_the_audits_settle_is_handed_over(self):
         self.assertEqual({"source", "build_preflight", "metadata", "screenshots"}, set(autopilot.ASKED))

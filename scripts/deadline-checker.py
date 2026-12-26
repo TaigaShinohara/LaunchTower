@@ -51,6 +51,9 @@ def other_store(item, platforms):
 def print_brief(passed, upcoming, absorbed, skipped=0):
     """One line per deadline, for the guard report. The full blocks stay the default."""
     print("== Regulatory Compliance Deadline Status ==")
+    if passed or upcoming:
+        # The marks below look like findings. They are not: say so before the first one.
+        print("Reference only. These are dates from the rules, not findings in this project, and they do not change the verdict.")
     for item in passed:
         print(
             f"[{item['priority'].upper()}] OVERDUE {abs(item['remaining_days'])} days. "

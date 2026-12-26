@@ -93,12 +93,15 @@ ROUNDS = (
                     "ほかのストアと端末（Chrome ウェブストア、Steam など）は準備中で、まだ選べません", group="start"),
          "coming_soon": [{"value": code, "label": label, "group": group} for group, stores in COMING_SOON for code, label in stores]},
         question("name", "アプリ名", "ストアに出す名前です。日本語でも構いません（2〜30文字。連絡先やURLは入力しない）。例　Simple Timer", group="start"))),
-    ("ids", "手続きのIDルールとID", (
-        question("bundle", "Bundle ID / パッケージ名", "手続きで入力するID。下のルールを読んでから決めます。例　com.example.timer", group="start"),
+    ("ids", "アプリのIDと、そのルール", (
+        question("bundle", "Bundle ID / パッケージ名", "ストアにアプリを作るときに入力するID。下のルールを読んでから決めます。例　com.example.timer", group="start"),
         {**question("package_name", "Androidのパッケージ名",
                     "Bundle IDと同じにするなら same と答えます。ストアごとに分けるなら、ここにAndroid用のIDを書きます"
                     "（Androidではハイフンが使えません）。上の欄はApple用のBundle IDになります", group="start"),
-         "both_stores": True, "default": SAME})),
+         "both_stores": True, "default": SAME,
+         # On the screen the field already holds `same`: say what leaving it does, without the word to type.
+         "choice_hint": "そのままなら、AndroidもAppleと同じIDになります。ストアごとに分けるときだけ、ここにAndroid用のIDを入れます"
+                        "（Androidではハイフンが使えません）。上の欄はApple用のBundle IDになります"})),
     ("basics", "ストアにアプリを作るときの基本値", (
         question("default_language", "既定の言語", "ストアでアプリを作るときに選ぶ言語です。App Store Connectではいつでも変更できます（公式）。"
                  "Google Playで変更できるかは未確認のため、変更できない前提で選びます", LANGUAGES),
@@ -151,7 +154,7 @@ ROUNDS = (
                     listing_copy.TONES, group="start"), "when": {"key": "listing_copy", "is": "draft"}})),
     ("testers", "テストに入れる人", (
         question("tester_plan", "テストの人数方針", "内部テストなどに入れる人の範囲です。" + TESTER_HINT, TESTER_PLANS, group="start"),
-        {**question("tester_count", "テスターの人数（自分を含む）", "目安の人数を数字で。クローズドテストの最低人数は下の待機表示を参照",
+        {**question("tester_count", "テスターの人数（自分を含む）", "目安の人数を数字で。クローズドテストの最低人数は「待ち時間が入る可能性」の欄を参照",
                     group="start"), "when": {"key": "tester_plan", "not": "self"}},
         {**question("tester_emails", "テスターのメールアドレスの準備", TESTER_HINT, TESTER_EMAILS),
          "when": {"key": "tester_plan", "not": PENDING}})),
@@ -894,7 +897,7 @@ def procedures(values):
         steps.append((BROWSER, "Play Console で Create app を実行する。入力する前に、確認表（アプリ名、パッケージ名、既定の言語、アプリかゲームか、無料か有料か）を本人に見せ、はいを得てから、表の値をそのまま入力する", PLAY_CREATE))
         steps.append((BROWSER, register_ids(values, "Play Console の開発者IDとアプリID（アプリを開いたURLの数字）"), PLAY_CREATE))
         if values.get("play_account") in ("personal", None, PENDING):
-            steps.append((PERSON, "個人アカウントの場合は、12人のテスターを集めてクローズドテストを始める（待機表示を参照）", PLAY_TESTING))
+            steps.append((PERSON, "個人アカウントの場合は、12人のテスターを集めてクローズドテストを始める（「待ち時間が入る可能性」の欄を参照）", PLAY_TESTING))
     if "android" in platforms and values.get("price_type") == "paid":
         steps.append((BROWSER, "Play Console の Monetize with Play > Products > App pricing で、アプリの価格を設定する。"
                       "入力する前に金額を本人に見せる（`play-script <ID>`）", PLAY_PRICES))
@@ -904,7 +907,7 @@ def procedures(values):
     plan = values.get("tester_plan")
     if plan in (testers.PLAN_SELF, testers.PLAN_OTHERS) and {"android", "ios"} & set(platforms):
         who = "自分のアカウントだけ" if plan == testers.PLAN_SELF else "自分と知人・協力者"
-        steps.append((PERSON, f"テスター（{who}）のメールアドレスを、ストア画面に入力する直前に、あなたから受け取る。"
+        steps.append((PERSON, f"テスター（{who}）のメールアドレスは、ストア画面に入力する直前に、あなたが伝える（AIに頼むときも、その場で渡す）。"
                       "アドレスはファイル・ログ・コミット・PRに書かず、Launch Towerにも保存しない", ""))
         if "android" in platforms:
             steps.append((BROWSER, "Play Console のテスト画面で、テスター用のメーリング リストを作る（名前は "
@@ -919,7 +922,7 @@ def procedures(values):
         if chosen_contacts["ready"] != "ready":
             for item in contacts.create_steps(chosen_contacts):
                 steps.append((PERSON, item["text"], ""))
-        steps.append((PERSON, "連絡先メールのアドレスを、ストア画面に入力する直前に、あなたから受け取る。"
+        steps.append((PERSON, "連絡先メールのアドレスは、ストア画面に入力する直前に、あなたが伝える（AIに頼むときも、その場で渡す）。"
                       "アドレスはファイル・ログ・コミット・PRに書かず、Launch Towerにも保存しない", ""))
         if "android" in platforms:
             steps.append((BROWSER, "Play Console のコンテンツのレーティング質問票に、受け取った連絡先を入力する（IARCとの連絡に使われる）。"

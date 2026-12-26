@@ -21,7 +21,7 @@ New to releasing? [First steps](FIRST-STEPS.md) gives the whole order, and this 
 - You know whether the app has purchases, login, AI features, location or other sensitive permissions, tracking or advertising SDKs, or user-generated content. If you are not sure, start anyway: `start` reads the app folder and suggests answers with the files it found them in. It never says a feature is absent, so confirm what it did not find with whoever, or whichever AI tool, built the app.
 - You know the type of developer account (for Google Play, personal or organization).
 
-To begin tracking the release: `python3 delivery/launchtower.py start`. It asks the app folder first, then the platforms, keeps answers as a resumable draft, and sends nothing to a store.
+To begin tracking the release: `python3 delivery/launchtower.py start`. It prints the questions as JSON and takes the answers with `--answers-json` (the app folder first, then the platforms), keeps answers as a resumable draft, and sends nothing to a store.
 
 After that, run `bash agent-os/hooks/launchtower-guard.sh <app folder>` at each milestone. Run it again whenever you add a permission, an SDK, a purchase, or an AI feature.
 

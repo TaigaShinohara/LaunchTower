@@ -136,7 +136,11 @@ def saved_conditions(db, target, release):
 
 
 def save_conditions(db, target, release, args):
-    values = validate_requirements(json.loads(args.values_json), release["platform"])
+    try:
+        given = json.loads(args.values_json)
+    except ValueError:
+        raise ValueError("値をJSONオブジェクトで指定してください。") from None
+    values = validate_requirements(given, release["platform"])
     source = console_source(args.source, target, app_required=bool(values.keys() - {"account", "agreements"}))
     app_scope = readback_scope(target)
     # The provider name is for Transporter. On the App Store the Apple ID alone names the app, as `store-ids` says.

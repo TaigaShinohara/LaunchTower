@@ -94,10 +94,27 @@ if [ "$#" -ge 1 ] && [ -d "$1" ]; then
   fi
 elif [ "$#" -ge 1 ] && [ -z "$1" ]; then
   echo "launchtower-guard: the project path is empty. Nothing was scanned." >&2; exit 1
+elif [ "$#" -ge 1 ] && [ "${1#-}" != "$1" ] && [ ! -d "$1" ]; then
+  # An option written before the path (or --help). The path comes first; nothing was read.
+  echo "launchtower-guard: use <project dir> [--platform ios|android|macos] [--android-artifact-sdk N]. The project folder comes first. Nothing was scanned." >&2; exit 1
 elif [ "$#" -ge 1 ] && [ ! -d "$1" ]; then
   # An explicit path that is not a directory is a typo. Say so and exit 1, a path that was not read is never a pass.
-  echo "launchtower-guard: $1 is not a directory. Nothing was scanned." >&2; exit 1
+  echo "launchtower-guard: $1 is not a directory. Nothing was scanned." >&2
+  # Inside quotes the shell does not expand ~ or drop a backslash before a space (a folder dragged in from Finder
+  # carries them), and a pasted path may end in a space. The path is not read in another form: when one of those
+  # forms is a folder, it is shown so the command can be typed again.
+  MEANT="$1"
+  case "$MEANT" in "~/"*) MEANT="$HOME/${MEANT#"~/"}" ;; esac
+  MEANT="${MEANT//\\ / }"
+  MEANT="${MEANT%"${MEANT##*[![:space:]]}"}"
+  if [ "$MEANT" != "$1" ] && [ -d "$MEANT" ]; then
+    echo "launchtower-guard: inside quotes, ~ and a backslash before a space are not expanded, and a space at the end counts. Write it this way: \"$MEANT\"" >&2
+  fi
+  exit 1
 elif [ ! -t 0 ]; then
+  # A closed standard input is an empty payload. Reading it would wait for ever: with descriptor 0 free, the pipe of
+  # the command substitution takes its place and cat reads its own output.
+  ( : 3<&0 ) 2>/dev/null || exit 0
   STDIN_JSON="$(cat 2>/dev/null || true)"    # hook mode, payload on stdin
   # An empty hook payload has no command to judge; falling back to scanning the working directory can take minutes.
   [ -z "$STDIN_JSON" ] && exit 0
@@ -2923,6 +2940,9 @@ if [ "$CRIT" -gt 0 ]; then
     echo "BLOCKED. $CRIT critical rejection risk(s) above. Fix them, or set APP_STORE_GUARD_OK=1 to override."
   fi
   echo "Next. Fix each [CRITICAL] line using its fix. line, then run the same command again."
+  if [ -n "$COV_WHY" ] && ! tool_ok python3 -c pass; then
+    echo "Next. Python 3 is not available, so some checks did not run. Install it (python.org), open a new terminal window, then run the same command again."
+  fi
   [ "${REPORT_DEGRADED:-0}" = "1" ] && echo "BLOCKED. $CRIT critical rejection risk(s). Full report on stdout (no temp file available for buffering)." >&2
   emit_report 2; exit 2
 fi
@@ -2930,7 +2950,11 @@ fi
 if [ -n "$SCAN_ERROR" ] || [ -n "$CHECKS_INCOMPLETE" ]; then
   NOTE="NOT CHECKED. Required checks are incomplete: ${SCAN_ERROR:-}${SCAN_ERROR:+; }$CHECKS_INCOMPLETE."
   echo ""; echo "$NOTE"
-  if [ -n "$STDIN_JSON" ]; then emit_report 2; echo "$NOTE" >&2; exit 2; fi
+  # Without a working Python 3 several checks cannot run. The reasons above do not always name it, so the next step does.
+  NOPY=""
+  tool_ok python3 -c pass || NOPY="Next. Python 3 is not available. Install it (python.org), open a new terminal window, then run the same command again."
+  [ -n "$NOPY" ] && echo "$NOPY"
+  if [ -n "$STDIN_JSON" ]; then emit_report 2; echo "$NOTE${NOPY:+ $NOPY}" >&2; exit 2; fi
   exit 1
 fi
 # A verdict line every time. Exit 0 with nothing scanned reads as a pass, so it is named and, run by hand, exits 1.
@@ -2948,7 +2972,11 @@ if [ -n "$UNCHECKED" ] || { [ "$ANY_NATIVE" -eq 0 ] && { [ "$ANY_WEB" -eq 0 ] ||
   exit 1
 fi
 echo ""
-CHECKLIST="then walk docs/PRE-SUBMISSION-CHECKLIST.md for the account and listing checks a scan cannot see."
+# The checklist is named by its full path when this guard runs from the repository. A copy installed into a tool has
+# no docs/ beside it, and keeps the name alone.
+CHECKLIST_AT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)/docs/PRE-SUBMISSION-CHECKLIST.md"
+[ -f "$CHECKLIST_AT" ] || CHECKLIST_AT="docs/PRE-SUBMISSION-CHECKLIST.md"
+CHECKLIST="then walk $CHECKLIST_AT for the account and listing checks a scan cannot see."
 if [ "$HIGH" -gt 0 ]; then
   [ "$ANY_NATIVE" -eq 0 ] && echo "Web project only. No iOS or Android project was found here, so only the web checks ran."
   echo "REVIEW. 0 critical, but $HIGH high rejection risk(s) above. Do not submit until each is fixed or confirmed not to apply, $CHECKLIST"

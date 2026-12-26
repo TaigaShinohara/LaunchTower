@@ -25,6 +25,12 @@ import wording
 FEATURES = (("ads", "yes", "no"), ("purchases", "yes", "no"), ("ugc", "yes", "no"), ("ai", "yes", "no"),
             ("account_creation", "yes", "no"), ("app_access", "required", "na"), ("sensitive_content", "some", "none"))
 APPLIES = "features"
+# The grouped question asks what applies, so each choice is explained by a case where it does. The declarations' own
+# hints (intake) serve a yes/no question, and two of them give the "no" case as their example.
+APPLIES_HINTS = {
+    "ads": "例　第三者の広告を表示する。自社の他アプリの宣伝も広告に含みます",
+    "app_access": "例　ログインしないと使えない画面がある。審査の人が入るための専用の設定が必要になります",
+}
 # Answers about the account or the person, the same for every app of theirs.
 ACCOUNT_KEYS = ("default_language", "play_account", "copyright_holder", "contact_public", "contact_private", "contact_ready",
                 "pages_connect", "tester_plan", "tester_count")
@@ -168,7 +174,8 @@ def ask_list(values, signs):
         texts = {**declaration_questions(), "purchases": guide.FIELDS["purchases"]}
         items.append({"key": APPLIES, "title": "このアプリに当てはまるもの（複数可）", "multi": True, "exclusive": ["none"],
                       "hint": "当てはまるものをカンマ区切りで。1つもなければ none。書かなかった項目は「なし」と答えたことになります。",
-                      "options": [{"value": key, "label": texts[key]["title"], "hint": texts[key]["hint"]} for key in group]
+                      "options": [{"value": key, "label": texts[key]["title"], "hint": APPLIES_HINTS.get(key, texts[key]["hint"])}
+                                  for key in group]
                       + [{"value": "none", "label": "どれも当てはまらない"}]})
     else:
         group = []
@@ -277,7 +284,8 @@ def accept(draft, page, answers):
             extra[key] = value
     if "repo" in given or "bundle_confirm" in given:
         raise ValueError("アプリのフォルダと確認表の確定は、回答に含めません（フォルダは引数、確定は --accept で指定します）。")
-    if pending := [key for key, value in given.items() if value == PENDING]:
+    # An empty answer is "not decided" too: it must not pass as an answer (P1-02).
+    if pending := [key for key, value in given.items() if isinstance(value, str) and value.strip() in ("", PENDING)]:
         raise ValueError(f"未定のままでは登録できません: {', '.join(sorted(pending))}")
     # An answer that replaces a recommended one can make others wrong (another store, another ID): those are worked out again.
     base = {key: value for key, value in taken.items() if key not in given}
@@ -330,7 +338,12 @@ PERSON_HOW = {
     "authentication": "ストアのAPIキーを、認証ランナー（例 op run）から環境変数で渡せるようにする。キーはチャットに貼らない",
     "device": "提出するビルドを実機で操作し、結果をエージェントに伝える",
     "contacts": "受信できる連絡先メールを用意する。アドレスは、ストア画面に入れる直前にだけ伝える",
+    "intake_production": "intake <ID> で残りの項目と選択肢を本人に見せ、本人の答えを intake <ID> --answers-json で保存する",
 }
+# What shows the person's step to them, with {id} filled in.
+PERSON_COMMANDS = {"intake_production": "intake {id}"}
+# An API key is one way to read the store, not a requirement: the same readings can be taken on the store's own pages.
+KEY_OPTIONAL = "APIで自動照会したい場合だけ：ストアのAPIキーを、認証ランナー（例 op run）から環境変数で渡せるようにする。キーはチャットに貼らない"
 # Decisions kept on the app; the step's work belongs to the agent once they are made.
 DECIDED = {"listing_copy": "listing_copy", "public_pages": "public_pages"}
 # The order the agent works in: what would make a later step start over comes first.
@@ -358,6 +371,30 @@ def release_answers(extra, values, release):
     return {key: value for key, value in answers.items() if value}
 
 
+# `fix-plan` reads a Flutter or an Xcode project. For any other kind of project it would describe files the app does
+# not have, so the audit's own output (each finding carries its fix) is read instead.
+FIX_PLAN_READS = ("flutter", "xcode")
+NO_GIT_HOW = ("アプリのフォルダがGit管理でない（またはコミットがまだない）ため、ソースを点検できていません。"
+              "Git管理にして最初のコミットを作ってよいかを本人に確かめ、作ったら go をやり直す。確かめずに作らない")
+
+
+NO_FOLDER_HOW = ("アプリのフォルダが見つからない（または読めない）ため、ソースを点検できていません。"
+                 "ドライブをつなぐか元の場所へ戻すよう本人に伝え、戻ったら go をやり直す。場所や名前を変えたと本人が言ったら、"
+                 "いまの場所を聞いて `move-app <アプリID> --repo <いまの場所>` で登録する。フォルダを作り直さない")
+
+
+def source_how(step, target):
+    """(command, what to do) for the source audit's step, by why it stopped and by what the project is built with."""
+    if step.get("cause") == "no_git":
+        return "", NO_GIT_HOW
+    if step.get("cause") == "no_folder":
+        return "", NO_FOLDER_HOW
+    if target.get("build_method") and target["build_method"] not in FIX_PLAN_READS:
+        return "resume {id}", ("resume <ID> が返す source の工程の output にある、指摘ごとの fix の行を読んで直し、"
+                               "直せないものは review-finding で根拠を残す。その後 go をやり直す")
+    return HOW["source"]
+
+
 def who(step, target):
     code = step["code"]
     # Undecided is the person's; once decided, writing the text and the pages is the agent's work.
@@ -375,10 +412,11 @@ def who(step, target):
 HOST_WAITS = ("build_memory", "build_running")
 
 
-def handoff(rows, repo=None):
+def handoff(rows, repo=None, to_store=False):
     """What is left over all versions, divided by who does it. `rows` is [(release, target, steps)]. The same step of two
     versions with the same reason is one entry with a command each. Steps that do not stop a submission, and waits for
-    this Mac to be free, are marked `optional` and are not counted."""
+    this Mac to be free, are marked `optional` and are not counted. A store key nobody asked to use is optional too,
+    unless this run was asked to write to the store (`to_store`)."""
     result, seen = {name: [] for name in LABELS}, {}
     for release, target, steps in rows:
         codes = {step["code"] for step in steps if step["state"] != "complete"}
@@ -388,7 +426,15 @@ def handoff(rows, repo=None):
             # The draft is done when the listing audit passes, so it is not listed beside that audit.
             if step["state"] == "complete" or code == "listing_copy" and side == "agent" and "metadata" in codes:
                 continue
-            command, how = HOW.get(code, ("", "")) if side == "agent" else ("", PERSON_HOW.get(code, ""))
+            command, how = HOW.get(code, ("", "")) if side == "agent" else (PERSON_COMMANDS.get(code, ""), PERSON_HOW.get(code, ""))
+            # No key was set up and nothing here needs one: the person may leave it. A key that was set up and is not
+            # passed, one that cannot be read, and an app that drafts on Play through the API stay required.
+            spare_key = (code == "authentication" and side == "person" and not to_store and not target.get("auth_env")
+                         and not target.get("play_staging") and step["state"] != "blocked")
+            if spare_key:
+                how = KEY_OPTIONAL
+            if code == "source" and side == "agent":
+                command, how = source_how(step, target)
             if step.get("command"):
                 command = " ".join(step["command"])
             command = command.replace("{id}", release["id"]).replace("{app}", release["app"])
@@ -409,7 +455,7 @@ def handoff(rows, repo=None):
             if entry is None:
                 entry = seen[key] = {
                     "code": code, "title": step["title"], "why": why, "do": how or step["resume_when"], "releases": [], "commands": [],
-                    "optional": code in ("connected_devices", *HOST_WAITS)
+                    "optional": code in ("connected_devices", *HOST_WAITS) or spare_key
                     or step.get("check_category") in ("additional_qa", "unverified_risk", "decision")}
                 result[side].append(entry)
             entry["releases"].append(release["id"])
@@ -456,7 +502,7 @@ def request(step, release, target, name, repo=None, workspace=None):
     found = {"folder": str(place)} if place and Path(place).is_dir() else {}
     if code == "metadata" and target.get("listing_copy") == "self":
         return found or None
-    command, how = HOW[code]
+    command, how = source_how(step, target) if code == "source" else HOW[code]
     tool = "python3 " + shlex.quote(str(Path(__file__).resolve().with_name("launchtower.py")))
     if workspace:
         tool += " --workspace " + shlex.quote(str(workspace))

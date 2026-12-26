@@ -45,6 +45,9 @@ def save_observation(db, release, scope, args, timestamp, *, after_conflict=None
     if not note:
         raise ValueError("結果の根拠を入力してください。")
     privacy_text.refuse(note, "結果の根拠")
+    # A device or an operation is named, never a person: an address written there would stay in the ledger and in answers.
+    privacy_text.refuse(device, "端末名")
+    privacy_text.refuse(operation, "操作名")
     if (stage != "distribution") != bool(device):
         raise ValueError("テスターの確認には端末名を入力してください。配信状況は案件ごとに記録します。")
     if (stage == "qa") != bool(operation):

@@ -118,6 +118,14 @@ def apple_build_step(release, results, phase):
     return task
 
 
+FIXED_AFTER_READING = "直したら同じコマンドの --fixed で内容を記録すると、再提出の準備へ進めます。"
+# The rejection is known only from what was read on the screen: `--fixed` needs the store's own answer, so it is not
+# offered as the way on. Both ways out are said.
+SCREEN_ONLY_REJECTION = ("直したら、App Store Connect の画面で再提出し、record-store-state {id} release --value in_review で"
+                         "記録すると先へ進みます。ストアへ照会できるときは、resume {id} --phase production --store で"
+                         "差し戻しを読み取ってから、record-rejection の --fixed で直した内容を記録できます。")
+
+
 def rejection_step(identifier, remote_state, results):
     """App Review rejected the version or an item of its submission. The reason itself is read on the store's screen."""
     if remote_state == "RELEASE_LIFECYCLE_STATE_NOT_APPROVED":
@@ -130,7 +138,7 @@ def rejection_step(identifier, remote_state, results):
         return step("review_feedback", "審査結果を確認", "operator", "blocked",
                     f"最新のストア状態は「{state_words(remote_state)}」です。", "公式画面（Resolution Center）で指摘と対象版を確認して対応する。"
                     f"指摘番号は record-rejection {identifier} --guideline 2.1 のように記録すると、該当する修正案を表示します。"
-                "直したら同じコマンドの --fixed で内容を記録すると、再提出の準備へ進めます。")
+                    + (FIXED_AFTER_READING if found.get("stage") == "withdrawn" else SCREEN_ONLY_REJECTION.format(id=identifier)))
     submission = found.get("submission") or {}
     states = "・".join(value for value in (found.get("version_state"), submission.get("state"), submission.get("item_state")) if value)
     task = step("review_feedback", "審査の却下理由を確認", "operator", "blocked",
@@ -140,6 +148,24 @@ def rejection_step(identifier, remote_state, results):
     if found.get("browser"):
         task["browser"] = found["browser"]
     task["observed_at"] = results.get("observed_at")
+    return task
+
+
+NO_GIT_DO = "アプリのフォルダをGit管理にして、最初のコミットを作る。そのあと点検をやり直す。"
+
+
+NO_FOLDER_DO = ("ドライブをつなぐか、フォルダを元の場所へ戻す。場所や名前を変えたときは、"
+                "`move-app <アプリID> --repo <いまの場所>` で新しい場所を登録する。そのあと点検をやり直す。")
+
+
+def unread_source(check, task):
+    """A source that could not be read because the folder is not under Git (or has no commit) has no finding to fix:
+    the step says what makes the audit possible, and carries the cause for whoever divides the work."""
+    if check["name"] == "source" and check.get("cause") == "no_git":
+        task.update(resume_when=NO_GIT_DO, cause="no_git")
+    if check["name"] == "source" and check.get("cause") == "no_folder":
+        # The message already says where the folder was looked for and what to do: there is no finding to fix.
+        task.update(resume_when=NO_FOLDER_DO, cause="no_folder")
     return task
 
 
@@ -199,7 +225,7 @@ def distribution_step(release, testing, receipt):
         if release["platform"] != "android" and rows and rows[0]["outcome"] == "pass" and rows[0]["time"] > receipt["observed_at"]:
             return None
         if state == "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW" and build == release["build"]:
-            return step("test_approval", "テスト配信開始の本人確認", "owner", "waiting",
+            return step("test_approval", "テスト配信開始の承認", "owner", "waiting",
                         "Playで対象ビルドの審査未送信を照合しました。",
                         "公式画面で対象トラック・テスター範囲・同時に送られる変更を確認し、この版で配信を始める個別承認を得る。")
         return step("distribution", "テスト配信を公式画面で確認", "operator", "waiting",
@@ -434,6 +460,11 @@ def production_steps(release, state, receipt):
         task = step(name, CHECK_LABELS.get(name, name), owner, status, check["message"],
                     WHAT_TO_DO.get(name) or f"{CHECK_LABELS.get(name, name)}の根拠を対象版で確認する。", args=args)
         audit_words(task)
+        unread_source(check, task)
+        if name == "metadata" and release.get("metadata") and not has_metadata:
+            # A folder that was registered and is not there (moved, or mistyped): writing the listing would not help.
+            task.update(reason=f"掲載原稿のフォルダが見つかりません: {release['metadata']}",
+                        resume_when="フォルダを元の場所へ戻すか、いまの場所を版の設定に書いて登録し直す。")
         if name == "qa" and check["state"] == "not_checked":
             task["retry_only"] = True
             task["resume_when"] = "前回の実行環境を確認し、登録済みQAを再試行する。"
@@ -523,7 +554,7 @@ def production_steps(release, state, receipt):
 
 def publish_approval(identifier, action="publish"):
     label = "本番公開" if action == "publish" else "審査への提出"
-    return step("approval", f"{label}の本人確認", "owner", "waiting",
+    return step("approval", f"{label}の承認", "owner", "waiting",
                 "対象版と操作内容を本人が確認する段階です。",
                 f"{label}用の確認票を確認し、対象版と今回の操作を個別に承認する。",
                 args=["approval-packet", identifier, "--action", action])
@@ -549,7 +580,7 @@ IMPACTS = {
     "apple_processing": "Appleの処理が終わるまで、対象ビルドはテスト配信にも審査用の紐づけにも使えません。",
     "apple_processing_failed": "対象ビルドはテスト配信にも審査にも使えません。",
     "play_publish": "Play Console で本人が公開すると、同時に選択した変更も反映されます。",
-    "play_resubmit": "Play Console での再提出には、今回の修正内容の本人確認が必要です。",
+    "play_resubmit": "Play Console での再提出には、今回の修正内容を、あなたが確かめて承認する必要があります。",
     "review_feedback": "却下された版は、指摘に対応して再提出するまで公開されません。",
     "local_audits": "ローカルの検証結果を記録します。",
 }
@@ -694,10 +725,11 @@ def test_prerequisites(release, state, steps, audits):
                          "ローカルの監査を実行し、対象版に結果を記録する。"))
     # 配信を確認できるまでは、アカウントと成果物の未確認を完了扱いにしない。
     if any(item["code"] in ("distribution", "test_approval") for item in steps):
-        rows.extend(audit_words(step(check["name"], CHECK_LABELS[check["name"]],
-                                     "owner" if check["name"] in OWNER_PREREQUISITES else "operator",
-                                     "blocked" if check["state"] == "blocked" else "waiting", check["message"],
-                                     WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。"))
+        rows.extend(unread_source(check, audit_words(step(
+                        check["name"], CHECK_LABELS[check["name"]],
+                        "owner" if check["name"] in OWNER_PREREQUISITES else "operator",
+                        "blocked" if check["state"] == "blocked" else "waiting", check["message"],
+                        WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。")))
                     for check in state["checks"]
                     if check["name"] in TEST_PREREQUISITES and check["state"] != "pass" and check["name"] not in audits
                     and check.get("category") not in NON_GATING)

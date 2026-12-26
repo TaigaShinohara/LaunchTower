@@ -9,7 +9,7 @@ from intake import (
     APP_DECLARATIONS, CODE_LISTS, CONTROL_REFUSAL, code_list, declaration_questions, has_control, identity as intake_identity)
 from lazy import LazyModule
 from ledger import (
-    absolute, encoded, fields_only, fingerprint, manifest_path, read_json, save_config, saved_setting, token)
+    absolute, encoded, fields_needed, fields_only, fingerprint, manifest_path, read_json, save_config, saved_setting, token)
 from readings import link_filled_ids
 
 build_settings = LazyModule("build_settings")
@@ -41,19 +41,27 @@ def valid_declaration(item, value):
     return value in {option["value"] for option in item["options"]} - {"pending"}
 
 
+NOT_AN_OBJECT = "設定は、JSONのオブジェクト（{ から } まで）で書いてください。"
+
+
 def profile_from(source, profile=None):
     if profile is None:
         profile = read_json(source)
+    if not isinstance(profile, dict):
+        raise ValueError(NOT_AN_OBJECT)
     fields_only(profile, "id name repo targets")
+    fields_needed(profile, "id name repo targets", "アプリの設定")
     token(profile["id"])
     if not isinstance(profile["name"], str) or not profile["name"].strip():
         raise ValueError("アプリ名を入力してください。")
     profile["repo"] = absolute(source.parent, profile["repo"])
     if not profile["repo"] or not Path(profile["repo"]).is_dir():
         raise ValueError("リポジトリの場所を確認してください。")
-    if not profile["targets"] or profile["targets"].keys() - STORES.keys():
+    if not isinstance(profile["targets"], dict) or not profile["targets"] or profile["targets"].keys() - STORES.keys():
         raise ValueError("ストアの対象を登録してください。")
     for platform, target in profile["targets"].items():
+        if isinstance(target, dict):
+            fields_needed(target, "bundle build_method", f"アプリの設定の targets.{platform} ")
         fields_only(target, "bundle store_id provider auth_env team_id signer_sha256 build_method build_command preflight qa_command capture_command project workspace scheme archive export_options export_path gradle_task bundletool java_home required_entries slots locales placement_groups play_staging issuer_id transporter_key_id privacy_manifest_sources qa_required play_console_developer_id play_console_app_id default_language app_type price_type public_pages public_pages_status public_pages_connect tester_plan tester_count tester_emails contact_public contact_private contact_ready listing_copy listing_languages listing_tone distribution distribution_countries declarations sku categories copyright_holder base_territory products play_account")
         problem = bundle_problem(target["bundle"], [platform])
         if problem:

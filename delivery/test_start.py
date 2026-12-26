@@ -618,8 +618,13 @@ class StartTests(unittest.TestCase):
             execute(self.folder, db, argparse.Namespace(command="store-ids", app="simple-timer",
                                                         values_json=json.dumps({"ios": {"team_id": "ABCDE12345"}})))
             self.assertEqual("ABCDE12345", fetch(db, "profiles", "simple-timer")["targets"]["ios"]["team_id"])
-            execute(self.folder, db, argparse.Namespace(command="register", file=folder / "profile.json"))
+            again = execute(self.folder, db, argparse.Namespace(command="register", file=folder / "profile.json"))
             self.assertNotIn("team_id", fetch(db, "profiles", "simple-timer")["targets"]["ios"])
+            # F10-01: 外れた項目は名前で返す。入れ直す手も言う。
+            self.assertIn("ios.team_id", again["dropped"])
+            self.assertIn("store-ids", again["dropped_note"])
+            same = execute(self.folder, db, argparse.Namespace(command="register", file=folder / "profile.json"))
+            self.assertNotIn("ios.team_id", same.get("dropped", []))
 
     def test_the_version_to_add_is_shown_and_a_source_that_names_another_is_said(self):
         self.answer_all()

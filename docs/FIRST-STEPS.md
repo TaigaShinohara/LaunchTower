@@ -72,7 +72,7 @@ This project has no automated test on Windows. If the scan fails there, [open an
 
 ### What a normal run looks like
 
-This is a real run on a two-file sample iPhone app that uses the camera, shortened where marked. Warnings in the middle are normal. The run is over when you see the last line, and only that line is the verdict.
+This is a real run on a two-file sample iPhone app that uses the camera, shortened where marked. Warnings in the middle are normal. The run is over when you see the last lines. The verdict is the line that starts with `BLOCKED.`, `REVIEW.`, `CLEAR.`, `WEB ONLY.` or `NOT CHECKED.`; a `Next.` line may follow it with what to do.
 
 ```
 == Launch Tower Guard ==
@@ -120,9 +120,9 @@ These messages mean the scan never began. Nothing is wrong with your app.
 |---|---|---|
 | `git: command not found` | git is not installed | Mac: run `xcode-select --install`. Windows: install [Git for Windows](https://gitforwindows.org/) and use Git Bash. Linux: install `git` with your package manager |
 | `'bash' is not recognized` | You are in Command Prompt or PowerShell | Open Git Bash instead |
-| `python3: command not found`, or `NOT CHECKED.` with `Python 3 is not available` | Python 3 is missing. The scan runs, but some checks are skipped, so the result is incomplete | Install it from [python.org](https://www.python.org/downloads/), open a new terminal window, and run the scan again |
+| `python3: command not found`, or `NOT CHECKED.` with `Python 3 is not available` or `working python3 unavailable` | Python 3 is missing. The scan runs, but some checks are skipped, so the result is incomplete | Install it from [python.org](https://www.python.org/downloads/), open a new terminal window, and run the scan again |
 | `No such file or directory` for `launchtower-guard.sh` | The `git clone` line did not finish, or it saved to another folder | Run the `git clone` line again and read its last line |
-| `is not a directory. Nothing was scanned.` | The path to your app is misspelled, or points at a file | Give the folder that holds your project, in quotes |
+| `is not a directory. Nothing was scanned.` | The path to your app is misspelled, or points at a file. Inside quotes, `~` and a backslash before a space (a dragged path has them) are not expanded, and a space at the end counts | Give the folder that holds your project, in quotes, as the whole path. When the guard prints `Write it this way:`, use the path it shows |
 | `Could not resolve host` or `Failed to connect` during the clone | The network did not reach GitHub | Check the connection, or a company proxy, then run it again |
 | `already exists and is not an empty directory` | You downloaded it before, or a download stopped halfway | Go on to the second command. If that file is missing, rename the `LaunchTower` folder and clone again |
 
@@ -130,10 +130,11 @@ These messages mean the scan never began. Nothing is wrong with your app.
 
 Answer [eight questions](PRE-SUBMISSION-CHECKLIST.md#which-boxes-are-yours) to see which boxes of the checklist are yours, then do those. [Go/No-Go criteria](GO-NO-GO.md) says when the result is good enough to submit.
 
-To have Launch Tower keep track of a release, run this from the `LaunchTower` folder on a Mac or Linux. It is optional. It asks for your app's folder first, suggests answers from what it finds there, and sends nothing to a store.
+To have Launch Tower keep track of a release, run this from the `LaunchTower` folder on a Mac or Linux. It is optional, and it sends nothing to a store. It does not ask on the screen: it prints one line of JSON with the next round of questions, and you answer by running it again with `--answers-json`. The first question is your app's folder; after that it suggests answers from what it finds there. Each reply ends with a `next` line that says what to run. Most people let an AI coding tool run it and read the questions back to them, or use the Mac app, which shows the same questions as a form.
 
 ```
 python3 delivery/launchtower.py start
+python3 delivery/launchtower.py start --answers-json '{"repo": "/path/to/your/app"}'
 ```
 
 ### Come back after a break
@@ -142,7 +143,7 @@ Nothing is lost when you stop halfway.
 
 | You stopped | Run this, or do this |
 |---|---|
-| While answering `start` | `python3 delivery/launchtower.py start` again. It continues from the saved answers. `python3 delivery/launchtower.py list` shows unfinished ones under `start_drafts` |
+| While answering `start` | `python3 delivery/launchtower.py start` again. It prints the round you stopped at, with the saved answers kept; answer it with `--answers-json` as before. `python3 delivery/launchtower.py list` shows unfinished ones under `start_drafts` |
 | After registering an app | `python3 delivery/launchtower.py resume`. It shows where each release stands and what is left |
 | In the middle of the scan | Run the same scan again. It keeps no partial result |
 | In the middle of the checklist | The page does not save your ticks. [Three ways to keep your place](PRE-SUBMISSION-CHECKLIST.md#how-long-it-takes-and-keeping-your-place) |

@@ -15,6 +15,8 @@
 
 主要な確認先は test_autopilot、test_approval_guidance、test_qa_coverage、DeliveryCommandTextChecks、SharedDeliveryUIChecks。
 
+S09 は 2026-12-26 に変更: App Store でも、審査通過後に古くなった自動の点検を公開の承認より先に出し、承認の工程に残りの点検の件数を書く（[CHANGELOG](../CHANGELOG.md) の Unreleased）。
+
 ## Phase 2　追加を途中でやめても戻れる
 
 |項目|実装と確かめ方|
@@ -28,6 +30,8 @@
 |R09|同名の別案件と新規候補を見比べ、管理名だけを変更。|
 |R10|変更ファイルを再照合し、同一配信IDへの重複を登録前に拒否。破損した版設定は再作成可能。所属を判断できないプロフィールは別の管理名で作り直す。|
 |R11|登録後は一覧で登録IDを確認できてから処理を開始。失敗時は一覧再読込から戻る。|
+
+R04 は 2026-12-26 に変更: フォルダだけを選んだ途中の回答は退避しない。ほかに答えがあれば今までどおり退避する。退避した回答は、確認のあとで捨てられる。
 
 test_start_revision、test_draft_sessions、test_repo_hints、test_start、StartGuideChoicesChecks で追える。アドレス・鍵は質問欄に入れない。
 

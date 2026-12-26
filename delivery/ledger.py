@@ -41,6 +41,13 @@ def fields_only(value, keys):
         raise ValueError("設定に認識できない項目があります。サンプルの項目名を確認してください。")
 
 
+def fields_needed(value, keys, where):
+    """Name the required items a hand-written settings file leaves out, instead of failing on the first use."""
+    missing = [key for key in keys.split() if key not in value]
+    if missing:
+        raise ValueError(f"{where}に必須の項目がありません: {'、'.join(missing)}")
+
+
 def manifest_path(value):
     if not isinstance(value, str):
         return False
@@ -52,13 +59,16 @@ def manifest_path(value):
 def read_json(path):
     """利用者が指定したJSONを読む。失敗はファイルと行が分かる文にする。"""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise ValueError(f"ファイルが見つかりません。{path}") from None
+    except IsADirectoryError:
+        raise ValueError(f"フォルダではなく、設定のJSONファイルを指定してください。{path}") from None
     except UnicodeDecodeError:
         raise ValueError(f"UTF-8で保存してください。{path}") from None
     except json.JSONDecodeError as exc:
         raise ValueError(f"JSONの書式を確認してください。{path} の{exc.lineno}行目") from None
+    return value
 
 
 _INITIALIZED_DBS = set()
@@ -190,11 +200,21 @@ def migrate(db, path):
     return db.total_changes - before
 
 
+# One record of the ledger cannot be read (the rest can). Nothing was overwritten. Going back to a backup loses what
+# was recorded after it, so that is said with the way back.
+ROW_DAMAGED = ("案件の保存ファイルに、読めない記録があります。上書きはしていません。`ledger-backup` で自動の控えを一覧し、"
+               "壊れる前の控えへ `ledger-backup --restore <名前>` で戻せます（その控えより後の記録は無くなります）。")
+
+
 def fetch(db, table, key):
     row = db.execute(f"SELECT data FROM {table} WHERE id = ?", (key,)).fetchone()
     if not row:
-        raise ValueError(f"登録を確認してください。{key}" + (version_hint(db, key) if table == "releases" else ""))
-    return json.loads(row["data"])
+        hint = version_hint(db, key) if table == "releases" else app_hint(db, key) if table == "profiles" else ""
+        raise ValueError(f"登録を確認してください。{key}" + hint)
+    try:
+        return json.loads(row["data"])
+    except ValueError:
+        raise ValueError(ROW_DAMAGED) from None
 
 
 def id_range(prefix):
@@ -204,11 +224,20 @@ def id_range(prefix):
 
 def version_hint(db, key):
     """版のIDが要るところにアプリIDなどを渡した人へ、次に渡す値を示す。"""
-    versions = [row["id"] for row in db.execute(
-        "SELECT id FROM releases WHERE json_extract(data,'$.app')=? ORDER BY id", (key,))]
+    versions = [row["id"] + ("（アーカイブ済み）" if row["archived"] else "") for row in db.execute(
+        "SELECT id, COALESCE(json_extract(data,'$.archived'),0) AS archived FROM releases "
+        "WHERE json_extract(data,'$.app')=? ORDER BY id", (key,))]
     if versions:
         return f"　これはアプリのIDです。版のIDを指定してください: {'、'.join(versions)}"
     return "　登録済みの版のIDは `list` で確かめられます。"
+
+
+def app_hint(db, key):
+    """アプリIDが要るところに版のIDなどを渡した人へ、次に渡す値を示す。"""
+    app = str(key).split("/")[0]
+    if "/" in str(key) and db.execute("SELECT 1 FROM profiles WHERE id = ?", (app,)).fetchone():
+        return f"　これは版のIDです。アプリIDを指定してください: {app}"
+    return "　登録済みのアプリIDは `list` で確かめられます。"
 
 
 def save_config(db, table, value):

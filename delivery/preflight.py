@@ -235,7 +235,8 @@ def auth_checks(target, release):
     authentication["outcome"] = "reference_missing"
     if reference:
         authentication.update(outcome="credential_unavailable", message=
-                              "認証参照は設定済みです。案件用認証ランナーを使うか、既存の管理画面で照合してください。")
+                              "認証参照は設定済みです。案件用認証ランナーを使うか、既存の管理画面で照合してください。"
+                              + appleauth.LAUNCH_ENV_NOTE)
         if supplied and not supplied.startswith("op://"):
             authentication.update(outcome="credential_present", message=
                                   "実行環境に認証情報があります。対象アプリを照会して読み取り権限を確認してください。")
