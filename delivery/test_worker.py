@@ -4,6 +4,7 @@ What must hold: the first line says the worker is ready; every request line gets
 command does (print, read the input, start a child process, change the environment, set a signal handler, raise
 SystemExit) can corrupt an answer, swallow the next request or leak into the next request; a request cut off before its
 newline is never run."""
+from contextlib import suppress
 import inspect
 import io
 import json
@@ -448,7 +449,9 @@ class ResidentWorkerProcessTests(unittest.TestCase):
             with self.assertRaises(BrokenPipeError):
                 process.stdin.write(lines([{"args": ["list"]}]))
                 process.stdin.flush()
-            process.stdin = None
+            # close() can retry the buffered write to the deliberately broken pipe.
+            with suppress(BrokenPipeError):
+                process.stdin.close()
             process.kill()
             process.wait(timeout=30)
             process.stdout.close()
