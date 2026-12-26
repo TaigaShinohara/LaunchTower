@@ -314,9 +314,10 @@ enum SimpleStatus {
         return Coverage(passed: numbers[0], planned: numbers[1], held: held ?? heldRows, open: open ?? remaining.count - heldRows)
     }
 
-    /// 画面に出す「やること」。コマンドの名前が入っている工程の文は、ふつうの言葉に言い換える。
+    /// 画面に出す「やること」。公開の管理の工程は、読んだ結果を「記録する」と言うが、記録の操作はこのアプリに無い。
+    /// 配信エンジンの文がどう変わっても、この工程では、記録を誰に頼むかまで言い換える。
     static func plainTask(code: String, text: String) -> String {
-        guard code == "managed_publishing", text.contains("record-store-state") else { return text }
+        guard code == "managed_publishing" else { return text }
         let look = text.contains("オンにし") ? "Play Consoleの「公開の概要」で、公開の管理をオンにします。"
                                              : "Play Consoleの「公開の概要」で、公開の管理がオンかを確かめます。"
         return look + "結果の記録は、この画面からはできません。AIアシスタントに頼んで記録します（24時間有効）。"
@@ -394,6 +395,7 @@ enum SimpleStatus {
             if arguments.contains("--approve") || arguments.contains("--use-approval") {
                 return command == "submit" ? "審査に提出中" : "公開中"
             }
+            if arguments.contains("--withdraw-approval") { return "承認を取り消し中" }
             return arguments.contains("--save-approval") ? "承認を保存中" : "内容を確認中"
         case "resume":
             if arguments.contains("--store") { return "ストアを確認中" }

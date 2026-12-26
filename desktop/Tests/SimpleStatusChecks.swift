@@ -505,16 +505,23 @@ struct SimpleStatusChecks {
                == SimpleStatus.Coverage(passed: 2, planned: 4, held: 1, open: 1), "coverage: numbers from the engine win")
         expect(SimpleStatus.coverage(title: "x", remaining: [], planned: 0, passed: 0) == nil, "coverage: a plan of zero is no plan")
 
+        // いまの配信エンジンの文（コマンド名は無い）。記録の操作はこのアプリに無いので、誰に頼むかまで言い換える。
         let asked = SimpleStatus.plainTask(code: "managed_publishing",
-                                           text: "Play ConsoleのPublishing overviewで読み、record-store-state の managed_publishing に on か off を記録する（24時間有効）。")
-        expect(!asked.contains("record-store-state") && !asked.contains("managed_publishing") && asked.contains("公開の管理がオンか"),
-               "words: a command name is not shown as what to do")
+                                           text: "Play Consoleの「公開の概要」で、公開の管理がオンかオフかを読む。読んだ結果を、画面のURLと一緒に記録する（記録は24時間有効）。")
+        expect(asked == "Play Consoleの「公開の概要」で、公開の管理がオンかを確かめます。結果の記録は、この画面からはできません。AIアシスタントに頼んで記録します（24時間有効）。"
+               && !asked.contains("画面のURLと一緒に記録する"), "words: a record the app cannot make is handed to the assistant")
         let turnOn = SimpleStatus.plainTask(code: "managed_publishing",
-                                            text: "Play Consoleの「公開の概要」で公開の管理をオンにし、record-store-state の managed_publishing に on と記録し直す（24時間有効）。")
-        expect(!turnOn.contains("record-store-state") && turnOn.contains("オンにします"), "words: turning it on keeps its own instruction")
-        expect(SimpleStatus.plainTask(code: "artifact", text: "ビルドを作って記録する。") == "ビルドを作って記録する。"
-               && SimpleStatus.plainTask(code: "managed_publishing", text: "公開の管理を確かめる。") == "公開の管理を確かめる。",
-               "words: other steps, and a text without a command name, are left as they are")
+                                            text: "Play Consoleの「公開の概要」で公開の管理をオンにする。オンにしたら、オンだったことを画面のURLと一緒に記録し直す（記録は24時間有効）。")
+        expect(turnOn.hasPrefix("Play Consoleの「公開の概要」で、公開の管理をオンにします。") && turnOn.contains("AIアシスタントに頼んで記録します"),
+               "words: turning it on keeps its own instruction")
+        // 前の配信エンジンの文（コマンド名入り）も、同じ言い換えになる。
+        let old = SimpleStatus.plainTask(code: "managed_publishing",
+                                         text: "Play ConsoleのPublishing overviewで読み、record-store-state の managed_publishing に on か off を記録する（24時間有効）。")
+        expect(old == asked && !old.contains("record-store-state"), "words: a command name is not shown as what to do")
+        expect(SimpleStatus.plainTask(code: "artifact", text: "ビルドを作って記録する。") == "ビルドを作って記録する。",
+               "words: other steps are left as they are")
+        expect(SimpleStatus.workingTitle(["submit", "a/ios/1/1/production", "--withdraw-approval"], stage: nil, release: "a/ios/1/1/production")
+               == "承認を取り消し中", "words: taking an approval back is not shown as sending")
         expect(SimpleStatus.askDetail == "AIアシスタントに頼めます。文面をコピーして、自分で渡します。", "ask: the request is handed over by the person")
     }
 

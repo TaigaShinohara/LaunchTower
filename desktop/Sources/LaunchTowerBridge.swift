@@ -110,6 +110,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
     /// 表示だけだが、承認の有無を取り違えないよう、どちらも書き込みとして扱う。
     static func writesToStore(_ arguments: [String]) -> Bool {
         let command = arguments.first ?? ""
+        // 保存した承認の取り消しは、台帳だけを変える。ストアには何も送らない。
+        if ["submit", "publish"].contains(command), arguments.contains("--withdraw-approval") { return false }
         if ["submit", "publish", "upload-build", "draft", "review-draft", "review-signin", "review-contact"].contains(command) {
             return true
         }

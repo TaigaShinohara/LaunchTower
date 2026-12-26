@@ -526,7 +526,8 @@ struct BridgeAndThumbnailChecks {
             expect(LaunchTowerBridge.writesToStore(command), "store writes: \(command)")
         }
         for command in [["list"], ["status", "x"], ["store-status", "x"], ["data-safety", "x"], ["prepare", "x"],
-                        ["resume", "x", "--phase", "test", "--store"], ["verify-publication", "x"], ["start", "--screen"], ["go", "x"]] {
+                        ["resume", "x", "--phase", "test", "--store"], ["verify-publication", "x"], ["start", "--screen"], ["go", "x"],
+                        ["submit", "x", "--withdraw-approval"], ["publish", "x", "--withdraw-approval"]] {
             expect(!LaunchTowerBridge.writesToStore(command), "not a store write: \(command)")
         }
         for command in [["build", "x"], ["go", "x"], ["prepare", "x"], ["resume", "x", "--phase", "test", "--prepare"],

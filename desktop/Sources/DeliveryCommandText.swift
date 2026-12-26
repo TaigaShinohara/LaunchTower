@@ -32,31 +32,49 @@ enum DeliveryCommandText {
                 "reconciliation_required": "前に受け付けた操作と、今のストアの状態が合いません。送り直さず、公式画面で確かめてください。"][state ?? ""]
     }
 
-    /// 承認を保存した後の文。保存しただけで、まだ何も送っていないことと、この承認がいつ使われるかを伝える。
-    /// 取り消す操作は無い（内容が変わると使えなくなるだけ）ので、書かない。
+    /// 承認を保存した後の文。保存しただけで、まだ何も送っていないことと、この承認がいつ使われるか、
+    /// 気が変わったときの取り消し方（「その他の操作」）を伝える。
     static func approvalSaved(_ action: String) -> String {
         if action == "publish" {
             return "このバージョンを公開する承認を保存しました。まだ公開していません。\n"
-                + "内容が変わらない限り、この承認で公開できます。このアプリから使うときは、確認が出ます。"
+                + "内容が変わらない限り、この承認で公開できます。このアプリから使うときは、確認が出ます。\n"
+                + "使う前なら、「その他の操作」の「\(StoredApprovalConfirmation.withdrawLabel("publish"))」で取り消せます。"
         }
         return "このバージョンを審査に提出する承認を保存しました。まだ審査に提出していません。\n"
             + "内容が変わらない限り、この承認で審査に提出できます（AIアシスタントにストアまで進めるよう頼んだときも使われます）。"
-            + "このアプリから使うときは、確認が出ます。"
+            + "このアプリから使うときは、確認が出ます。\n"
+            + "使う前なら、「その他の操作」の「\(StoredApprovalConfirmation.withdrawLabel("submit"))」で取り消せます。"
+    }
+
+    /// 保存した承認を取り消した結果の文。ほかの状態では nil。ストアには何も送っていないことを言う。
+    static func approvalWithdrawn(_ action: String, state: String?) -> String? {
+        let what = action == "publish" ? "公開" : "審査への提出"
+        switch state {
+        case "approval_withdrawn":
+            return "保存した\(what)の承認を取り消しました。ストアには何も送っていません。すでに送った操作は取り消されません。\n"
+                + "もう一度進めるときは、確認票を読んで承認し直します。"
+        case "no_saved_approval":
+            return "取り消す承認はありません。このバージョンの\(what)の承認は保存されていません。"
+        default:
+            return nil
+        }
     }
 
     /// 下書きで送らなかった項目の名前（配信エンジンの DRAFT_ITEMS と同じ）。値は応答に入っていない。
     static let draftItems = [
         "review_contact": "審査の連絡先", "review_signin": "審査用のサインイン", "review_notes": "審査メモ",
         "age_rating": "年齢制限の回答", "export_compliance": "輸出コンプライアンスの回答", "categories": "カテゴリ",
-        "content_rights": "コンテンツの権利の回答", "version_terms": "公開方式", "copyright": "著作権表示", "price": "価格",
+        "content_rights": "コンテンツの権利の回答", "version_terms": "公開方法", "copyright": "著作権表示", "price": "価格",
         "app_info": "アプリ名・サブタイトル・プライバシーポリシーのURL", "release_notes": "リリースノート",
         "play_contact": "連絡先", "play_contact_email": "連絡先のメールアドレス", "play_contact_phone": "連絡先の電話番号",
         "play_contact_website": "連絡先のウェブサイト",
     ]
 
-    /// 入るまで下書きが完了にならない項目（配信エンジンの REQUIRED_DRAFT と同じ）。
+    /// 入るまで下書きが完了にならない項目。配信エンジンの REQUIRED_DRAFT から、輸出コンプライアンスを除いたもの
+    /// （ストアの画面で申告する項目で、残っていても配信エンジンは下書きを完了として扱う）。
+    /// 応答に入れ方（`left_out`）が無いとき（古い配信エンジン）だけ、この表で見分ける。
     static let requiredDraftItems: Set<String> = [
-        "review_contact", "review_signin", "age_rating", "export_compliance", "categories", "content_rights",
+        "review_contact", "review_signin", "age_rating", "categories", "content_rights",
         "version_terms", "copyright", "price",
     ]
 
@@ -80,7 +98,8 @@ enum DeliveryCommandText {
             return nil
         }
         let state = object["state"] as? String
-        let notSubmitted = "審査にはまだ提出していません。"
+        // この操作のことだけを言う。前に送った提出の結果がまだ分からないこともあるので、「まだ提出していない」とは言い切らない。
+        let notSubmitted = "この操作では、審査に提出していません。"
         switch action {
         case "upload-build":
             if state == "build_verified" {
@@ -103,13 +122,21 @@ enum DeliveryCommandText {
                 var seen = Set<String>()
                 return list.map { draftItems[$0] ?? "ほかの項目" }.filter { seen.insert($0).inserted }.joined(separator: "、")
             }
-            let required = codes.filter(requiredDraftItems.contains)
-            let others = codes.filter { !requiredDraftItems.contains($0) }
+            // 入るまで終わらない項目は、配信エンジンが名前と入れ方を言葉で返す（値も設定の名前も入っていない）。
+            // 多くはこのアプリの質問に答えると次の下書きで送られるので、「ストアの画面で入力」とは案内しない。
+            let left = (object["left_out"] as? [[String: Any]] ?? []).compactMap { row -> (item: String, title: String, how: String)? in
+                guard let item = row["item"] as? String, let title = row["title"] as? String, !title.isEmpty else { return nil }
+                // 配信エンジンが名前を知らない項目は、内部の名前がそのまま入っているので出さない。
+                return (item, title == item ? draftItems[item] ?? "ほかの項目" : title, row["how"] as? String ?? "")
+            }
+            let told = Set(left.map(\.item))
+            let required = left.isEmpty ? codes.filter(requiredDraftItems.contains) : []
+            let others = codes.filter { !told.contains($0) && !required.contains($0) }
             var lines: [String]
             switch state {
             case "draft_verified":
-                lines = [required.isEmpty ? "紹介文と画像の下書きをストアに保存し、読み戻して確かめました。"
-                                          : "紹介文と画像の下書きを、一部だけストアに保存しました。"]
+                lines = [required.isEmpty && left.isEmpty ? "紹介文と画像の下書きをストアに保存し、読み戻して確かめました。"
+                                                          : "紹介文と画像の下書きを、一部だけストアに保存しました。"]
             case "uncommitted_edit_verified":
                 lines = ["Google Playに送る内容（紹介文・画像・ビルド）をまとめ、Playの検証を通しました。まだ確定していないので、ストアの内容は変わっていません。"]
             case "console_required":
@@ -117,7 +144,18 @@ enum DeliveryCommandText {
             default:
                 return nil
             }
-            if !required.isEmpty {
+            if !left.isEmpty {
+                var seenTitles = Set<String>(), seenWays = Set<String>()
+                let titles = left.map(\.title).filter { seenTitles.insert($0).inserted }
+                let ways = left.map(\.how).filter { !$0.isEmpty && seenWays.insert($0).inserted }
+                lines.append("まだ入っていない項目: \(titles.joined(separator: "、"))。入るまで、この作業は終わりになりません。")
+                if !ways.isEmpty { lines.append("入れ方: " + ways.joined(separator: " ")) }
+                // 配信エンジンの「このアプリの残りの質問」は、この画面では「共通の回答・申告を編集…」から答える。
+                if ways.contains(where: { $0.contains("このアプリの残りの質問") }) {
+                    lines.append("「このアプリの残りの質問」は、「詳細と操作」の「共通の回答・申告を編集…」から答えます（シンプル表示では、先に「詳細」を押します）。")
+                }
+                lines.append("済んだら、もう一度下書きを保存します（ストアに入ったことを読み直します）。")
+            } else if !required.isEmpty {
                 lines.append("まだ入っていない項目: \(names(required))。入るまで、この作業は終わりになりません。"
                              + "ストアの画面で入力するか、AIアシスタントに頼みます。")
             }
@@ -135,7 +173,7 @@ enum DeliveryCommandText {
             "running": "実行中", "unknown": "結果未確定", "unconfirmed": "結果未確定",
             "requested": "依頼済み", "received": "ストアで受け付けを確認",
             "verified": "保存内容を確認済み", "rejected": "拒否", "validated": "内容をチェック済み", "failed": "失敗",
-            "approved": "承認を保存済み", "opening": "編集を開始中", "open": "編集中",
+            "approved": "承認を保存済み", "withdrawn": "取り消し済み", "opening": "編集を開始中", "open": "編集中",
             "observed": "読み取り済み", "recorded": "記録済み", "checked": "確認済み",
         ][state] ?? state
     }
@@ -198,10 +236,11 @@ struct GoReport: Decodable, Sendable {
     var summary: String { summary() }
 
     /// 画面に出す文。CLIのコマンド名も、内部のIDも出さない。
-    /// 1行目は次の一手にする（シンプル表示は1行目だけを添える）。順は、この実行で止まった作業、ビルドの前に要るもの、
-    /// 残った作業の先頭（あなたの作業が先）。何もなければ「自動でできるところまで進めました。」。
+    /// 1行目は、この実行で分かったことにする（シンプル表示は1行目だけを添える）。順は、この実行で止まった作業、
+    /// ビルドの前に要るもの。どちらもなければ「自動でできるところまで進めました。」。残った作業の先頭は1行目に出さない
+    /// （アプリ全体の一覧の先頭で、見ているバージョンの次の一手と食い違うことがある）。
     /// - Parameters:
-    ///   - viewing: 見ているバージョンのID。止まったのが同じバージョンなら、名前を省く。
+    ///   - viewing: この文を出すバージョンのID（操作を始めたときに見ていたバージョン）。止まったのが同じバージョンなら、名前を省く。
     ///   - name: バージョンのIDを、アプリ名・配信先・バージョンの言葉にする。
     func summary(viewing: String? = nil, name: (String) -> String = GoReport.scope) -> String {
         var lines: [String] = []
@@ -225,19 +264,19 @@ struct GoReport: Decodable, Sendable {
         } else if let setup {
             lines.append("先に用意するもの: \(setup.title)")
             setupLeads = true
-        } else if let next = (left?["person"] ?? []).first(where: { $0.optional != true }) {
-            lines.append("次は あなた: \(next.title)")
-        } else if let next = (left?["agent"] ?? []).first(where: { $0.optional != true }) {
-            lines.append("次は AIアシスタント: \(next.title)")
         } else {
+            // 残った作業はアプリ全体（全部のバージョン）の一覧なので、その先頭を「次は」と言わない。
+            // 見ているバージョンの次の一手は画面の題名が示す。残りは下の件数の行で伝える。
             lines.append("自動でできるところまで進めました。")
         }
         lines += reasons.dropFirst().map { "・" + $0 }
-        // ストアに書いたことは、残りの作業より前に、版ごとに出す。見ている版だけなら名前を省く。
+        // ストアへの書き込みの結果は、残りの作業より前に、版ごとに出す。見ている版だけなら名前を省く。
+        // 見出しは「書いた」と言い切らない。配信エンジンの文は「書いていません」「送った可能性があります」
+        // 「書いたかどうか分かりません」のこともある。
         let written = (releases ?? []).filter { !($0.store_written ?? []).isEmpty }
         for row in written {
             let prefix = written.count == 1 && row.id == viewing ? "" : name(row.id) + "　"
-            lines.append(prefix + "ストアに書いたこと: " + (row.store_written ?? []).joined())
+            lines.append(prefix + "ストアへの書き込み: " + (row.store_written ?? []).joined())
         }
         // ビルドの前に本人が用意するもの（サインイン・証明書）は、何なのかと手順まで出す。
         for (index, item) in (left?["person"] ?? []).filter({ $0.code == "mac_setup" }).enumerated() {
@@ -289,10 +328,11 @@ struct HandsFreeRun: Identifiable, Equatable, Sendable {
 
     static func app(of release: String) -> String { String(release.split(separator: "/").first ?? "") }
 
-    /// 公開を確認済みのバージョンか。本番のトラックで、本番の工程の先頭が完了のとき（配信エンジンの判定と同じ）。
-    /// 読めないものは、公開済みとして扱わない。
-    static func isPublished(track: String?, firstProductionState: String?) -> Bool {
-        track == "production" && firstProductionState == "complete"
+    /// 公開を確認済みのバージョンか。本番のトラックで、本番の発射台が「打ち上げ成功」（`launched`）のとき
+    /// （配信エンジンの判定と同じキー。シンプル表示の「打ち上げ成功」とも同じ読み）。公開の記録があれば、ストアで
+    /// 次のバージョンに置き換わって工程の先頭が完了でなくなった後も、公開済みのまま。読めないものは、公開済みとして扱わない。
+    static func isPublished(track: String?, productionFlight: String?) -> Bool {
+        track == "production" && productionFlight == "launched"
     }
 
     /// 自動で進める対象。同じアプリのバージョンから、公開を確認済みのものを外す。終わった版を、今のソースで点検し直さない。
@@ -470,11 +510,18 @@ struct StoredApprovalConfirmation: Identifiable, Equatable, Sendable {
     let platform: String
     /// 一覧に出す配信先の名前（「iPhone・iPad」「Google Play · 本番」など）。
     let platformTitle: String
+    /// 保存した承認を使わずに、取り消す。ストアには何も送らない。
+    var withdraw = false
 
-    var id: String { "\(releaseID)#\(action)" }
+    var id: String { "\(releaseID)#\(action)" + (withdraw ? "#withdraw" : "") }
 
     /// 確認した後に実行するコマンド。
-    var arguments: [String] { [action, releaseID, "--use-approval"] }
+    var arguments: [String] { [action, releaseID, withdraw ? "--withdraw-approval" : "--use-approval"] }
+
+    /// 取り消す操作の名前（メニューと、承認を保存した後の文で同じ言葉にする）。
+    static func withdrawLabel(_ action: String) -> String {
+        action == "publish" ? "保存した公開の承認を取り消す…" : "保存した審査への提出の承認を取り消す…"
+    }
 
     var isSubmission: Bool { action == "submit" }
 
@@ -487,12 +534,20 @@ struct StoredApprovalConfirmation: Identifiable, Equatable, Sendable {
         return "\(store)での本番公開（ストアの利用者に公開されます）"
     }
 
-    var title: String { isSubmission ? "保存した承認で審査に提出しますか？" : "保存した承認で公開しますか？" }
+    var title: String {
+        if withdraw { return isSubmission ? "保存した審査への提出の承認を取り消しますか？" : "保存した公開の承認を取り消しますか？" }
+        return isSubmission ? "保存した承認で審査に提出しますか？" : "保存した承認で公開しますか？"
+    }
 
-    var confirmLabel: String { isSubmission ? "審査に提出" : "公開する" }
+    var confirmLabel: String { withdraw ? "承認を取り消す" : (isSubmission ? "審査に提出" : "公開する") }
 
     var message: String {
-        "\(app) \(version)（ビルド \(build)）· \(platformTitle)\n送信先: \(destination)\n押すと、保存した承認を使ってすぐにストアへ送ります。"
+        if withdraw {
+            return "\(app) \(version)（ビルド \(build)）· \(platformTitle)\n"
+                + "押すと、このバージョンの保存した承認を取り消します。ストアには何も送りません。すでに送った操作は取り消されません。\n"
+                + "もう一度進めるときは、確認票を読んで承認し直します。"
+        }
+        return "\(app) \(version)（ビルド \(build)）· \(platformTitle)\n送信先: \(destination)\n押すと、保存した承認を使ってすぐにストアへ送ります。"
     }
 }
 

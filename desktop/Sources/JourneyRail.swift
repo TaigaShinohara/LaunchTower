@@ -110,6 +110,7 @@ struct JourneyActivity: Equatable {
             let action = command == "submit" ? "審査への提出" : "本番公開"
             if arguments.contains("--approve") || arguments.contains("--use-approval") { return action }
             if arguments.contains("--save-approval") { return "承認の保存" }
+            if arguments.contains("--withdraw-approval") { return "承認の取り消し" }
             return command == "submit" ? "審査に提出する内容の確認" : "本番公開の内容確認"
         }
         if ["resume", "preflight"].contains(command), arguments.contains("--store") { return "ストアの読み取り照会" }

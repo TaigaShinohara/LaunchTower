@@ -1235,7 +1235,11 @@ struct SharedDeliveryView: View {
         .alert(storedApproval?.title ?? "", isPresented: Binding(get: { storedApproval != nil },
                                                                  set: { if !$0 { storedApproval = nil } }),
                presenting: storedApproval) { item in
-            Button(item.confirmLabel) { perform(item.arguments) }
+            if item.withdraw {
+                Button(item.confirmLabel, role: .destructive) { perform(item.arguments) }
+            } else {
+                Button(item.confirmLabel) { perform(item.arguments) }
+            }
             Button("やめる", role: .cancel) {}
         } message: { item in
             Text(item.message)
@@ -2005,7 +2009,7 @@ struct SharedDeliveryView: View {
         // 公開を確認済みのバージョンは対象に入れない（配信エンジンも同じ判定で外す）。
         let ids = HandsFreeRun.targets(app: app, releases: releases.map { item in
             (item.id, HandsFreeRun.isPublished(track: item.track,
-                                               firstProductionState: item.workflow?.phases["production"]?.first?.state))
+                                               productionFlight: item.workflow?.flight?["production"]?.state))
         })
         return HandsFreeRun(app: app, name: aliases[release.id] ?? release.app, toStore: toStore, targets: ids)
     }
@@ -2527,9 +2531,16 @@ struct SharedDeliveryView: View {
                 // ストアへすぐ送るので、メニュー1回では実行しない。アプリ名・版・送信先を示す確認を挟む。
                 if (release.operations ?? []).contains(where: { $0.action == "authorization-submit" && $0.state == "approved" }) {
                     Button("保存した承認で審査に提出…") { storedApproval = confirmation(release, action: "submit") }
+                    // 取り消しはストアに何も送らないが、承認が消えるので、同じく確認を挟む。
+                    Button(StoredApprovalConfirmation.withdrawLabel("submit")) {
+                        storedApproval = confirmation(release, action: "submit", withdraw: true)
+                    }
                 }
                 if release.platform != "android", (release.operations ?? []).contains(where: { $0.action == "authorization-publish" && $0.state == "approved" }) {
                     Button("保存した承認で公開する…") { storedApproval = confirmation(release, action: "publish") }
+                    Button(StoredApprovalConfirmation.withdrawLabel("publish")) {
+                        storedApproval = confirmation(release, action: "publish", withdraw: true)
+                    }
                 }
                 Button("審査と公開の状況を取得") { perform(["store-status", release.id]) }
                 if release.platform != "android" {
@@ -2541,10 +2552,10 @@ struct SharedDeliveryView: View {
         .fixedSize()
     }
 
-    private func confirmation(_ release: SharedRelease, action: String) -> StoredApprovalConfirmation {
+    private func confirmation(_ release: SharedRelease, action: String, withdraw: Bool = false) -> StoredApprovalConfirmation {
         StoredApprovalConfirmation(releaseID: release.id, action: action, app: aliases[release.id] ?? release.app,
                                    version: release.version, build: release.build, platform: release.platform,
-                                   platformTitle: release.platformTitle)
+                                   platformTitle: release.platformTitle, withdraw: withdraw)
     }
 
     @ViewBuilder private func checkResults(_ release: SharedRelease) -> some View {
@@ -2911,13 +2922,17 @@ struct SharedDeliveryView: View {
                     for row in report.releases ?? [] { reports[row.id] = row }
                     stopped = (report.releases ?? []).contains { !$0.reasons.isEmpty }
                     personTurn = (report.left?["person"] ?? []).contains { $0.optional != true }
-                    message = report.summary(viewing: selectedID, name: { releaseName($0) })
+                    // 文は、操作を始めたときに見ていた版の上に出す。名前を省くかどうかも、その版で決める
+                    // （実行中に別の版へ切り替えても、別の版の結果が名前なしで出ない）。
+                    message = report.summary(viewing: messageRelease, name: { releaseName($0) })
                 } else if arguments[0] == "verify-publication" {
                     message = decoded.error ?? decoded.message
                 } else if ["store-status", "review-draft", "draft", "upload-build"].contains(arguments[0]) ||
                             (["submit", "publish"].contains(arguments[0]) && decoded.error == nil) {
                     // 応答の中身（JSON）は画面に出さない。知らない形のときだけ、結果を確かめる場所を伝える。
                     message = decoded.error ?? DeliveryCommandText.sendingResult(arguments[0], state: decoded.state)
+                        ?? (arguments.contains("--withdraw-approval")
+                            ? DeliveryCommandText.approvalWithdrawn(arguments[0], state: decoded.state) : nil)
                         ?? DeliveryCommandText.storeResult(arguments[0], response: first)
                         ?? "処理は終わりましたが、結果を読み取れませんでした。「ストアの状態を確認」か、ストアの公式画面で確かめてください。"
                 }

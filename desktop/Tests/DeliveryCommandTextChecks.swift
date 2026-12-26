@@ -206,18 +206,31 @@ struct DeliveryCommandTextChecks {
                "go: the version being viewed is not named again")
         expect(first(report.summary(viewing: "a/android/1/1/closed", name: { _ in "A　Google Play　1（ビルド 1）" }))
                == "A　Google Play　1（ビルド 1）　止まった作業　ビルドできません", "go: another version is named in the screen's words")
-        // 止まっていない作業（順番前、あなたの番）は「止まった作業」と呼ばない。1行目は残った作業の先頭。
+        // 止まっていない作業（順番前、あなたの番）は「止まった作業」と呼ばない。残った作業はアプリ全体の一覧なので、
+        // その先頭を1行目で「次は」と言わない（見ているバージョンの題名の次の一手と食い違う）。件数の行で伝える。
         let waiting = try JSONDecoder().decode(GoReport.self, from: Data(#"""
         {"releases":[{"id":"a/android/1/3/closed","stops":["対象ビルドのテスト配信が未確認です。"],"progress":[{"check":"source","outcome":"checked"}]}],
          "left":{"person":[{"code":"x","title":"任意","optional":true},{"code":"distribution","title":"テスト配信","optional":false}],
                  "agent":[{"code":"metadata","title":"紹介文","optional":false}]}}
         """#.utf8))
-        expect(first(waiting.summary) == "次は あなた: テスト配信" && !waiting.summary.contains("止まった作業")
-               && !waiting.summary.contains("a/android"), "go: a step that only waits is the next step, not a stop")
+        expect(first(waiting.summary) == "自動でできるところまで進めました。" && !waiting.summary.contains("止まった作業")
+               && !waiting.summary.contains("次は") && waiting.summary.contains("あなたの作業 1件: テスト配信")
+               && !waiting.summary.contains("a/android"), "go: a step that only waits is not a stop, and is not called the next step")
         let agent = try JSONDecoder().decode(GoReport.self, from: Data(#"""
         {"left":{"person":[],"agent":[{"code":"metadata","title":"紹介文","optional":false}]}}
         """#.utf8))
-        expect(first(agent.summary) == "次は AIアシスタント: 紹介文", "go: without the person's work, the agent's comes first")
+        expect(first(agent.summary) == "自動でできるところまで進めました。" && !agent.summary.contains("次は")
+               && agent.summary.contains("AIアシスタントの作業 1件: 紹介文"), "go: the agent's work is counted, not called the next step")
+        // iOS と Android があるアプリ: 残った作業の先頭が別のバージョンのものでも、見ているバージョンの上で「次は」と言わない。
+        let twoVersions = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"releases":[{"id":"a/ios/1/1/production","progress":[{"check":"source","outcome":"checked"}]},
+                     {"id":"a/android/1/1/closed","progress":[{"check":"source","outcome":"checked"}]}],
+         "left":{"person":[{"code":"account","title":"アカウント・権限","optional":false}],
+                 "agent":[{"code":"metadata","title":"紹介文を用意する","optional":false}]}}
+        """#.utf8))
+        expect(first(twoVersions.summary(viewing: "a/ios/1/1/production")) == "自動でできるところまで進めました。"
+               && !twoVersions.summary(viewing: "a/ios/1/1/production").contains("次は"),
+               "go: the first line does not name another version's work as the next step")
         // 署名に要るものだけが残るときも、1行目にその題が出る（シンプル表示は1行目だけを出す）。
         expect(first(setup.summary) == "先に用意するもの: 証明書"
                && setup.summary.components(separatedBy: "先に用意するもの: 証明書").count == 2, "go: what signing needs leads, once")
@@ -243,7 +256,7 @@ struct DeliveryCommandTextChecks {
     static func checkEngineResults() throws {
         func first(_ text: String) -> String { String(text.split(separator: "\n").first ?? "") }
         let id = "a/ios/1/1/production"
-        // ストアに書いたことは、残りの作業より前に出す。見ている版だけなら名前を省く。
+        // ストアへの書き込みの結果は、残りの作業より前に出す。見ている版だけなら名前を省く。
         let wrote = try JSONDecoder().decode(GoReport.self, from: Data(#"""
         {"state":"in_progress","releases":[{"id":"a/ios/1/1/production","store_written":["ビルド 1 は送信済みです。","掲載の下書きを保存しました。"],
           "progress":[{"check":"apple_draft","outcome":"draft_verified","skipped":["review_notes"]}]}],
@@ -252,20 +265,34 @@ struct DeliveryCommandTextChecks {
         """#.utf8))
         let text = wrote.summary(viewing: id)
         let lines = text.components(separatedBy: "\n")
-        expect(lines.first == "次は あなた: 契約", "results: the next step still leads")
-        expect(lines.dropFirst().first == "ストアに書いたこと: ビルド 1 は送信済みです。掲載の下書きを保存しました。",
+        expect(lines.first == "自動でできるところまで進めました。", "results: the first line says what this run did")
+        expect(lines.dropFirst().first == "ストアへの書き込み: ビルド 1 は送信済みです。掲載の下書きを保存しました。",
                "results: what was written to the store comes before what is left (\(text))")
-        expect((lines.firstIndex { $0.hasPrefix("ストアに書いたこと") } ?? 99) < (lines.firstIndex { $0.hasPrefix("あなたの作業") } ?? -1),
+        expect((lines.firstIndex { $0.hasPrefix("ストアへの書き込み") } ?? 99) < (lines.firstIndex { $0.hasPrefix("あなたの作業") } ?? -1),
                "results: written lines precede the counts")
         expect(wrote.summary(viewing: "a/android/1/1/closed", name: { _ in "A　iPhone　1（ビルド 1）" })
-                .contains("A　iPhone　1（ビルド 1）　ストアに書いたこと: "), "results: another version is named")
+                .contains("A　iPhone　1（ビルド 1）　ストアへの書き込み: "), "results: another version is named")
+        // 文を出す版が決まっていないとき（nil）は、どの版のことかを必ず言う。
+        expect(wrote.summary(viewing: nil, name: { _ in "A　iPhone　1（ビルド 1）" })
+                .contains("A　iPhone　1（ビルド 1）　ストアへの書き込み: "), "results: without a version to show it on, the version is named")
+        // 送ったかもしれない審査への提出: 配信エンジンの文をそのまま出す。見出しで「書いた」と言い切らず、
+        // この画面の言葉で「提出していません」とも足さない。
+        let doubt = try JSONDecoder().decode(GoReport.self, from: Data(#"""
+        {"state":"unconfirmed","releases":[{"id":"a/ios/1/1/production",
+          "store_written":["審査への提出を送った可能性があります。送り直さず、ストアで確かめてください。"],
+          "progress":[{"check":"submit","outcome":"unconfirmed","message":"ストアの読み戻しに失敗しました。"}]}],
+         "left":{"person":[],"agent":[],"store":[]}}
+        """#.utf8)).summary(viewing: id)
+        expect(doubt.contains("ストアへの書き込み: 審査への提出を送った可能性があります。送り直さず、ストアで確かめてください。")
+               && !doubt.contains("提出していません") && !doubt.contains("ストアに書いたこと"),
+               "results: a submission that may have been sent is not said as written, nor as not submitted (\(doubt))")
         expect(lines.last == "公開を確認済みのバージョン 1件は、対象から外しました。" && !text.contains("0.9/7"),
                "results: published versions left out are counted, without their IDs")
         expect(wrote.releases?.first?.progress?.first?.skipped == ["review_notes"] && wrote.releases?.first?.progress?.first?.check == "apple_draft",
                "results: the new keys of a progress row are read")
         // 古い出力（足したキーが無い）も読める。
         let old = try JSONDecoder().decode(GoReport.self, from: Data(#"{"releases":[{"id":"a/ios/1/1/production","progress":[{"outcome":"checked"}]}]}"#.utf8))
-        expect(old.releases?.first?.store_written == nil && old.skipped_published == nil && !old.summary.contains("ストアに書いたこと"),
+        expect(old.releases?.first?.store_written == nil && old.skipped_published == nil && !old.summary.contains("ストアへの書き込み"),
                "results: an answer without the new keys still reads")
         // 公開を確認済みのバージョンだけのアプリ。コマンド名（update）は出さない。
         let done = try JSONDecoder().decode(GoReport.self, from: Data(#"""
@@ -299,11 +326,13 @@ struct DeliveryCommandTextChecks {
         expect(!wrote.summary.contains("あとで答える質問に答える"), "results: the questions are answered from the button that exists")
 
         // 自動で進める対象から、公開を確認済みのバージョンを外す（配信エンジンと同じ判定）。
-        expect(HandsFreeRun.isPublished(track: "production", firstProductionState: "complete"), "targets: published")
-        expect(!HandsFreeRun.isPublished(track: "production", firstProductionState: "ready")
-               && !HandsFreeRun.isPublished(track: "closed", firstProductionState: "complete")
-               && !HandsFreeRun.isPublished(track: "production", firstProductionState: nil)
-               && !HandsFreeRun.isPublished(track: nil, firstProductionState: "complete"),
+        // 判定は本番の発射台の「打ち上げ成功」。公開の記録があれば、工程の先頭が完了でなくなっても（ストアで次の
+        // バージョンに置き換わった後など）公開済みのまま。
+        expect(HandsFreeRun.isPublished(track: "production", productionFlight: "launched"), "targets: published")
+        expect(!HandsFreeRun.isPublished(track: "production", productionFlight: "countdown")
+               && !HandsFreeRun.isPublished(track: "closed", productionFlight: "launched")
+               && !HandsFreeRun.isPublished(track: "production", productionFlight: nil)
+               && !HandsFreeRun.isPublished(track: nil, productionFlight: "launched"),
                "targets: anything that cannot be read as published stays a target")
         let targets = HandsFreeRun.targets(app: "a", releases: [("a/ios/2/9/production", false), ("a/ios/1/1/production", true),
                                                                  ("a/android/2/9/closed", false), ("b/ios/1/1/production", false)])
@@ -335,7 +364,7 @@ struct DeliveryCommandTextChecks {
 
         func result(_ action: String, _ json: String) -> String? { DeliveryCommandText.storeResult(action, response: Data(json.utf8)) }
         let verified = result("upload-build", #"{"state":"build_verified","build":"7","remote":{"state":"PREPARE_FOR_SUBMISSION"}}"#) ?? ""
-        expect(verified.contains("ストアで確かめました") && verified.contains("審査にはまだ提出していません"), "result: a verified build")
+        expect(verified.contains("ストアで確かめました") && verified.contains("この操作では、審査に提出していません"), "result: a verified build")
         expect(result("upload-build", #"{"state":"processing","build":"7"}"#)?.contains("処理が終わるのを待っています") == true, "result: a build being processed")
         let whole = result("draft", #"{"state":"draft_verified","localizations":["ja"],"screenshots":3}"#) ?? ""
         expect(whole.hasPrefix("紹介文と画像の下書きをストアに保存し、読み戻して確かめました。") && !whole.contains("項目"), "result: a whole draft")
@@ -344,11 +373,37 @@ struct DeliveryCommandTextChecks {
           {"item":"review_contact","reason":"認証ランナー経由で環境変数に渡してください。 変数: LAUNCHTOWER_REVIEW_CONTACT_EMAIL"},
           {"item":"review_signin","reason":"x"},{"item":"release_notes","reason":"y"},{"item":"unknown_code","reason":"z"}]}
         """#) ?? ""
+        // 入れ方（left_out）が無い応答（古い配信エンジン）は、今までの文のまま。
         expect(partial.hasPrefix("紹介文と画像の下書きを、一部だけストアに保存しました。")
                && partial.contains("まだ入っていない項目: 審査の連絡先、審査用のサインイン。")
                && partial.contains("ストアの画面で入力するか、AIアシスタントに頼みます。")
                && partial.contains("送っていない項目: リリースノート、ほかの項目。"),
                "result: what a draft could not send is named, with the way forward (\(partial))")
+        // 入れ方が付いた応答は、その言葉で案内する。このアプリの質問に答える項目を「ストアの画面で入力」と言わない。
+        let told = result("draft", #"""
+        {"state":"draft_verified","skipped":[{"item":"categories","reason":"x"},{"item":"price","reason":"x"},
+          {"item":"export_compliance","reason":"x"},{"item":"release_notes","reason":"y"}],
+         "left_out":[{"item":"categories","title":"App Storeのカテゴリ","how":"このアプリの残りの質問で「App Storeのカテゴリ」に答える。"},
+                     {"item":"price","title":"価格","how":"このバージョンの価格を決める。"},
+                     {"item":"brand_new","title":"brand_new","how":"このバージョンの設定で、この項目を決める。"}],
+         "message":"掲載の下書きは一部だけ保存しました。"}
+        """#) ?? ""
+        expect(told.hasPrefix("紹介文と画像の下書きを、一部だけストアに保存しました。")
+               && told.contains("まだ入っていない項目: App Storeのカテゴリ、価格、ほかの項目。入るまで、この作業は終わりになりません。")
+               && told.contains("入れ方: このアプリの残りの質問で「App Storeのカテゴリ」に答える。 このバージョンの価格を決める。")
+               && told.contains("「このアプリの残りの質問」は、「詳細と操作」の「共通の回答・申告を編集…」から答えます")
+               && told.contains("済んだら、もう一度下書きを保存します") && !told.contains("ストアの画面で入力するか")
+               && !told.contains("brand_new")
+               && told.contains("送っていない項目: 輸出コンプライアンスの回答、リリースノート。要るときは、ストアの画面で入力します。")
+               && told.hasSuffix("この操作では、審査に提出していません。"),
+               "result: what is left is told with the engine's own way in (\(told))")
+        // 輸出コンプライアンスだけが残った下書きは、配信エンジンと同じく完了として言う。
+        let exportOnly = result("draft", #"{"state":"draft_verified","skipped":[{"item":"export_compliance","reason":"x"}]}"#) ?? ""
+        expect(exportOnly.hasPrefix("紹介文と画像の下書きをストアに保存し、読み戻して確かめました。")
+               && !exportOnly.contains("終わりになりません") && exportOnly.contains("送っていない項目: 輸出コンプライアンスの回答。"),
+               "result: export compliance alone does not keep the draft open (\(exportOnly))")
+        expect(!DeliveryCommandText.requiredDraftItems.contains("export_compliance")
+               && DeliveryCommandText.draftItems["version_terms"] == "公開方法", "result: the engine's rule and word")
         for raw in ["LAUNCHTOWER", "環境変数", "{", "review_contact", "state"] {
             expect(!partial.contains(raw) && !verified.contains(raw), "result: no \(raw) on the screen")
         }
@@ -371,9 +426,30 @@ struct DeliveryCommandTextChecks {
         // 承認の保存の後は、まだ送っていないことと、いつ使われるかを言う。
         let saved = DeliveryCommandText.approvalSaved("submit")
         expect(saved.contains("まだ審査に提出していません") && saved.contains("内容が変わらない限り") && saved.contains("AIアシスタント")
-               && saved.contains("確認が出ます") && !saved.contains("取り消"), "approval: saving says it is not sent, and when it is used")
+               && saved.contains("確認が出ます") && saved.contains("使う前なら、「その他の操作」の「保存した審査への提出の承認を取り消す…」で取り消せます。"),
+               "approval: saving says it is not sent, when it is used, and how to take it back")
         let publish = DeliveryCommandText.approvalSaved("publish")
-        expect(publish.contains("まだ公開していません") && !publish.contains("審査に提出"), "approval: a saved publish approval speaks of publishing")
+        expect(publish.contains("まだ公開していません") && !publish.contains("審査に提出")
+               && publish.contains("「保存した公開の承認を取り消す…」で取り消せます。"), "approval: a saved publish approval speaks of publishing")
+        // 取り消しは、確認を挟んでから。ストアには何も送らないことを、前にも後にも言う。
+        let takeBack = StoredApprovalConfirmation(releaseID: id, action: "submit", app: "A", version: "1", build: "7", platform: "ios",
+                                                  platformTitle: "iPhone", withdraw: true)
+        let use = StoredApprovalConfirmation(releaseID: id, action: "submit", app: "A", version: "1", build: "7", platform: "ios",
+                                             platformTitle: "iPhone")
+        expect(takeBack.arguments == ["submit", id, "--withdraw-approval"] && use.arguments == ["submit", id, "--use-approval"]
+               && takeBack.id != use.id, "withdraw: its own command, never the one that sends")
+        expect(takeBack.title == "保存した審査への提出の承認を取り消しますか？" && takeBack.confirmLabel == "承認を取り消す"
+               && takeBack.message.contains("A 1（ビルド 7）· iPhone") && takeBack.message.contains("ストアには何も送りません")
+               && takeBack.message.contains("すでに送った操作は取り消されません") && !takeBack.message.contains("すぐにストアへ送ります")
+               && use.message.contains("すぐにストアへ送ります") && use.confirmLabel == "審査に提出",
+               "withdraw: the confirmation says what happens, and using an approval reads as before")
+        let gone = DeliveryCommandText.approvalWithdrawn("submit", state: "approval_withdrawn") ?? ""
+        expect(gone.contains("保存した審査への提出の承認を取り消しました。") && gone.contains("ストアには何も送っていません")
+               && gone.contains("承認し直します"), "withdraw: the result says nothing was sent")
+        expect(DeliveryCommandText.approvalWithdrawn("publish", state: "no_saved_approval") == "取り消す承認はありません。このバージョンの公開の承認は保存されていません。"
+               && DeliveryCommandText.approvalWithdrawn("submit", state: "received") == nil
+               && DeliveryCommandText.approvalWithdrawn("submit", state: nil) == nil, "withdraw: nothing to take back, and other states")
+        expect(DeliveryCommandText.operationStatus("withdrawn") == "取り消し済み", "withdraw: the history says it in our words")
     }
 
     /// 画面と同梱ファイルが、直した書き方に戻っていないこと。
@@ -406,7 +482,19 @@ struct DeliveryCommandTextChecks {
         expect(!view.contains("String(decoding: first, as: UTF8.self)") && view.contains("DeliveryCommandText.storeResult(arguments[0], response: first)"),
                "screen: a store answer is never shown as JSON")
         expect(view.contains("DeliveryCommandText.approvalSaved(arguments[0])"), "screen: saving an approval says when it is used")
-        expect(view.contains("HandsFreeRun.targets(app: app") && view.contains("phases[\"production\"]?.first?.state"),
+        expect(view.contains("report.summary(viewing: messageRelease, name:") && !view.contains("report.summary(viewing: selectedID"),
+               "screen: a run's result omits the name only of the version it is shown on")
+        expect(view.contains("storedApproval = confirmation(release, action: \"submit\", withdraw: true)")
+               && view.contains("storedApproval = confirmation(release, action: \"publish\", withdraw: true)")
+               && view.contains("DeliveryCommandText.approvalWithdrawn(arguments[0], state: decoded.state)")
+               && !view.contains("perform([\"submit\", release.id, \"--withdraw-approval\"])"),
+               "screen: taking an approval back goes through a confirmation, and says its result")
+        // 直前の操作の名前は「承認の取り消し」。「審査に提出する内容の確認」とは出さない。
+        expect(try read("Sources/JourneyRail.swift")
+                .contains("if arguments.contains(\"--withdraw-approval\") { return \"承認の取り消し\" }"),
+               "screen: the last operation is named as taking an approval back")
+        expect(view.contains("HandsFreeRun.targets(app: app")
+               && view.contains("productionFlight: item.workflow?.flight?[\"production\"]?.state"),
                "screen: published versions are left out of the hands-free run")
         // 公開ページの連絡先は、その1回の呼び出しにだけ渡す。保存する場所（UserDefaults・AppStorage）に入れない。
         if let from = view.range(of: "private struct PublicPagesForm: View {") {
