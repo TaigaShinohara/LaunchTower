@@ -21,6 +21,8 @@
         "dp"
       ],
       "fix": "Always define text sizes in sp (scale-independent pixels) rather than dp to allow the system font scaling to work correctly.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.android.com/training/multiscreen/screendensities",
       "verified_on": "2026-12-24",
       "source_note": "The page says to set text sizes in sp, which resize with the user's preferred text size, and never to use sp for layout sizes. This is a recommendation. The page does not call it a Google Play rejection rule."
@@ -38,6 +40,8 @@
         "Color(0xFF"
       ],
       "fix": "Reference semantic colors or color resources so the app automatically respects high contrast themes.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.android.com/guide/topics/ui/accessibility/apps",
       "verified_on": "2026-12-24",
       "source_note": "The page recommends a contrast ratio of at least 4.5:1 for small text and 3:1 for large text. It does not ask for theme attributes, which is this playbook's way to get there. This is a recommendation. The page does not call it a Google Play rejection rule."
@@ -56,6 +60,8 @@
         "48.dp"
       ],
       "fix": "Ensure all interactive elements have a minimum touch target area of 48dp x 48dp by using padding, minWidth, and minHeight.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.android.com/guide/topics/ui/accessibility/apps",
       "verified_on": "2026-12-24",
       "source_note": "The page recommends a touch target of at least 48dp by 48dp for each interactive element. This is a recommendation. The page does not call it a Google Play rejection rule."
@@ -72,6 +78,8 @@
         "importantForAccessibility"
       ],
       "fix": "Provide meaningful contentDescription values for all informative images and interactive views, and ensure importantForAccessibility is set correctly.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.android.com/guide/topics/ui/accessibility/apps",
       "verified_on": "2026-12-24",
       "source_note": "The page asks for a contentDescription that describes each meaningful element. This is a recommendation. The page does not call it a Google Play rejection rule."
@@ -94,6 +102,8 @@
         "account deletion"
       ],
       "fix": "Provide in app account deletion and set a public data deletion URL in the Play Console listing.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/10144311",
       "verified_on": "2026-12-24",
       "source_note": "The User Data policy requires a readily discoverable way to start account deletion both inside the app and outside it, with the web link entered in the Play Console field, when users can create an account in the app. Freezing an account does not count."
@@ -117,6 +127,8 @@
         "delete AD_ID"
       ],
       "fix": "Declare the AD_ID permission in AndroidManifest.xml and handle user opt-out or deletion requests in full compliance with Google Play policy.",
+      "added": "2026-07-26",
+      "last_changed": "2026-12-10",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/6048248",
       "verified_on": "2026-12-24",
       "source_note": "The page requires apps that target Android 13 or higher to declare the AD_ID permission, and says the ID becomes zeros when the user deletes it. It does not ask for an opt-out inside the app, which is this playbook's advice."
@@ -135,6 +147,8 @@
         "createPackageContext"
       ],
       "fix": "Ship all code in the package. Server side changes must be data, not executable code.",
+      "added": "2026-06-06",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16559646",
       "verified_on": "2026-12-24",
       "source_note": "The Device and Network Abuse policy bars downloading executable code such as dex, JAR or .so files from a source other than Google Play. Code that runs in a virtual machine or interpreter with only indirect access to Android APIs, such as JavaScript in a webview, is exempt."
@@ -158,6 +172,8 @@
         "Health Connect"
       ],
       "fix": "Declare Health Connect permissions, complete the console Health Connect form, and cover the health data in the privacy policy.",
+      "added": "2026-07-26",
+      "last_changed": "2026-12-24",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "The policy limits Health Connect to approved use cases, asks for a declaration form in Play Console, and requires a comprehensive privacy policy. It does not say that the privacy policy has to be a separate, health-only document."
@@ -178,6 +194,8 @@
         "allowBackup=\"false\""
       ],
       "fix": "Disable backups with allowBackup=\"false\", or configure dataExtractionRules / fullBackupContent to exclude sensitive credentials and SQLite databases.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.android.com/privacy-and-security/risks/backup-best-practices",
       "verified_on": "2026-12-24",
       "source_note": "This is a security recommendation, not a Google Play rejection rule. The page recommends excluding particularly sensitive data from backups or requiring end-to-end encryption. It also says the standard backup system encrypts data in transit and at rest."
@@ -194,6 +212,8 @@
         "TYPE_APPLICATION_OVERLAY"
       ],
       "fix": "Remove overlay abuse. The overlay plus accessibility combination is a strong malware signal Google enforces against.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "The policy names SYSTEM_ALERT_WINDOW as an example of a special permission that the user grants in system settings, and bars using permissions in violation of the malware policy. It does not mention tapjacking or the combination with accessibility, which is this playbook's reading."
@@ -209,6 +229,8 @@
         "QUERY_ALL_PACKAGES"
       ],
       "fix": "Declare specific packages with a queries element, or qualify for a permitted use case.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "The policy restricts QUERY_ALL_PACKAGES to cases where awareness of any and all apps is required for the app to function, bars it when targeted queries are enough, and asks for a declaration form."
@@ -232,6 +254,8 @@
         "shouldShowRequestPermissionRationale"
       ],
       "fix": "Check permissions dynamically at runtime, show a clear rationale if denied, and handle denials gracefully.",
+      "added": "2026-07-26",
+      "last_changed": "2026-12-12",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "The policy asks for requests in context so that users understand the reason, and for a reasonable effort to accommodate users who decline. It does not require a particular rationale screen or API."
@@ -254,6 +278,8 @@
         "photo_picker"
       ],
       "fix": "Use the Android photo picker for one-off selection. Keep broad access only for a core gallery-style feature and complete the Photo and Video Permissions declaration in Play Console. Reference https://support.google.com/googleplay/android-developer/answer/14115180",
+      "added": "2026-09-13",
+      "last_changed": "2026-09-13",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "For apps that target Android 13 or higher, the policy allows READ_MEDIA_IMAGES and READ_MEDIA_VIDEO only if system pickers are not sufficient for core functionality, and asks for a Play Console declaration."
@@ -288,6 +314,8 @@
         "requestConsent"
       ],
       "fix": "Provide a prominent in-app disclosure before collecting sensitive personal data, and obtain explicit user consent.",
+      "added": "2026-07-26",
+      "last_changed": "2026-09-13",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/10144311",
       "verified_on": "2026-12-24",
       "source_note": "The User Data policy requires an in-app disclosure right before the consent request, and an affirmative user action, when the data use may not be within the reasonable expectation of the user."
@@ -314,6 +342,8 @@
         "moderation"
       ],
       "fix": "Add a zero tolerance EULA, content filtering, in app reporting, user blocking, published contact information, and a process that acts on reports and Apple notices in a timely way. Remediate every violation Apple identifies, because failing to remediate after notice may breach the Developer Code of Conduct. Source. real Apple Safety 1.2 rejection email, and https://developer.apple.com/news/?id=92th7e5i.",
+      "added": "2026-06-06",
+      "last_changed": "2026-10-17",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 1.2 lists filtering, a way to report with timely responses, blocking, and published contact information, and says egregious or repeated behavior is grounds for immediate removal. It gives no number of hours."
@@ -332,6 +362,8 @@
         "iCloud"
       ],
       "fix": "Deploy the CloudKit schema and containers to production before submitting. Source. lukylab checklist.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.1(a) asks for a final version that was tested on a device, with the back-end service turned on. It does not name CloudKit, so the schema check is this playbook's reading."
@@ -352,6 +384,8 @@
         "DEBUG_BYPASS"
       ],
       "fix": "Hide debug and test features behind a debug only compile flag so they never ship in production. Source. lukylab checklist.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.1(a) asks for a final version, and 2.5.19 bars hidden, dormant or undocumented features. Neither names debug menus, so this is the playbook's reading of both."
@@ -371,6 +405,8 @@
         "Firebase Auth"
       ],
       "fix": "Add a working demo account and a live test path to the Notes for Review field before submission.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.1(a) asks for demo account info and a running back-end service when the app includes a login. A built-in demo mode needs prior approval by Apple."
@@ -391,6 +427,8 @@
         "example.com"
       ],
       "fix": "Replace all placeholder text and assets with real content before submission.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.1(a) says placeholder text, empty websites and other temporary content should be scrubbed before submission."
@@ -404,6 +442,8 @@
       "detection": "New submission review notes omit one of the six sections. Screen recording on a physical device, app purpose, access instructions and test credentials, external services list, regional differences, and regulated industry documentation.",
       "signals": [],
       "fix": "Fill all six review notes sections using templates/REVIEW-NOTES-TEMPLATE.md. Source. truongduy2611 review_notes rules.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.1 asks for final metadata, a demo account or demo mode where there is a login, and an explanation in the review notes for in-app purchases the reviewer cannot reach. It does not list six sections. The six come from this playbook's template."
@@ -424,6 +464,8 @@
         "http://"
       ],
       "fix": "Point the release build at the live production backend and confirm it stays up during review.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.1(a) asks for fully functional URLs and a back-end service that is turned on. It does not name staging or localhost addresses, which App Review may be unable to reach."
@@ -437,6 +479,8 @@
       "detection": "Manual check. The updated age rating questions (13 plus, 16 plus, 18 plus) must be answered by 31 January 2026 to submit updates.",
       "signals": [],
       "fix": "Answer the updated age rating questionnaire in App Store Connect for every app.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/support/upcoming-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The page asks for responses to the updated age rating questions by 31 January 2026 to avoid an interruption when submitting updates. It does not list the new ratings, which are in App Store Connect Help."
@@ -454,6 +498,8 @@
         "download on the Play Store"
       ],
       "fix": "Remove references to other platforms and marketplaces from the app and metadata.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.3.10 bars names, icons and imagery of other mobile platforms or alternative app marketplaces in the app or its metadata, unless there is specific, approved interactive functionality."
@@ -474,6 +520,8 @@
         "stay tuned"
       ],
       "fix": "Describe only what the build does today. Remove coming soon and future feature promises from the listing.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.3.1(a) bars promoting content or services that the app does not actually offer. It does not name the words coming soon or beta."
@@ -492,6 +540,8 @@
         "fix for ios bug"
       ],
       "fix": "Remove negative references to Apple and iOS bugs from the listing copy.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "No guideline on this page names criticism of Apple or a mention of an iOS bug. The nearest is 2.3.10, which asks for metadata focused on the app and without irrelevant information. The check itself mirrors fastlane precheck, which is not an Apple source."
@@ -505,6 +555,8 @@
       "detection": "Manual metadata check. The app preview video wraps the app in a device frame instead of showing the app full screen.",
       "signals": [],
       "fix": "Capture the preview video full screen from the device, without a device frame overlay.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.3.4 says previews may only use video screen captures of the app itself, with narration and overlays allowed. It does not name device frames, so that part is this playbook's reading."
@@ -521,6 +573,8 @@
         ".entitlements"
       ],
       "fix": "Remove any entitlement the app does not actively use. Cross check each entitlement against real code usage. Source. truongduy2611 unused_entitlements rule.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.4.5(i) requires sandboxing and only the appropriate macOS APIs for data stored by other apps. It does not mention unused entitlements, which is this playbook's reading."
@@ -538,6 +592,8 @@
         "performSelector hidden"
       ],
       "fix": "Use only documented public APIs and current frameworks.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.5.1 says apps may only use public APIs, and asks developers to phase out deprecated features, frameworks and technologies."
@@ -563,6 +619,8 @@
         "in app purchase"
       ],
       "fix": "Route all digital goods through StoreKit in app purchase unless the app is a documented exempt category.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 3.1.1 requires in-app purchase to unlock features or functionality. The exceptions are in 3.1.1(a) and 3.1.3, including the United States storefront."
@@ -576,6 +634,8 @@
       "detection": "Manual paywall check. An annual subscription shows a small per month figure large and the actual billed total small.",
       "signals": [],
       "fix": "Show the actual amount the user will be charged at least as prominently as any per month figure. Source. truongduy2611 misleading_pricing rule.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/subscriptions/",
       "verified_on": "2026-12-24",
       "source_note": "The page says the amount that will be billed must be the most prominent pricing element, and a broken-down price must sit in a subordinate position and size."
@@ -613,6 +673,7 @@
       ],
       "fix": "Link the Terms of Use, your own or Apple's standard EULA at https://www.apple.com/legal/internet-services/itunes/dev/stdeula/, and the Privacy Policy from inside the app, for example on the subscription screen.",
       "added": "2026-11-25",
+      "last_changed": "2026-11-25",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 3.1.2(c) asks developers to clearly communicate the requirements in Schedule 2 of the Apple Developer Program License Agreement. The wording about links is in that agreement, not on this page."
@@ -633,6 +694,8 @@
         "privaterelay.appleid.com"
       ],
       "fix": "Use the name and email from the Apple credential, do not re ask, use the standard SIWA button, keep SIWA at least as prominent as other logins, and accept private relay emails. Source. truongduy2611 sign_in_with_apple rule.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple",
       "verified_on": "2026-12-24",
       "source_note": "The page says to make the button no smaller than other sign-in buttons and visible without scrolling, to avoid asking for a personal email when a relay address was supplied, and not to ask for a password. This is design guidance and names no guideline number."
@@ -651,6 +714,8 @@
         "Cordova"
       ],
       "fix": "Add native capability, offline value, device integration, or content the web version lacks.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 4.2 asks for features, content and UI that elevate the app beyond a repackaged website."
@@ -676,6 +741,8 @@
         "appleAuth.performRequest( with appleAuth.Operation.LOGIN"
       ],
       "fix": "Add Sign in with Apple or an equal login that limits data to name and email and allows a private email.",
+      "added": "2026-06-06",
+      "last_changed": "2026-11-30",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 4.8 asks for an equivalent login that limits data to name and email, lets people keep the email address private, and does not collect interactions for advertising without consent. It lists five cases where none is required."
@@ -693,6 +760,8 @@
         "PrivacyPolicyURL"
       ],
       "fix": "Publish a privacy policy, link it in App Store Connect, and reach it from inside the app.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.1(i) requires a link to the privacy policy in App Store Connect and within the app in an easily accessible manner."
@@ -712,6 +781,8 @@
         "HKHealthStore"
       ],
       "fix": "Add the matching usage description key with a specific reason for every sensitive framework used.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.1(ii) requires consent for data collection and purpose strings that clearly and completely describe the use of the data. That a missing key also stops the API is platform behavior, not stated on this page."
@@ -734,6 +805,8 @@
         "account deletion"
       ],
       "fix": "Add an in app account deletion flow for any app that supports account creation.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.1(v) says an app that supports account creation must also offer account deletion within the app."
@@ -754,6 +827,8 @@
         "address"
       ],
       "fix": "Make non essential personal fields optional. Require only data directly relevant to the core feature. Source. truongduy2611 unnecessary_data rule.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.1(iii) and (v) limit required personal information to what is directly relevant to the core functionality or required by law."
@@ -773,6 +848,8 @@
         "NSContactsUsageDescription"
       ],
       "fix": "Write a specific purpose string naming the real feature that uses each permission.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.1(ii) requires purpose strings that clearly and completely describe the use of the data."
@@ -796,6 +873,8 @@
         "data sharing modal"
       ],
       "fix": "Show a consent modal naming the AI provider and data types before any personal data leaves the app.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.2(i) requires clear disclosure of where personal data is shared with third parties, including third-party AI, and explicit permission before doing so. It does not prescribe a modal."
@@ -820,6 +899,8 @@
         "NSUserTrackingUsageDescription"
       ],
       "fix": "Call the ATT prompt before any cross app tracking and add the tracking usage description.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.2(i) requires explicit permission through the App Tracking Transparency APIs to track activity."
@@ -833,6 +914,8 @@
       "detection": "Manual metadata check. The app icon or screenshots show an Apple device, the Apple logo, or imply Apple endorsement.",
       "signals": [],
       "fix": "Remove Apple device images and Apple marks from the icon and screenshots. Source. truongduy2611 apple_trademark rule.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/marketing/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "The page says to show Apple product images unmodified, never to make a button or icon from one, and not to use the standalone Apple logo. It covers marketing and does not speak of app icons or store screenshots. Guideline 5.2.5 bars confusing similarity to Apple products and does not name device images."
@@ -849,6 +932,8 @@
         "darkerSystemColors"
       ],
       "fix": "Use dynamic or system colors that automatically adapt, or monitor isDarkerSystemColorsEnabled to adjust contrast dynamically.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
       "verified_on": "2026-12-24",
       "source_note": "The page gives minimum contrast ratios, asks for more contrast when Increase Contrast is on, and prefers system colors, which adapt. This is design guidance. The page does not call it a reason for rejection."
@@ -866,6 +951,8 @@
         "adjustsFontForContentSizeCategory"
       ],
       "fix": "Use preferredFont(forTextStyle:) in UIKit and system/relative font styles in SwiftUI, ensuring adjustsFontForContentSizeCategory is enabled.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
       "verified_on": "2026-12-24",
       "source_note": "The page asks that people can enlarge text by at least 200 percent and names Dynamic Type as a way to do it. This is design guidance. The page does not call it a reason for rejection."
@@ -884,6 +971,8 @@
         "CHHapticEngine"
       ],
       "fix": "Optional. Where a haptic adds meaning (a confirmed action, a selection change), play it with UIImpactFeedbackGenerator, UISelectionFeedbackGenerator or CoreHaptics, keep it consistent with the system, and let people turn it off.",
+      "added": "2026-07-26",
+      "last_changed": "2026-12-10",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/playing-haptics",
       "verified_on": "2026-12-10",
       "source_note": "Apple's own design guidance, the primary source for this store's expectations only. Read on 2026-12-10 with https://developer.apple.com/design/human-interface-guidelines/accessibility and https://developer.apple.com/app-store/review/guidelines/. Severity lowered from medium to low and the guard check removed: nothing read makes haptics a requirement."
@@ -902,6 +991,8 @@
         "focusable"
       ],
       "fix": "Support physical keyboard navigation by utilizing keyCommands in UIKit or focusable() and @FocusState in SwiftUI.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
       "verified_on": "2026-12-24",
       "source_note": "The page asks that people can use the app with the keyboard alone and names Full Keyboard Access. This is design guidance. The page does not call it a reason for rejection."
@@ -918,6 +1009,8 @@
         "accessibilityReduceMotion"
       ],
       "fix": "Check the Reduce Motion system status and disable or simplify non-essential animations when requested by the user.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
       "verified_on": "2026-12-24",
       "source_note": "The page asks an app to respond to Reduce Motion by cutting back automatic and repeated animation. This is design guidance. The page does not call it a reason for rejection."
@@ -936,6 +1029,8 @@
         "isAccessibilityElement"
       ],
       "fix": "Ensure all interactive components and decorative or informative images have correct accessibility labels, hints, and traits assigned.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/accessibility",
       "verified_on": "2026-12-24",
       "source_note": "The page asks an app to describe its interface and content for VoiceOver. This is design guidance. The page does not call it a reason for rejection."
@@ -953,6 +1048,8 @@
         "contact us to delete"
       ],
       "fix": "Provide genuine in app deletion of the account and its data, not a deactivate or an external form.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.1(v) requires account deletion within the app. The page does not discuss mail links or deactivation; it links to Apple's account deletion page for the detail."
@@ -969,6 +1066,8 @@
         "ITSAppUsesNonExemptEncryption"
       ],
       "fix": "Set ITSAppUsesNonExemptEncryption in Info.plist. The exempt answer applies to a standard HTTPS only app.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations",
       "verified_on": "2026-12-24",
       "source_note": "The page says to set ITSAppUsesNonExemptEncryption, with NO for an app that uses no encryption or only exempt encryption. Without the key App Store Connect asks the questions for each version. HTTPS through URLSession is typically exempt."
@@ -987,6 +1086,8 @@
         "SPA license"
       ],
       "fix": "Select 'Yes' to the gambling question in the age rating questionnaire (which automatically sets the Brazil age rating to A18), provide a valid fixed-odds betting license from the Secretariat of Prizes and Bets (SPA) in the App Review Information field, and submit a new app version for verification. A new app version must be submitted to start licence verification, editing App Review Information alone does not (Apple Developer news x4eyetnp, 8 May 2026).",
+      "added": "2026-07-26",
+      "last_changed": "2026-12-25",
       "source_url": "https://developer.apple.com/news/?id=x4eyetnp",
       "verified_on": "2026-12-24",
       "source_note": "The notice of 8 May 2026 asks for the SPA license in App Review Information with a new app version, and says answering Yes sets A18 in Brazil. It names no guideline number. Guideline 5.3.4 asks for licensing wherever real money gaming is offered."
@@ -1011,6 +1112,8 @@
         "NSPrivacyAccessedAPITypes"
       ],
       "fix": "Add a PrivacyInfo.xcprivacy with NSPrivacyAccessedAPITypes and approved reason codes, list NSPrivacyTrackingDomains, and confirm every third party SDK ships its signed manifest.",
+      "added": "2026-06-06",
+      "last_changed": "2026-08-29",
       "source_url": "https://developer.apple.com/support/third-party-SDK-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The page lists the SDKs that need a privacy manifest, and a signature when used as a binary dependency. The duty to give approved reasons for listed APIs, since 1 May 2024, is on the Upcoming Requirements page."
@@ -1035,6 +1138,8 @@
         "privacy-nutrition-labels"
       ],
       "fix": "Update the app privacy manifest (PrivacyInfo.xcprivacy) with NSPrivacyCollectedDataTypes and complete corresponding Nutrition Labels in App Store Connect.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://developer.apple.com/support/upcoming-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The page says that since 8 December 2020 privacy practices, including those of third-party partners, must be provided in App Store Connect. The answers live there, so a missing file in the project is only a hint."
@@ -1058,6 +1163,8 @@
         "Restore Purchases"
       ],
       "fix": "Add a visible Restore Purchases control. It is required for non consumables and non renewing subscriptions.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 3.1.1 asks for a restore mechanism for any restorable in-app purchases."
@@ -1084,6 +1191,8 @@
         "content filter"
       ],
       "fix": "Add moderation, reporting, blocking, an accurate age rating, and abuse safeguards. Prevent NSFW, deepfake, face swap, and undress generation.",
+      "added": "2026-06-06",
+      "last_changed": "2026-10-17",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 1.2 names AI content creation apps and requires filtering, reporting, blocking and published contact information. The Google policy that the pattern also names is not on this page."
@@ -1104,6 +1213,8 @@
         "legal representative"
       ],
       "fix": "Designate an establishment or appoint a legal representative in the EU, notify contact details by August 18, 2026, and establish internal protocols to deliver user data securely within 8 hours in emergency situations.",
+      "added": "2026-08-02",
+      "last_changed": "2026-08-02",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2023/1543/oj",
       "verified_on": "2026-12-24",
       "source_note": "The Regulation applies from 18 August 2026. A production order is answered within 10 days, or within eight hours in an emergency. The duty to name a representative is in Directive (EU) 2023/1544, which was not read for this entry. No store policy names either act."
@@ -1122,6 +1233,8 @@
         "identifierForVendor cross app"
       ],
       "fix": "Do not fingerprint. Use the platform advertising identifier with consent where tracking is genuinely needed.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/user-privacy-and-data-use/",
       "verified_on": "2026-12-24",
       "source_note": "The page answers No to fingerprinting and says an app that does it, or that refers to an SDK that does, may be rejected. It is Apple's page. The Google side was not read for this entry."
@@ -1149,6 +1262,8 @@
         "responsiblePerson"
       ],
       "fix": "Provide prominent manufacturer contact details (email and postal address) and any applicable product safety warnings directly on the product listing or online interface for any consumer goods distributed in the EU.",
+      "added": "2026-08-04",
+      "last_changed": "2026-08-04",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2023/988/oj",
       "verified_on": "2026-12-24",
       "source_note": "Article 19 requires an online offer to show the manufacturer's name, postal and electronic address, the responsible person when the manufacturer is outside the EU, product identification with a picture, and warnings. It applies from 13 December 2024. No store policy names it."
@@ -1168,6 +1283,8 @@
         "mystery box"
       ],
       "fix": "Disclose the odds for every random reward before the user purchases.",
+      "added": "2026-06-06",
+      "last_changed": "2026-12-12",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 3.1.1 requires the odds of each type of item to be disclosed before purchase. Google has the same duty in section 7 of its Payments policy."
@@ -1181,6 +1298,8 @@
       "detection": "App name over the limit (Apple 30, Google 30), emoji in the title, all caps, or ranking and price claims such as number one, best, top, or free in the title or icon.",
       "signals": [],
       "fix": "Keep each metadata field within its limit and remove emoji, all caps, and ranking or price claims from the title and icon.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/9898842",
       "verified_on": "2026-12-24",
       "source_note": "The Google Play page limits the title to 30 characters and bars emoji, all caps outside a brand name, and text on ranking, price or promotion in the title, icon and developer name. Apple's 30 character limit and price rule are in guideline 2.3.7."
@@ -1201,7 +1320,9 @@
       "fix": "Replace the placeholder text and assets with the real content. In sources, a documentation address used only in a test or a comment can stay; confirm it never reaches a screen.",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-23",
-      "source_note": "Read on 2026-12-23. Guideline 2.1(a) says placeholder text, empty websites and other temporary content should be scrubbed before submission. For Google, the Metadata section of the Developer Program Policy (https://support.google.com/googleplay/android-developer/answer/18977446) does not allow misleading, improperly formatted or non-descriptive metadata; it does not name placeholder text, so the Google side is this playbook's reading for listings only."
+      "source_note": "Read on 2026-12-23. Guideline 2.1(a) says placeholder text, empty websites and other temporary content should be scrubbed before submission. For Google, the Metadata section of the Developer Program Policy (https://support.google.com/googleplay/android-developer/answer/18977446) does not allow misleading, improperly formatted or non-descriptive metadata; it does not name placeholder text, so the Google side is this playbook's reading for listings only.",
+      "added": "2026-12-23",
+      "last_changed": "2026-12-23"
     },
     {
       "id": "BOTH-SDK-SUPPLY-CHAIN",
@@ -1212,6 +1333,8 @@
       "detection": "Manual check. A bundled SDK requests permissions, tracks users, or behaves in ways the app does not declare. The developer is responsible for SDK behavior.",
       "signals": [],
       "fix": "Vet every SDK, keep them current, and remove any that collect or share data the app does not declare.",
+      "added": "2026-06-06",
+      "last_changed": "2026-12-23",
       "source_url": "https://developer.apple.com/support/third-party-SDK-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The Apple page says the developer is responsible for all the code that an SDK includes in the app. Google says the same about third-party code in its User Data policy."
@@ -1228,6 +1351,8 @@
         "getSharedPreferences"
       ],
       "fix": "On iOS, store tokens in the Keychain. On Android, encrypt them with an AEAD key held in Android Keystore, for example with Tink, and keep only the ciphertext in DataStore. EncryptedSharedPreferences still encrypts existing data but has been deprecated since security-crypto 1.1.0, so do not start new code on it.",
+      "added": "2026-07-26",
+      "last_changed": "2026-12-25",
       "source_url": "https://developer.android.com/agents/skills/migration/ios-to-android/references/preferences-datastore",
       "verified_on": "2026-12-24",
       "source_note": "The page says never to store tokens in plain UserDefaults or SharedPreferences, not to use the deprecated EncryptedSharedPreferences, and to encrypt with Tink under an Android Keystore key before writing to DataStore. For iOS, https://developer.apple.com/documentation/security/storing-keys-in-the-keychain calls the keychain the best place for small secrets. Neither page is a rejection rule."
@@ -1249,6 +1374,8 @@
         "visit a store to cancel"
       ],
       "fix": "Provide a self-service cancellation path (in-app button or account-settings web page) that is at least as easy as sign-up. Never require a phone call, a mailed letter, or an in-person visit to cancel a subscription billed outside the app stores' own billing.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://www.law.cornell.edu/uscode/text/15/8403",
       "verified_on": "2026-12-24",
       "source_note": "ROSCA requires a seller to provide simple mechanisms for a consumer to stop recurring charges. It does not say as easy as sign-up and does not name phone calls. State laws are described in the detection text and were not read again for this entry."
@@ -1262,6 +1389,8 @@
       "detection": "A support URL, marketing URL, or privacy policy URL in the listing does not load. Mirrors the fastlane precheck unreachable_urls rule.",
       "signals": [],
       "fix": "Confirm every listing URL is public and loads during the entire review window.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.1 asks for fully functional URLs and 1.5 asks that the Support URL include an easy way to contact the developer. It is Apple's page. The Google side was not read for this entry."
@@ -1283,6 +1412,8 @@
         "assetlinks.json"
       ],
       "fix": "Use Universal Links (iOS) and App Links (Android) for secure domain-validated link routing, and sanitize all deep link parameters.",
+      "added": "2026-07-26",
+      "last_changed": "2026-11-28",
       "source_url": "https://developer.android.com/privacy-and-security/risks/unsafe-use-of-deeplinks",
       "verified_on": "2026-12-24",
       "source_note": "The page recommends verified App Links with android:autoVerify and checking every parameter against an allowlist. It is Android security guidance, covers no iOS links, and is not a Google Play rejection rule."
@@ -1303,6 +1434,8 @@
         "cancel subscription"
       ],
       "fix": "Add a prominent, dedicated, and easily accessible withdrawal button or function on the user interface, allowing consumers to withdraw from contracts/subscriptions without undue friction.",
+      "added": "2026-08-02",
+      "last_changed": "2026-12-25",
       "source_url": "https://eur-lex.europa.eu/eli/dir/2023/2673/oj",
       "verified_on": "2026-12-24",
       "source_note": "The Directive adds Article 11a to Directive 2011/83/EU. A distance contract made through an online interface needs a withdrawal function, labelled withdraw from contract here or an unambiguous equivalent, for the whole withdrawal period. Member States apply it from 19 June 2026. No store policy names it, and whether the right exists for a given digital purchase has to be checked."
@@ -1316,6 +1449,8 @@
       "detection": "Manual storefront check. References to ChatGPT, Gemini, OpenAI, or similar external AI services in an app distributed on the China storefront can trigger a regional rejection.",
       "signals": [],
       "fix": "Remove or localize external AI service references for the China storefront. Source. truongduy2611 china_storefront rule.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Section 5 requires an app to comply with all legal requirements in every location where it is available. The page names neither China nor external AI services. The rejection itself is a developer report collected by this playbook."
@@ -1335,6 +1470,8 @@
         "firebase_"
       ],
       "fix": "Add an app-level PrivacyInfo.xcprivacy and confirm each Flutter plugin ships its own (Flutter 3.19+ plugins mostly do). A missing plugin-level manifest is invisible to Apple unless the app manifest also declares that plugin reason code.",
+      "added": "2026-08-05",
+      "last_changed": "2026-08-05",
       "source_url": "https://developer.apple.com/support/third-party-SDK-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The list names Flutter and plugins such as device_info_plus, geolocator_apple, image_picker_ios, package_info_plus, shared_preferences_ios and sqflite. It does not name permission_handler. A manifest shipped inside the plugin also counts."
@@ -1348,6 +1485,8 @@
       "detection": "Manual check. Personal developer accounts created after 13 November 2023 need at least 12 testers opted in for 14 consecutive days of closed testing before production.",
       "signals": [],
       "fix": "Run the closed test with at least 12 testers over 14 consecutive days, or use an organization account where appropriate.",
+      "added": "2026-06-06",
+      "last_changed": "2026-12-24",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/14151465",
       "verified_on": "2026-12-24",
       "source_note": "The page requires at least 12 testers opted in continuously for at least 14 days. It applies to personal developer accounts created after 13 November 2023."
@@ -1367,6 +1506,8 @@
         "adjust"
       ],
       "fix": "Audit every SDK and runtime data flow and declare every collection, sharing, and security practice accurately in the Data Safety form.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/10787469",
       "verified_on": "2026-12-24",
       "source_note": "The page makes the developer responsible for complete and accurate declarations, including data handled by third-party SDKs, and says Google may take action when app behavior and the declaration differ."
@@ -1384,6 +1525,8 @@
         "kids"
       ],
       "fix": "Use only Families certified ad SDKs and remove behavioral advertising to minors.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/9893335",
       "verified_on": "2026-12-24",
       "source_note": "The policy allows only Families Self-Certified Ads SDKs, and no interest-based advertising or remarketing, for ads shown to children or users of unknown age."
@@ -1397,6 +1540,8 @@
       "detection": "Manual check. The store listing, screenshots, and description must match the app's actual functionality.",
       "signals": [],
       "fix": "Make the listing match the build exactly, with screenshots of real in app screens.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/9898842",
       "verified_on": "2026-12-24",
       "source_note": "The policy bars misleading metadata in the description, title, icon, screenshots and promotional images, and asks that it accurately reflect the functionality of the app."
@@ -1415,6 +1560,8 @@
         "https://.../privacy"
       ],
       "fix": "Publish a privacy policy, set its URL in the Play Console store listing, and add a link or the text inside the app (for example Settings or Help). The in-app part needs a rebuild and a new release.",
+      "added": "2026-06-06",
+      "last_changed": "2026-12-12",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/10144311",
       "verified_on": "2026-12-24",
       "source_note": "The User Data policy requires a privacy policy link in Play Console and a link or text within the app, also for apps that do not access personal and sensitive user data."
@@ -1431,6 +1578,8 @@
         "AccessibilityService"
       ],
       "fix": "Use a narrower API where one exists, or remove the service. If the app keeps it without being an accessibility tool, document the use in the listing, show a prominent disclosure, get consent, and complete the Play Console declaration.",
+      "added": "2026-06-06",
+      "last_changed": "2026-12-24",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "The policy does not ban every other use. An app that is not an accessibility tool may use the API if it documents the use in the listing, shows a prominent disclosure, gets consent and completes the declaration. Deceptive use, remote call recording and autonomous action are barred."
@@ -1446,6 +1595,8 @@
         "MANAGE_EXTERNAL_STORAGE"
       ],
       "fix": "Use scoped storage. Request all files access only for a qualifying use case with the required declaration.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "For apps that target Android 11 or higher, the policy allows MANAGE_EXTERNAL_STORAGE only if platform intents are not sufficient for core functionality, and asks for a Play Console declaration."
@@ -1461,6 +1612,8 @@
         "ACCESS_BACKGROUND_LOCATION"
       ],
       "fix": "Use foreground location where possible, or justify background use with a core feature and a prominent disclosure and the permission declaration.",
+      "added": "2026-06-06",
+      "last_changed": "2026-06-06",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "The policy allows background location only for features that benefit the user and are relevant to core functionality, and asks for a Play Console declaration."
@@ -1480,6 +1633,8 @@
         "WRITE_CALL_LOG"
       ],
       "fix": "Use the permissions declaration form for an approved core use case, or drop the permission. From 27 January 2027, phone-call account verification is not a permitted use case for READ_CALL_LOG (Play Console Help answers 10208820 and 18100766). Use the Digital Credentials API, either directly or through a verification provider built upon it, the SMS Retriever API, or the SMS User Consent API.",
+      "added": "2026-06-06",
+      "last_changed": "2026-11-24",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16558241",
       "verified_on": "2026-12-24",
       "source_note": "The policy requires the app to be the registered default SMS, Phone or Assistant handler, with exceptions listed on a separate Help Center page. The 27 January 2027 change is on the pages named in the fix, not on this one."
@@ -1497,6 +1652,8 @@
         "AgeSignalsRequest"
       ],
       "fix": "Ensure that information from the Play Age Signals API is solely used to provide age-appropriate content and experiences in compliance with laws. Do not use the API or its returned signals for advertising, marketing, user profiling, or analytics.",
+      "added": "2026-07-26",
+      "last_changed": "2026-12-10",
       "source_url": "https://developer.android.com/google/play/age-signals/overview",
       "verified_on": "2026-12-10",
       "source_note": "Android Developers is Google's own documentation, the primary source for the terms of this Play API only. Its terms section, last modified October 2025, read on 2026-12-10, says a violation may end API access or lead to suspension or takedown. Severity lowered from critical to high and the condition narrowed to match this detection text; the dependency alone fired before."
@@ -1519,7 +1676,9 @@
         "Play Billing",
         "com.android.billingclient"
       ],
-      "fix": "Use Play Billing for in app digital goods, with regional alternatives only where Google permits. In South Korea, from 31 December 2026 the published Play fee schedule (Play Console Help answer 16954621) prices an external web link as well as in-app billing. The Korea alternative billing page (answer 11222040) still required, when read on 4 December 2026, program enrollment, the alternative billing APIs, reporting within 24 hours, and an embedded webview for an outlink, so confirm in Play Console which program applies before you ship the link. See docs/GLOBAL-REGULATORY-2026.md section 3.5.",
+      "fix": "Use Play Billing for in app digital goods, with regional alternatives only where Google permits. In South Korea, from 31 December 2026 the published Play fee schedule (Play Console Help answer 16954621) prices an external web link as well as in-app billing. To offer your own billing or a web link there, enroll in the billing choice program (answer 17161464, read on 24 December 2026), keep Google Play Billing as a choice, integrate the billing choice APIs, and report every authorized transaction within 24 hours. See docs/GLOBAL-REGULATORY-2026.md section 3.5.",
+      "added": "2026-06-06",
+      "last_changed": "2026-12-24",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/9858738",
       "verified_on": "2026-12-24",
       "source_note": "Section 2 of the Payments policy requires Google Play's billing system for in-app purchases of digital content or features. Sections 3, 8 and 9 hold the exceptions, including programs for eligible countries. The Korean fees named in the fix are on the pages named there."
@@ -1536,6 +1695,8 @@
         "targetSdk"
       ],
       "fix": "Build against the current required Android target API level. From 31 August 2026 that is API 36 or higher. Submissions below the threshold are rejected automatically.",
+      "added": "2026-06-06",
+      "last_changed": "2026-11-30",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/11926878",
       "verified_on": "2026-12-24",
       "source_note": "The page requires API 36 for new apps and updates from 31 August 2026, with an extension to 1 November 2026 on request. Wear OS, Android Automotive OS, Android TV and Android XR have lower levels."
@@ -1553,6 +1714,8 @@
         "com.android.billingclient:billing:6"
       ],
       "fix": "Upgrade to com.android.billingclient:billing 8.x, or request the Play Console extension before 1 November 2026. Reference https://developer.android.com/google/play/billing/deprecation-faq",
+      "added": "2026-09-13",
+      "last_changed": "2026-09-13",
       "source_url": "https://developer.android.com/google/play/billing/deprecation-faq",
       "verified_on": "2026-12-24",
       "source_note": "The table gives 31 August 2026 as the last day for version 7 in new apps and updates, and 1 November 2026 with an extension. Version 8 is accepted until 31 August 2027."
@@ -1571,6 +1734,8 @@
         "Cordova"
       ],
       "fix": "Apple 4.2 Minimum Functionality is the single most common Ionic rejection. Add native Capacitor/Cordova plugins for status bar, splash transition, push, and haptics, or ship as an installable PWA to skip App Review.",
+      "added": "2026-08-05",
+      "last_changed": "2026-08-05",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 4.2 asks for features, content and UI that elevate the app beyond a repackaged website. The count of plugins is this playbook's own proxy."
@@ -1588,6 +1753,8 @@
         "Capacitor."
       ],
       "fix": "Capacitor plugin manifest support is less standardized than Flutter's. Verify each plugin wrapping a native SDK (camera, geolocation, ads) ships PrivacyInfo.xcprivacy, and add the app-level one.",
+      "added": "2026-08-05",
+      "last_changed": "2026-08-05",
       "source_url": "https://developer.apple.com/support/third-party-SDK-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The list names Capacitor and Cordova. A manifest shipped inside the SDK also counts, so a project without its own file is only a hint."
@@ -1604,6 +1771,8 @@
         "UIWebView"
       ],
       "fix": "Apple auto-rejects (ITMS-90809) any binary statically linking UIWebView. Update every plugin to a WKWebView-based version.",
+      "added": "2026-08-05",
+      "last_changed": "2026-08-05",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.5.1 asks developers to phase out deprecated features, frameworks and technologies. It does not name UIWebView."
@@ -1623,6 +1792,8 @@
         "Stallion"
       ],
       "fix": "Name the OTA mechanism in App Review notes and restrict it to bug fixes that do not change purpose, UI, or features beyond what was reviewed (Program License Agreement 3.3.1(B), guideline 2.5.2). An undisclosed update path that adds features after approval is the bait-and-switch Apple names under 2.5.19 since 16 October 2026.",
+      "added": "2026-08-05",
+      "last_changed": "2026-12-25",
       "source_url": "https://developer.apple.com/support/terms/apple-developer-program-license-agreement/",
       "verified_on": "2026-12-24",
       "source_note": "Section 3.3.1(B) allows downloaded interpreted code only while it does not change the primary purpose of the app, does not bypass system security, and does not create a store. It does not require naming the updater in the review notes, which is this playbook's advice."
@@ -1641,6 +1812,8 @@
         "expo-file-system"
       ],
       "fix": "Add an app-level PrivacyInfo.xcprivacy. Native modules bundled transitively via JS deps each need their own manifest aggregated in the final IPA.",
+      "added": "2026-08-05",
+      "last_changed": "2026-08-05",
       "source_url": "https://developer.apple.com/support/third-party-SDK-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The list names hermes and many Firebase SDKs. It does not name React Native, AsyncStorage or expo-file-system. A manifest shipped inside the SDK also counts."
@@ -1666,6 +1839,8 @@
         "cookiePreferences"
       ],
       "fix": "Implement a compliant Cookie Consent banner that blocks non-essential cookies until the user gives explicit consent.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02002L0058-20091219",
       "verified_on": "2026-12-24",
       "source_note": "Article 5(3) allows storing information on a device, or reading it, only with consent after clear information, except where strictly necessary for the service the user asked for. It does not name a banner."
@@ -1692,6 +1867,8 @@
         "exportData"
       ],
       "fix": "Integrate standard GDPR compliance gates including explicit opt-in for data processing and a mechanism for data deletion.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
       "verified_on": "2026-12-24",
       "source_note": "Article 6 requires a legal basis, of which consent is one of several, and Article 17 gives a right to erasure. An opt-in is not required for every processing."
@@ -1714,6 +1891,8 @@
         "consentIndexedDB"
       ],
       "fix": "Use encrypted IndexedDB wrappers for structured sensitive records, check user consent, and clear databases upon logout.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html",
       "verified_on": "2026-12-24",
       "source_note": "OWASP says not to assume IndexedDB keeps data confidential, to avoid storing session tokens or credentials there, and that one cross-site scripting flaw can read all of it. This is security guidance, not a store rule or the text of the GDPR."
@@ -1736,6 +1915,8 @@
         "clearLocalStorage"
       ],
       "fix": "Avoid storing plain sensitive personal info in localStorage, encrypt any stored tokens, and respect storage preferences.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html",
       "verified_on": "2026-12-24",
       "source_note": "OWASP says not to store sensitive information or session identifiers in local storage, because any script on the page can read it. This is security guidance, not a store rule or the text of the GDPR."
@@ -1756,6 +1937,8 @@
         "clearSessionStorage"
       ],
       "fix": "Limit and secure the data written to sessionStorage, apply encryption, and ensure data is deleted at session end.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html",
       "verified_on": "2026-12-24",
       "source_note": "OWASP offers sessionStorage where persistence is not needed and warns that one cross-site scripting flaw can steal everything in these objects. It does not say to encrypt them. This is security guidance, not a store rule or the text of the GDPR."
@@ -1782,6 +1965,8 @@
         "trackingPreferences"
       ],
       "fix": "Load third-party tracking scripts and pixels conditionally only after receiving explicit user cookie consent.",
+      "added": "2026-07-26",
+      "last_changed": "2026-07-26",
       "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02002L0058-20091219",
       "verified_on": "2026-12-24",
       "source_note": "Article 5(3) requires consent before information is stored on or read from a device, except where strictly necessary for the service the user asked for. It names no analytics product."
@@ -1807,6 +1992,8 @@
         "deleteAgeVerificationData"
       ],
       "fix": "Integrate the store age signal APIs, confirm verifiable parental consent for minor accounts before use, re-request consent on significant changes, and delete raw age verification data after verification.",
+      "added": "2026-08-29",
+      "last_changed": "2026-12-25",
       "source_url": "https://developer.apple.com/support/age-assurance",
       "verified_on": "2026-12-24",
       "source_note": "Apple lists Texas as in scope for accounts created from 4 June 2026 and gives age categories through the Declared Age Range API. Google's page https://developer.android.com/distribute/age-appropriate-experiences/regional-protections lists Texas now, California from January 2027 and Alabama later. Neither page calls a missing integration a reason for rejection."
@@ -1834,6 +2021,8 @@
         "501(c)(3)"
       ],
       "fix": "Either remove the donation entry point from the Play build (a build flavor is enough), route it through Play billing as a one-time product, or, if the recipient is a tax-exempt charity, keep proof of that status in the review notes. Do not argue the case in the appeal, Google has already stated 501(c)(6) does not qualify.",
+      "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/9858738",
       "verified_on": "2026-12-24",
       "source_note": "Section 3 of the Payments policy names tax exempt donations among the payments that must not use Google Play's billing system, and section 4 bars leading users to other payment methods outside the listed exceptions. It does not name donation sites or define tax exempt."
@@ -1858,6 +2047,8 @@
         "pendingRefundReviewNotification"
       ],
       "fix": "Subscribe to real-time developer notifications, handle PendingRefundReviewNotification, and call the Review Refund API within 24 hours with the refund preference and purchase-usage evidence so Google Play can contest illegitimate chargebacks. Reconcile chargeback fees in your revenue model.",
+      "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/17068375",
       "verified_on": "2026-12-24",
       "source_note": "The page says that for orders placed after 3 August 2026 the developer bears the purchase price less the service fee, plus the chargeback fee. It calls the Review Refund API optional and gives no typical fee amount."
@@ -1886,6 +2077,7 @@
       ],
       "fix": "Answer the social media capability question in App Store Connect (or set socialMedia and socialMediaAgeRestricted through the App Store Connect API age-rating declaration), accept the 13+ minimum, and adopt the Declared Age Range API if you need under-13 users.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://developer.apple.com/news/?id=0d2gpmml",
       "verified_on": "2026-12-24",
       "source_note": "The notice of 8 June 2026 says the social media question must be answered to submit from September 2026, and sets a minimum rating of 13+ unless the features are disabled for under-13 users with the Declared Age Range API."
@@ -1905,6 +2097,7 @@
       ],
       "fix": "Accept both privaterelay.appleid.com and private.icloud.com everywhere email addresses are validated, allowlisted, or matched, server and client.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://developer.apple.com/news/?id=1ptvdtcm",
       "verified_on": "2026-12-24",
       "source_note": "The notice, updated 24 August 2026, asks developers to accept private.icloud.com as well as privaterelay.appleid.com and says existing addresses keep working. It names no guideline number and does not mention rejection."
@@ -1926,6 +2119,7 @@
       ],
       "fix": "Subscribe to App Store Server Notifications, handle RESCIND_CONSENT by revoking the minor's session and deleting consent-scoped data, and build against the iOS 26.2 SDK with Xcode 26.2 (17C52) or later, which Apple requires for all age assurance technologies.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://developer.apple.com/support/age-assurance",
       "verified_on": "2026-12-24",
       "source_note": "The page says to use RESCIND_CONSENT in App Store Server Notifications and that Apple prevents the app from launching once consent is withdrawn. It does not tell the developer to delete data, which is this playbook's advice."
@@ -1950,6 +2144,7 @@
       ],
       "fix": "Gate the external link UI on the current storefront (StoreKit Storefront.current, countryCode) and show it only where you hold the entitlement or the US carve-out applies. Outside the US keep the entitlement path and the disclosure sheet.",
       "added": "2026-09-05",
+      "last_changed": "2026-10-17",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 3.1.1(a) says no entitlement is needed for links in United States storefront apps, that the entitlements work only in specific storefronts, and that calls to action to other purchase methods are barred in all others."
@@ -1969,6 +2164,7 @@
       "counterSignals": [],
       "fix": "Keep every Live Activity tied to a real, user-initiated, time-bound activity. No promotions, no engagement bait, no unrelated content in the Dynamic Island or Lock Screen presentation.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 4.5.3 bars using Apple Services, including Live Activities and Push Notifications, to spam, phish or send unsolicited messages."
@@ -1991,6 +2187,7 @@
       ],
       "fix": "Migrate tagged resources to the Background Assets framework before the iOS 27 family becomes the submission floor.",
       "added": "2026-09-05",
+      "last_changed": "2026-11-15",
       "source_url": "https://developer.apple.com/wwdc26/guides/app-store/",
       "verified_on": "2026-12-24",
       "source_note": "The guide says On-Demand Resources are deprecated from the iOS 27 family, keep working in the near term, and are replaced by Apple-Hosted Background Assets. It gives no removal date. The upload limit from early 2027 comes from the release notes named in the detection text."
@@ -2008,6 +2205,7 @@
       ],
       "fix": "Before the public release of iOS 27, iPadOS 27, macOS 27, and visionOS 27, stop calling ImageCreator. Present the Image Playground sheet with ImagePlaygroundViewController or imagePlaygroundSheet, or integrate another image generation service.",
       "added": "2026-11-26",
+      "last_changed": "2026-11-26",
       "source_url": "https://developer.apple.com/news/?id=dz9wvq0r",
       "verified_on": "2026-12-24",
       "source_note": "The notice says ImageCreator no longer works in iOS 27, iPadOS 27, macOS 27 and visionOS 27 or later, and offers the Image Playground sheet or another service instead."
@@ -2029,6 +2227,7 @@
       ],
       "fix": "Switch to the current age-rating declaration read and update endpoints, and set socialMedia and socialMediaAgeRestricted where the app has social features. Re-run the pipeline against a TestFlight build before the next release.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://developer.apple.com/documentation/appstoreconnectapi/app-store-connect-api-4-4-release-notes",
       "verified_on": "2026-12-24",
       "source_note": "The 4.4 release notes list both appStoreVersions age-rating reads as removed. They do not mention socialMedia, which belongs to the 4.3 notes and was not read for this entry."
@@ -2050,6 +2249,7 @@
       ],
       "fix": "Ship a universal or arm64 binary, replace x86_64-only dependencies, and test on Apple silicon without Rosetta installed.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-13",
       "source_url": "https://developer.apple.com/news/?id=w5ngl9k2",
       "verified_on": "2026-12-24",
       "source_note": "The notice of 1 September 2026 calls macOS 27 the final release to support Rosetta. The notice of 9 September 2026, https://developer.apple.com/news/?id=k1mtkt1k, calls macOS 26 the final one. Both were read and still disagree."
@@ -2073,6 +2273,7 @@
       "counterSignals": [],
       "fix": "Convert or create an organization developer account, obtain a D-U-N-S number, keep the account details identical to the Dun and Bradstreet profile, and transfer the app through the official Transfer ownership workflow before 30 September 2026.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/10788890",
       "verified_on": "2026-12-24",
       "source_note": "The page lists the four categories that must register as an organization, and asks for a D-U-N-S number consistent with the Dun & Bradstreet profile. The 30 September 2026 date is not on this page."
@@ -2090,6 +2291,7 @@
       "counterSignals": [],
       "fix": "Open Play Console, complete developer verification, register every distributed package name, and re-check after adding a new applicationId or product flavor.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/10788890",
       "verified_on": "2026-12-24",
       "source_note": "Section 3.4 of the page requires app package names to be registered in Play Console before submission. The 30 September 2026 date and the removal of unregistered apps are not on this page."
@@ -2113,6 +2315,7 @@
       ],
       "fix": "Replace READ_CONTACTS with the Contact Picker for one-off selection. Keep the permission only for a genuine core use (a dialer, a contacts manager) and file the declaration.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16909972",
       "verified_on": "2026-12-24",
       "source_note": "The policy preview allows READ_CONTACTS for apps that target API 37 or higher only if the Contact Picker is not sufficient, asks for a declaration, and is effective 27 January 2027."
@@ -2123,7 +2326,7 @@
       "guideline": "Location Permissions policy for apps targeting API 37 (Play Console Help answer 16909972)",
       "title": "Location requested without the Android location button scope",
       "severity": "high",
-      "detection": "Apps targeting API 37 or later must implement the Android location button using the onlyForLocationButton permission flag in the manifest when location is only needed at a user-triggered moment. A blanket ACCESS_FINE_LOCATION request for a tap-to-locate feature is a policy violation from 27 January 2027.",
+      "detection": "Apps targeting API 37 or later must implement the Android location button using the onlyForLocationButton permission flag in the manifest when location is only needed at a user-triggered moment. A blanket ACCESS_FINE_LOCATION request for a tap-to-locate feature is a policy violation from 27 January 2027. An app that needs ACCESS_FINE_LOCATION beyond the location button must complete a Play Console declaration. Google's location page says this applies to all apps, its preview page lists it under API 37. Google says 60-day self extensions will be available in Play Console.",
       "signals": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
@@ -2134,6 +2337,7 @@
       ],
       "fix": "Scope one-shot location use to the location button with the onlyForLocationButton flag and keep the broad permission only for continuous features that justify it.",
       "added": "2026-09-05",
+      "last_changed": "2026-12-23",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16909972",
       "verified_on": "2026-12-24",
       "source_note": "The policy preview requires the location button and the onlyForLocationButton flag when an app that targets API 37 or higher needs precise location only for one-time, user-initiated actions. It is effective 27 January 2027 and does not restrict coarse location this way."
@@ -2156,6 +2360,7 @@
       ],
       "fix": "Move to the Geofence API (GeofencingClient) and drop FOREGROUND_SERVICE_LOCATION if geofencing was its only use.",
       "added": "2026-09-05",
+      "last_changed": "2026-12-24",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16965181",
       "verified_on": "2026-12-24",
       "source_note": "The policy preview removes geofencing from the approved foreground service use cases, effective 27 January 2027, and points to the Geofence API. It names no target API level."
@@ -2179,6 +2384,7 @@
       ],
       "fix": "Declare android.permission.ACCESS_LOCAL_NETWORK, request it at runtime before any LAN discovery or connection, and degrade gracefully when denied.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://developer.android.com/about/versions/17/behavior-changes-17",
       "verified_on": "2026-12-24",
       "source_note": "For apps that target API 37 or higher the page gives two paths: request ACCESS_LOCAL_NETWORK at runtime, or use a system device picker, which needs no permission prompt."
@@ -2200,6 +2406,7 @@
       ],
       "fix": "Enable R8 in the release build type (isMinifyEnabled = true, isShrinkResources = true), fix keep rules, and verify the app bundle explorer percentages before 15 February 2027. A small app under the DEX threshold needs nothing.",
       "added": "2026-09-05",
+      "last_changed": "2026-12-23",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/18852573",
       "verified_on": "2026-12-24",
       "source_note": "The page sets 25% for optimization, shrinking and obfuscation from 15 February 2027, for apps with more than 10 MB and games with more than 50 MB of DEX code. R8 is one way to reach it."
@@ -2223,6 +2430,7 @@
       ],
       "fix": "Create a restore credential on successful sign-in through Credential Manager, restore it on first launch after device transfer, and clear it on sign-out.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/17492799",
       "verified_on": "2026-12-24",
       "source_note": "The page says apps on Play need to support Zero-Tap Sign-In with Restore Credentials starting April 2027. Games are exempt."
@@ -2250,6 +2458,7 @@
       ],
       "fix": "Add input and output moderation for intimate and deepfake content, keep a written test record of safety prompts and edge cases, and provide a full-access test account in the Play Console review notes.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://android-developers.googleblog.com/2026/08/ensuring-safety-genai-preventing-non-consensual-intimate-content.html",
       "verified_on": "2026-12-24",
       "source_note": "The post of 25 August 2026 asks for test accounts that reach every AI feature, records of safety prompts and edge cases, and input and output moderation, which it presents as best practice."
@@ -2275,6 +2484,7 @@
       ],
       "fix": "Enable the Play Console minor-blocking tools, set the age rating and target audience to exclude children, publish CSAE standards, add in-app reporting, and designate a child-safety contact.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/17134731",
       "verified_on": "2026-12-24",
       "source_note": "The announcement of 15 July 2026 says anonymous and random chat apps have new requirements and may not target children. The details are in the policies it links to, and the date is in the policy deadlines table."
@@ -2292,6 +2502,7 @@
       "counterSignals": [],
       "fix": "Complete the content rating questionnaire for every app and re-answer it when features change (chat, UGC, gambling, AI generation).",
       "added": "2026-09-05",
+      "last_changed": "2026-12-24",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/17134731",
       "verified_on": "2026-12-24",
       "source_note": "The announcement of 15 July 2026 says unrated apps are not allowed on Google Play, and lists this as a clarification with unchanged enforcement."
@@ -2311,6 +2522,7 @@
       "counterSignals": [],
       "fix": "Enroll and complete identity verification at least six weeks before the planned first submission, keep the government ID upload ready, accept every ADPLA update and attachment as it lands (Attachment 12 Brazil by 6 July 2026, Attachment 14 EU before 1 October 2026), and start an individual-to-organization migration a quarter ahead. Track the support case number and escalate through Developer Support phone, not only email.",
       "added": "2026-09-05",
+      "last_changed": "2026-09-05",
       "source_url": "https://developer.apple.com/help/account/membership/program-enrollment/",
       "verified_on": "2026-12-24",
       "source_note": "The page lists what enrollment needs, such as two-factor authentication, identity verification and a D-U-N-S number for an organization. It gives no processing time. The delays are developer reports from the forum threads named above, and six weeks is this playbook's margin."
@@ -2323,6 +2535,8 @@
       "severity": "medium",
       "detection": "Manual check. A creative asset (the App Store product page header or search result artwork, new in guideline 2.3.14 on 16 October 2026) shows specific or discounted pricing, an unverifiable product claim, a reference to another app meant to mislead, content not suitable for all audiences, or art unrelated to the app's content, functionality, or brand. Checked by hand, creative assets live in App Store Connect, not in the project.",
       "fix": "Keep creative assets about the app or its brand, appropriate for all audiences, with no prices, discounts, ranking or unverifiable claims, and no references to other apps. Follow Apple's asset guidelines. Source. https://developer.apple.com/news/?id=92th7e5i",
+      "added": "2026-10-17",
+      "last_changed": "2026-12-23",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.3.14 bars inappropriate content, misleading references to other apps, unverifiable claims, and specific or discounted pricing in creative assets."
@@ -2335,6 +2549,8 @@
       "severity": "critical",
       "detection": "Manual check. The binary carries functionality App Review cannot see or that the user is not told about, such as a server flag that turns on a different app after approval, a secret gesture or menu, or code obfuscated to hide a feature. Guideline 2.5.19, added 16 October 2026, moves this policy out of 2.3.1 and names bait-and-switch (misrepresenting functionality during review, then adding features after approval). Checked by hand, a remote flag alone is not a violation.",
       "fix": "Ship every feature visible to review, describe each one in Notes for Review, keep remote configuration to tuning and staged rollout of reviewed features, and never obfuscate code to hide functionality. A violation is grounds for removal from the App Store and termination of the developer account. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul",
+      "added": "2026-10-17",
+      "last_changed": "2026-12-23",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.5.19 bars hidden, dormant or undocumented features and names removal of the app and termination of the developer account."
@@ -2347,6 +2563,8 @@
       "severity": "critical",
       "detection": "Manual check. Since 16 October 2026 the Legal section states that apps found to facilitate human trafficking or the exploitation of children are reported to the authorities, removed from the App Store, and blocked from alternative distribution. The risk sits with marketplaces, classifieds, escort or companion listings, anonymous contact, and any surface where adults reach minors. Checked by hand.",
       "fix": "Moderate listings and messaging for trafficking and child exploitation signals, verify ages where adults can reach minors, report CSAM to NCMEC as US law requires, and keep the reporting path from guideline 1.2. Sources. https://developer.apple.com/news/?id=92th7e5i, https://developer.apple.com/news/?id=vvzx6cul",
+      "added": "2026-10-17",
+      "last_changed": "2026-12-23",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "The introduction to section 5 says authorities are notified and the app is removed and blocked from alternative distribution when it is found to facilitate human trafficking or the exploitation of children."
@@ -2368,6 +2586,7 @@
       ],
       "fix": "Raise the deployment target to iOS 13.0 or later in the project, the app target and the Podfile.",
       "added": "2026-11-15",
+      "last_changed": "2026-11-15",
       "source_url": "https://developer.apple.com/support/upcoming-requirements/",
       "verified_on": "2026-12-24",
       "source_note": "The page says that since 9 September 2026 iOS and iPadOS apps uploaded to App Store Connect must target iOS 13 or later."
@@ -2391,6 +2610,7 @@
       ],
       "fix": "Use getaddrinfo, Network.framework or URLSession, avoid hardcoded IPv4 literals, and test on a NAT64 network created with Mac Internet Sharing.",
       "added": "2026-11-15",
+      "last_changed": "2026-11-15",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 2.5.5 says apps must be fully functional on IPv6-only networks. The review network itself is not described on this page."
@@ -2411,6 +2631,7 @@
       "counterSignals": [],
       "fix": "Keep HealthKit and other health data on device or in a backend you control, and exclude it from any CloudKit or iCloud key-value sync.",
       "added": "2026-11-15",
+      "last_changed": "2026-11-15",
       "source_url": "https://developer.apple.com/app-store/review/guidelines/",
       "verified_on": "2026-12-24",
       "source_note": "Guideline 5.1.3(ii) says apps may not store personal health information in iCloud."
@@ -2428,6 +2649,7 @@
       "counterSignals": [],
       "fix": "Remove android:debuggable from the manifest and let the release build type keep it false.",
       "added": "2026-11-15",
+      "last_changed": "2026-11-15",
       "source_url": "https://developer.android.com/studio/publish/preparing",
       "verified_on": "2026-12-24",
       "source_note": "The page says to turn off debugging for release. It does not say that Play Console refuses a debuggable upload, which was not found on a Google page for this entry."
@@ -2447,6 +2669,7 @@
       ],
       "fix": "Add the subtype property inside the service and complete the Play Console declaration, or move to a specific service type.",
       "added": "2026-11-15",
+      "last_changed": "2026-11-15",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16965181",
       "verified_on": "2026-12-24",
       "source_note": "The page asks for a type and a Play Console declaration for each foreground service, and allows TYPE_SPECIAL_USE when no other type fits. The subtype property is Android platform documentation and is not named here."
@@ -2467,6 +2690,7 @@
       ],
       "fix": "Add arm64-v8a, and x86_64 when x86 ships, to abiFilters.",
       "added": "2026-11-15",
+      "last_changed": "2026-11-15",
       "source_url": "https://developer.android.com/google/play/requirements/64-bit",
       "verified_on": "2026-12-24",
       "source_note": "The page says that for each native 32-bit architecture an app supports, it must include the corresponding 64-bit one. Apps with only Java or Kotlin code already comply."
@@ -2479,6 +2703,8 @@
       "severity": "medium",
       "detection": "Automated. The guard flags a button titled Allow or Allow plus a noun (SwiftUI Button with a string title, UIKit or Objective-C setTitle, or a React Native Button title) in an Apple source file that also requests a permission. It ignores comments in the common forms and Android-only files. A comment marker inside a Swift multiline raw string or a JavaScript regex literal can hide a button, and a comment inside a template literal interpolation can still be read. A button and a request in one file is evidence, not proof, so the finding is reported as possible. A permission requested from another file, and a SwiftUI button whose label is a separate Text view, are not seen. Manual. A Close or Cancel action on the pre-alert screen, an incentive, or an image of the system alert. Apple's Human Interface Guidelines say a custom screen that takes advantage of quick taps to influence the choice leads to rejection.",
       "fix": "Give the pre-alert screen one button titled Continue or Next that opens the system alert, with no incentive and no image of the alert. Do not offer Close or Cancel there, unless the screen also collects legally required consent, which Apple allows. Where possible, offer a way to use the app without the permission (5.1.1(iv)). A Settings toggle or a plain label that says Allow is fine. Sources. https://developer.apple.com/design/human-interface-guidelines/privacy, https://developer.apple.com/app-store/review/guidelines/#5.1.1",
+      "added": "2026-11-22",
+      "last_changed": "2026-11-22",
       "source_url": "https://developer.apple.com/design/human-interface-guidelines/privacy",
       "verified_on": "2026-12-24",
       "source_note": "The page says a custom screen before the system alert has one button, titled Continue or Next and not Allow, and no close or cancel action unless legal consent is needed."
@@ -2513,6 +2739,7 @@
       ],
       "fix": "Remove the orientation lock and the resizeableActivity opt-out, keep state across configuration changes, and test on the 1:1 and 4:3 foldable emulators.",
       "added": "2026-11-25",
+      "last_changed": "2026-11-30",
       "source_url": "https://developer.android.com/docs/quality-guidelines/adaptive-app-quality/tier-3",
       "verified_on": "2026-12-24",
       "source_note": "The page gives the Tier 3 criteria and tests, among them orientation on the 1:1 and 4:3 foldable emulators. It gives no date. April 2027 comes from the Android Developers Blog post named above."
@@ -2530,6 +2757,7 @@
       ],
       "fix": "Route the purchase through Google Play's billing system, or through an alternative billing system inside the app (section 8) or an outside-the-app flow (section 9) that the app is enrolled in. Do not complete a digital purchase on a web checkout the user was not led to under those programs. Physical goods and services stay outside Play Billing under section 3. The same FAQ says a purchase of digital goods or services that can only be consumed outside of a Play-distributed app, such as web-only content never consumed in the app, does not require Google Play's billing system.",
       "added": "2026-11-26",
+      "last_changed": "2026-11-26",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/10281818?hl=en#AI_agentic_experience",
       "verified_on": "2026-12-24",
       "source_note": "The answer says a Play-managed app that facilitates a digital purchase must comply with the Payments policy, including when the transaction starts in a chat agent or an embedded third-party experience."

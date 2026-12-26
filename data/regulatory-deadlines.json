@@ -1,6 +1,6 @@
 {
   "version": "2.6.0",
-  "updated": "2026-12-15",
+  "updated": "2026-12-26",
   "description": "Database of global regional, national, and platform regulatory deadlines compiled from App Store Compliance Playbook records.",
   "deadlines": [
     {
@@ -255,7 +255,7 @@
       "id": "US-UT-ASAA",
       "jurisdiction": "Utah (USA State)",
       "law": "Utah SB 142 (App Store Accountability Act) as amended by HB 498 (2026)",
-      "requirement": "Request and receive age category from store, confirm parental consent for minor accounts, delete verification data. HB 498 (2026) moved every substantive duty to Beginning May 6, 2027, brought pre-installed apps into scope, repealed Division rulemaking, and replaced AG enforcement with a private right of action (1,000 dollars per violation minimum). The CCIA challenge was voluntarily dismissed on 21 April 2026.",
+      "requirement": "Request and receive the age category from the store and confirm parental consent for minor accounts. HB 498 (2026) moved every substantive duty to Beginning May 6, 2027, brought pre-installed apps into scope, repealed Division rulemaking, and removed the deceptive trade practice provision and left a private right of action. Against a developer it covers section 13-76-202(4), which bars enforcing terms against a minor without verified parental consent, misrepresenting the parental consent disclosure, and sharing age category data. The award is the greater of actual damages or 1,000 dollars per violation. The CCIA challenge was voluntarily dismissed on 21 April 2026.",
       "effective_date": "2027-05-06",
       "grace_period": "12 months for operational aspects",
       "mandatory_date": "2027-05-06",
@@ -263,7 +263,9 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 1, section 2.2, references/rules/privacy.md",
       "priority": "critical",
       "source_url": "https://le.utah.gov/Session/2026/bills/enrolled/HB0498.pdf",
-      "verified_on": "2026-11-14"
+      "verified_on": "2026-12-23",
+      "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.2",
+      "history": "2026-12-23. Requirement corrected in place. The date is unchanged. HB 498 contains no duty to delete verification data, and the private action against a developer is limited to section 13-76-202(4)."
     },
     {
       "id": "US-LA-ASAA",
@@ -284,7 +286,7 @@
       "id": "US-AL-ASAA",
       "jurisdiction": "Alabama (USA State)",
       "law": "Alabama HB 161 (Ala. Acts No. 2026-59, App Store Accountability Act)",
-      "requirement": "App stores request and verify age category for an Alabama account, link a minor account to a parent account, and obtain verifiable parental consent before a download, a purchase, or an in-app purchase (Sections 2 and 3). Effective 1 January 2027 under Section 15 of enrolled HB 161 (Ala. Acts No. 2026-59). Section 14 does not set that date. It states that nothing in the act relieves any person from compliance with any other law of this state that requires age verification. Section 2(a): accounts in existence on 2 October 2026 must have age category requested and verified before 1 October 2027. Section 9: a developer verifies, through the store's data sharing methods, the age category of users located in Alabama and, for a minor account, whether verifiable parental consent has been obtained. It notifies the store of a significant change. It limits use of age category data to age-related restrictions, legal compliance, or safety features. It requests age category data or verifiable parental consent when an account holder downloads an app, purchases an app, or launches a pre-installed app for the first time, when implementing a significant change, and to comply with law. When applying age-related restrictions, safety-related features, or defaults, it uses the lowest age category from the store signal or the developer's own age data. Section 11: a knowing or reckless violation is a deceptive trade practice in the Attorney General's exclusive jurisdiction, with a civil penalty of up to 7,500 dollars per violation, plus reasonable attorney fees and court costs. Section 12(a): a developer safe harbor where the developer relied in good faith on the store's age category data and consent notification and complied with the act. Section 13(5): no requirement to block an app downloaded or installed before 1 October 2026 unless a parent revokes verifiable consent or there is a significant change. The Attorney General's Section 10 rules, establishing how a store may verify whether an account holder is a minor, are not yet adopted. The request for information says responses are due by 8 January 2027, and the Office expects that most app store providers will use the commercially available option.",
+      "requirement": "App stores request and verify age category for an Alabama account, link a minor account to a parent account, and obtain verifiable parental consent before a download, a purchase, or an in-app purchase (Sections 2 and 3). Effective 1 January 2027 under Section 15 of enrolled HB 161 (Ala. Acts No. 2026-59). Section 14 does not set that date. It states that nothing in the act relieves any person from compliance with any other law of this state that requires age verification. Section 2(a): accounts in existence on 2 October 2026 must have age category requested and verified before 1 October 2027. Section 9: a developer verifies, through the store's data sharing methods, the age category of users located in Alabama and, for a minor account, whether verifiable parental consent has been obtained. It notifies the store of a significant change. It limits use of age category data to age-related restrictions, legal compliance, or safety features. It requests age category data or verifiable parental consent when an account holder downloads an app, purchases an app, or launches a pre-installed app for the first time, when implementing a significant change, and to comply with law. When applying age-related restrictions, safety-related features, or defaults, it uses the lowest age category from the store signal or the developer's own age data. Section 11: a knowing or reckless violation is a deceptive trade practice in the Attorney General's exclusive jurisdiction, with a civil penalty of up to 7,500 dollars per violation, plus reasonable attorney fees and court costs. Section 12(a): a developer safe harbor where the developer relied in good faith on the store's age category data and consent notification and complied with the act. Section 13(5): no requirement to block an app downloaded or installed before 1 October 2026 unless a parent revokes verifiable consent or there is a significant change. The Attorney General's Section 10 rules, establishing how a store may verify whether an account holder is a minor, are not yet adopted. The request for information says responses are due by 8 January 2027, and the Office expects that most app store providers will use the commercially available option. Section 9(c) also bars a developer from enforcing terms against a minor without verified parental consent and from sharing age category data. A challenge, CCIA v. Marshall (M.D. Ala., 2:26-cv-00897), is reported as stayed since 20 November 2026, with the Attorney General saying he will not enforce the act before his rules take effect. No injunction against the act was found, and the court order was not read.",
       "effective_date": "2027-01-01",
       "grace_period": "none",
       "mandatory_date": "2027-01-01",
@@ -292,10 +294,10 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.2, references/rules/privacy.md",
       "priority": "critical",
       "source_url": "https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB161-enr.pdf",
-      "verified_on": "2026-12-13",
+      "verified_on": "2026-12-23",
       "source_note": "Read on 26 November 2026 from the enrolled bill, HB 161 of the 2026 Regular Session. Section 15 states the act shall become effective on January 1, 2027. Section 14 states that nothing in the act relieves any person from compliance with any other law of this state that requires age verification. The Attorney General request for information at https://www.alabamaag.gov/alabama-app-store-accountability-act/ cites the act as Ala. Acts No. 2026-59 and Ala. Code section 8-19K-1 et seq., says responses are due by January 8, 2027, and says the Office expects that most app store providers will use the commercially available option. The news release at https://www.alabamaag.gov/wp-content/uploads/2026/11/2026.12.19-Attorney-General-Marshall-Seeks-Public-Input-on-Future-Age-Verification-Rules-for-App-Stores.pdf is headed FOR IMMEDIATE RELEASE November 19, 2026. The filename begins 2026.12.19. The release text says November 19, 2026, and says responses may be uploaded by January 8, 2027. Read again on 13 December 2026 in this fork. The governor's signing date and any court challenge were not read on a primary source.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.2",
-      "history": "2026-11-26. Requirement corrected in place. The 1 January 2027 effective date is unchanged, as are the 2 October 2026 and 1 October 2027 account dates in Section 2(a). The previous text cited Section 14 for the effective date and a Future of Privacy Forum comparison, and said the enrolled bill was not read. Section 15 of the enrolled bill sets the effective date."
+      "history": "2026-12-23. Added two developer bans from Section 9(c) and the reported state of the court case. The date is unchanged. 2026-11-26. Requirement corrected in place. The 1 January 2027 effective date is unchanged, as are the 2 October 2026 and 1 October 2027 account dates in Section 2(a). The previous text cited Section 14 for the effective date and a Future of Privacy Forum comparison, and said the enrolled bill was not read. Section 15 of the enrolled bill sets the effective date."
     },
     {
       "id": "US-CA-CPRA",
@@ -419,8 +421,9 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 3.6, references/guidelines/by-app-type/kids-category-and-families.md",
       "priority": "high",
       "source_url": "https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf",
-      "verified_on": "2026-11-30",
-      "history": "2026-11-30. Requirement corrected in place. The previous text said consent runs through a government-backed system such as DigiLocker. Rule 10(1)(a) also accepts reliable identity and age details the Data Fiduciary already holds, and a Digital Locker token is one option under rule 10(1)(b)."
+      "verified_on": "2026-12-23",
+      "history": "2026-11-30. Requirement corrected in place. The previous text said consent runs through a government-backed system such as DigiLocker. Rule 10(1)(a) also accepts reliable identity and age details the Data Fiduciary already holds, and a Digital Locker token is one option under rule 10(1)(b).",
+      "source_note": "The Gazette masthead is dated 13 November 2025. Its identifier and digital signature, and the government press release, say 14 November 2025. The date may therefore be one day later. The earlier day is tracked."
     },
     {
       "id": "SG-IMDA-ONLINE-SAFETY",
@@ -497,6 +500,21 @@
       "priority": "critical",
       "source_url": "https://developer.apple.com/news/?id=k1mtkt1k",
       "verified_on": "2026-11-30"
+    },
+    {
+      "id": "APPLE-MIN-DEPLOYMENT-TARGET-IOS15",
+      "jurisdiction": "Apple App Store (Global)",
+      "law": "Apple App Store Submission Requirements",
+      "requirement": "Starting April 2027 iOS and iPadOS apps uploaded to App Store Connect must be built with the iOS and iPadOS 27 SDK or later, and target iOS 15 or later. Apple has published the month only, no exact day, so this entry is tracked as 1 April 2027 and must be re-checked when Apple names the date. Until then the floor in force is iOS 13 (APPLE-MIN-DEPLOYMENT-TARGET-IOS13). The guard does not check for iOS 13 or 14 as a target, so read IPHONEOS_DEPLOYMENT_TARGET for each shipped configuration by hand. Source https://developer.apple.com/app-store/submitting/",
+      "effective_date": "2027-04-01",
+      "grace_period": "none",
+      "mandatory_date": "2027-04-01",
+      "enforcement_date": "2027-04-01",
+      "affected_repository_sections": "docs/PLATFORM-MECHANICS-2026.md section 1.6, docs/APPLE.md 2026 changes, docs/PRE-SUBMISSION-CHECKLIST.md Apple specific",
+      "priority": "critical",
+      "source_url": "https://developer.apple.com/app-store/submitting/",
+      "verified_on": "2026-12-23",
+      "source_note": "Read on the Submitting page on 23 December 2026. It names April 2027 and no day. The Upcoming Requirements page still lists only the iOS 13 floor, since 9 September 2026."
     },
     {
       "id": "APPLE-IPHONE-DUO-SCREENSHOTS-REQ",
@@ -747,7 +765,7 @@
     {
       "id": "GOOGLE-CONTACTS-LOCATION-FGS-API37",
       "jurisdiction": "Google Play (Global)",
-      "law": "Contacts Permissions, Location Permissions, and Foreground Service policy changes for apps targeting Android 17, API level 37 (Play Console Help answers 16909972 and 16965181)",
+      "law": "Contacts Permissions and Location Permissions policy changes for apps targeting Android 17, API level 37, and the Foreground Service policy change with no API level limit (Play Console Help answers 16909972 and 16965181)",
       "requirement": "Apps targeting API 37 or later may request READ_CONTACTS only when the Android Contact Picker is insufficient for core functionality (declaration required), must implement the Android location button with the onlyForLocationButton manifest flag for location-button scope. Separately, and with no target API level named, geofencing stops being an approved foreground service use case for any app (use the Geofence API). Pre-review checks flag contacts and location issues in Play Console from 27 October 2026.",
       "effective_date": "2026-10-27",
       "grace_period": "until 27 January 2027",
@@ -764,12 +782,12 @@
       "id": "GOOGLE-TECH-QUALITY-FEB-2027",
       "jurisdiction": "Google Play (Global)",
       "law": "Play Console technical quality requirements. memory, bitmap, and DEX optimization thresholds (Play Console Help answer 18852573, formerly 17492799)",
-      "requirement": "Google states that from 15 February 2027 apps with more than 10 MB of DEX code (games, more than 50 MB) must reach at least 25 percent coverage in each of optimization, shrinking and obfuscation with a tool such as R8 or another. Apps and games must also stay within the 90th-percentile memory bad-behavior thresholds, including bitmap memory held in app states other than the foreground (above 200 MB in user-perceived services and background, above 400 MB in cached). Failure affects visibility and publishing capabilities.",
+      "requirement": "Google states that from 15 February 2027 apps with more than 10 MB of DEX code (games, more than 50 MB) must reach at least 25 percent coverage in each of optimization, shrinking and obfuscation with a tool such as R8 or another. Apps and games must also stay within the 90th-percentile memory bad-behavior thresholds, including bitmap memory held in app states other than the foreground (above 200 MB in user-perceived services and background, above 400 MB in cached). Google evaluates only the metrics available for the build. Failure may affect visibility and publishing capabilities.",
       "effective_date": "2026-08-26",
       "grace_period": "until 15 February 2027",
       "mandatory_date": "2027-02-15",
       "enforcement_date": "2027-02-15",
-      "affected_repository_sections": "docs/GOOGLE-PLAY.md 2026 policy rounds, references/rules/performance.md",
+      "affected_repository_sections": "docs/GOOGLE-PLAY.md 2026 policy rounds, references/rules/android.md",
       "priority": "high",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/18852573?hl=en",
       "verified_on": "2026-12-18",
@@ -781,7 +799,7 @@
       "id": "GOOGLE-RESTORE-CREDENTIALS-APR-2027",
       "jurisdiction": "Google Play (Global)",
       "law": "Play Console technical quality requirements. Zero-Tap Sign-In restoration (Play Console Help answer 17492799)",
-      "requirement": "Google states From April 2027 (exact day not published) any app supporting user sign-in, optional or mandatory, must restore the user's sign-in state when they move to a new Android device using the Restore Credentials API. Games are currently out of scope.",
+      "requirement": "Google states From April 2027 (exact day not published) any app supporting user sign-in, optional or mandatory, must restore the user's sign-in state when they move to a new Android device and choose to restore their data using the Restore Credentials API. Games are currently out of scope. A Block Store integration in production by 30 September 2026 that successfully restores the sign-in state counts as compliant. Permanently private and enterprise device management apps are out of scope, some regulated apps may be exempt, and only mobile and tablet are covered.",
       "effective_date": "2026-08-26",
       "grace_period": "until April 2027",
       "mandatory_date": "2027-04-01",
@@ -789,7 +807,8 @@
       "affected_repository_sections": "docs/GOOGLE-PLAY.md 2026 policy rounds, references/rules/design.md",
       "priority": "high",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/17492799?hl=en",
-      "verified_on": "2026-11-30"
+      "verified_on": "2026-12-23",
+      "history": "2026-12-23. Added the exceptions named in the answer. The month is still published without a day."
     },
     {
       "id": "GOOGLE-ANON-CHAT-CHILD-SAFETY-2026",
@@ -884,7 +903,7 @@
       "id": "US-ADA-TITLE-II-WCAG-2027",
       "jurisdiction": "United States (Federal)",
       "law": "ADA Title II web and mobile app accessibility, 28 CFR Part 35 Subpart H, Interim Final Rule FR Doc. 2026-07663 (20 April 2026)",
-      "requirement": "A mobile app provided or made available by a state or local government entity serving 50,000 or more people must conform to WCAG 2.1 Level AA. Reaches a commercial developer through the contract or licensing chain. The 2024 date of 24 April 2026 was extended to 26 April 2027.",
+      "requirement": "A mobile app that a state or local government entity with a total population of 50,000 or more, other than a special district government, provides or makes available must conform to WCAG 2.1 Level AA, unless it can show a fundamental alteration or undue financial and administrative burdens. Reaches a commercial developer through the contract or licensing chain. The 2024 date of 24 April 2026 was extended to 26 April 2027. A pending case, NFB v. DOJ (D. Md., 1:26-cv-02007), asks the court to vacate the one-year extension. No ruling was listed on a public docket mirror read on 23 December 2026.",
       "effective_date": "2026-04-20",
       "grace_period": "none",
       "mandatory_date": "2027-04-26",
@@ -892,13 +911,14 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.8, references/rules/design.md",
       "priority": "high",
       "source_url": "https://www.govinfo.gov/content/pkg/FR-2026-04-20/html/2026-07663.htm",
-      "verified_on": "2026-11-30"
+      "verified_on": "2026-12-23",
+      "history": "2026-12-23. Added the pending court case. The date is unchanged."
     },
     {
       "id": "US-ADA-TITLE-II-WCAG-2028",
       "jurisdiction": "United States (Federal)",
       "law": "ADA Title II web and mobile app accessibility, 28 CFR Part 35 Subpart H, Interim Final Rule FR Doc. 2026-07663",
-      "requirement": "Same WCAG 2.1 AA duty for public entities under 50,000 people and every special district government, extended to 26 April 2028.",
+      "requirement": "Same WCAG 2.1 AA duty for public entities under 50,000 people and every special district government, extended to 26 April 2028. A pending case, NFB v. DOJ (D. Md., 1:26-cv-02007), asks the court to vacate the one-year extension. No ruling was listed on a public docket mirror read on 23 December 2026.",
       "effective_date": "2026-04-20",
       "grace_period": "none",
       "mandatory_date": "2028-04-26",
@@ -906,13 +926,14 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.8, references/rules/design.md",
       "priority": "medium",
       "source_url": "https://www.govinfo.gov/content/pkg/FR-2026-04-20/html/2026-07663.htm",
-      "verified_on": "2026-11-30"
+      "verified_on": "2026-11-30",
+      "history": "2026-12-23. Added the pending court case. The date is unchanged."
     },
     {
       "id": "US-HHS-504-WCAG-2027",
       "jurisdiction": "United States (Federal)",
       "law": "Section 504 web and mobile app accessibility for recipients of HHS financial assistance, 45 CFR 84.84(b), Interim Final Rule 91 FR 25496 (11 May 2026)",
-      "requirement": "A mobile app provided directly or through a contractual or licensing arrangement by any recipient of HHS federal financial assistance with 15 or more employees must conform to WCAG 2.1 Level AA. Extended from 11 May 2026 to 11 May 2027.",
+      "requirement": "A mobile app provided directly or through a contractual or licensing arrangement by any recipient of HHS federal financial assistance with 15 or more employees must conform to WCAG 2.1 Level AA, unless the recipient can show a fundamental alteration or undue financial and administrative burdens. Extended from 11 May 2026 to 11 May 2027. A pending case, NFB v. DOJ (D. Md., 1:26-cv-02007), asks the court to vacate the one-year extension. No ruling was listed on a public docket mirror read on 23 December 2026.",
       "effective_date": "2026-05-07",
       "grace_period": "none",
       "mandatory_date": "2027-05-11",
@@ -920,13 +941,14 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.8, references/guidelines/by-app-type/health-fitness-and-medical.md",
       "priority": "high",
       "source_url": "https://www.govinfo.gov/content/pkg/FR-2026-05-11/html/2026-09266.htm",
-      "verified_on": "2026-11-14"
+      "verified_on": "2026-12-23",
+      "history": "2026-12-23. Added the pending court case. The date is unchanged."
     },
     {
       "id": "US-HHS-504-WCAG-2028",
       "jurisdiction": "United States (Federal)",
       "law": "Section 504 web and mobile app accessibility, 45 CFR 84.84(b)(2), Interim Final Rule 91 FR 25496",
-      "requirement": "Same WCAG 2.1 AA duty for HHS-funded recipients with fewer than 15 employees, extended from 10 May 2027 to 10 May 2028.",
+      "requirement": "Same WCAG 2.1 AA duty for HHS-funded recipients with fewer than 15 employees, extended from 10 May 2027 to 10 May 2028. A pending case, NFB v. DOJ (D. Md., 1:26-cv-02007), asks the court to vacate the one-year extension. No ruling was listed on a public docket mirror read on 23 December 2026.",
       "effective_date": "2026-05-07",
       "grace_period": "none",
       "mandatory_date": "2028-05-10",
@@ -934,7 +956,8 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.8, references/guidelines/by-app-type/health-fitness-and-medical.md",
       "priority": "medium",
       "source_url": "https://www.govinfo.gov/content/pkg/FR-2026-05-11/html/2026-09266.htm",
-      "verified_on": "2026-11-14"
+      "verified_on": "2026-11-14",
+      "history": "2026-12-23. Added the pending court case. The date is unchanged."
     },
     {
       "id": "US-FTC-COPPA-AGE-VERIFICATION-POLICY",
@@ -985,17 +1008,17 @@
       "id": "UK-DMCCA-SUBSCRIPTIONS-2027",
       "jurisdiction": "United Kingdom (UK)",
       "law": "Digital Markets, Competition and Consumers Act 2024, Part 4 Chapter 2 subscription contracts regime",
-      "requirement": "Auto-renewing subscription apps sold to UK consumers need pre-contract information, renewal reminders, two cooling-off periods, an easy cancellation path, and the new refund rules. The Consumer Subscription Contracts (Cancellation and Information) Regulations 2026 (SI 2026/1275) are made and come into force on 1 January 2027 (regulation 1(2)), with consequential amendments in SI 2026/1279.",
+      "requirement": "Auto-renewing subscription apps sold to UK consumers need pre-contract information, renewal reminders, two cooling-off periods, an easy cancellation path, and the new refund rules. The Consumer Subscription Contracts (Cancellation and Information) Regulations 2026 (SI 2026/1275) were made on 3 December 2026 and come into force on 1 January 2027. They apply to a subscription contract entered into on or after that day, when section 254 of the Act comes into force (SI 2026/1365).",
       "effective_date": "2027-01-01",
       "grace_period": "none",
       "mandatory_date": "2027-01-01",
       "enforcement_date": "2027-01-01",
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 3.1, references/rules/payments.md",
       "priority": "high",
-      "source_url": "https://www.legislation.gov.uk/uksi/2026/1275/regulation/1/made",
-      "verified_on": "2026-12-13",
-      "source_note": "SI 2026/1275 as made, read on legislation.gov.uk on 2026-12-13 (published 9 December 2026). SI 2026/1279 found by title search on the same site. No separate commencement instrument for Part 4 Chapter 2 was found by title search, which is not proof that none exists. Whether the rules reach only contracts made from 1 January 2027 rests on secondary sources and is not stated here.",
-      "history": "2026-11-30. source_url moved from the 9 August 2026 gov.uk announcement to the draft Regulations, the text that names the day. Date unchanged and still provisional. Until 2026-12-13 the day was provisional: the draft regulations named 1 January 2027 but had not been made on 14 November 2026. Confirmed by the made instrument on 2026-12-13, date unchanged.",
+      "source_url": "https://www.legislation.gov.uk/uksi/2026/1275/made",
+      "verified_on": "2026-12-23",
+      "source_note": "Read on legislation.gov.uk on 23 December 2026. SI 2026/1275 was made on 3 December 2026, and regulation 1(2) says the Regulations come into force on 1st January 2027. Regulation 2(2) limits them to contracts entered into on or after section 254 of the Act comes into force. SI 2026/1365, made on 15 December 2026, brings Part 4 Chapter 2, which holds section 254, and Schedules 22 and 23 into force on 1 January 2027 (https://www.legislation.gov.uk/uksi/2026/1365/made). SI 2026/1279, the consequential amendments, was made the same day and has the same start date.",
+      "history": "2026-11-30. source_url moved from the 9 August 2026 gov.uk announcement to the draft Regulations, the text that names the day. Date unchanged and still provisional. Until 2026-12-13 the day was provisional: the draft regulations named 1 January 2027 but had not been made on 14 November 2026. Confirmed by the made instrument on 2026-12-13, date unchanged. 2026-12-26. The commencement of Part 4 Chapter 2 by SI 2026/1365 and the limit to contracts entered into from that day (regulation 2(2) of SI 2026/1275) were taken from upstream and read on legislation.gov.uk that day. Date unchanged.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 3.1"
     },
     {
@@ -1184,7 +1207,8 @@
       "priority": "medium",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 3.6, references/rules/privacy.md",
       "source_url": "https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf",
-      "verified_on": "2026-11-30"
+      "verified_on": "2026-12-23",
+      "source_note": "The Gazette masthead is dated 13 November 2025. Its identifier and digital signature, and the government press release, say 14 November 2025. The date may therefore be one day later. The earlier day is tracked."
     },
     {
       "id": "JP-APPI-AMENDMENT-2028",
@@ -1205,7 +1229,7 @@
       "id": "AU-ADS-CODE-AGE-ASSURANCE-2026",
       "jurisdiction": "Australia",
       "law": "App Distribution Services Online Safety Code (Class 1C and Class 2 Material), Schedule 7 of the Consolidated Industry Codes, registered 9 September 2025",
-      "requirement": "App stores apply age assurance and access controls before permitting the download or purchase of adult apps, six months after the Code commenced. The Head Terms working-towards grace period ends and the initial risk assessment is due the same day. Read from a Wayback capture of eSafety pages last updated 19 May 2026 because esafety.gov.au was unreachable, re-confirm on the live register.",
+      "requirement": "App stores apply appropriate age assurance and access controls before permitting the download or purchase of adult apps, six months after the Code commenced (Schedule 7, measure 1(b)). Neither measure is required where it is not technically feasible or reasonably practicable, or where a risk assessment finds a low risk that Australian children will download or buy adult apps (measure 1(c)). The store must then take appropriate alternative action (measure 1(f)). The Head Terms protection for a provider with reasonable grounds that shows eSafety it is working towards compliance ends the same day (7.1(b)). A provider relying on the low-risk exception must have done its initial risk assessment by then (5.2(a)).",
       "effective_date": "2026-03-09",
       "grace_period": "none",
       "mandatory_date": "2026-09-09",
@@ -1213,9 +1237,10 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 3.2, references/rules/safety.md",
       "priority": "critical",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 3.2, references/rules/safety.md",
-      "source_url": "https://web.archive.org/web/2026/https://www.esafety.gov.au/industry/codes",
-      "verified_on": "2026-11-14",
-      "source_note": "Wayback Machine capture of the eSafety codes register. The live register was not read."
+      "source_url": "https://web.archive.org/web/20260918163519/https://www.esafety.gov.au/sites/default/files/2025-09/Schedule-7-App-Distribution-Services-Online-Safety-Code-Class-1C-and-Class-2-Material.pdf",
+      "verified_on": "2026-12-23",
+      "source_note": "Read on 23 December 2026 in Wayback captures of eSafety's register (26 November 2026), Schedule 7 (18 September 2026) and the September 2026 Regulatory Guidance. The live site refused automated requests.",
+      "history": "2026-12-23. Requirement completed from Schedule 7. The previous text left out the exception. The date is unchanged."
     },
     {
       "id": "AU-PRIVACY-ADM-DISCLOSURE-2026",
@@ -1246,7 +1271,7 @@
       "priority": "high",
       "source_url": "https://www.oaic.gov.au/__data/assets/pdf_file/0030/272568/Privacy-Children-s-Online-Privacy-Code-2026.PDF",
       "verified_on": "2026-12-12",
-      "source_note": "The Code (dated 8 December 2026, section 2 commencement) read from the OAIC copy, with the OAIC release of 10 December 2026 and the OAIC scope guidance, all on 2026-12-12. The Code's own Federal Register of Legislation entry was not located.",
+      "source_note": "The Code (dated 8 December 2026, section 2 commencement) read from the OAIC copy, with the OAIC release of 10 December 2026 and the OAIC scope guidance, all on 2026-12-12. The Code's Federal Register of Legislation entry is F2026L01709 (https://www.legislation.gov.au/F2026L01709/latest/text), seen on 2026-12-26 with the date 10 December 2026.",
       "history": "mandatory_date and enforcement_date were 2026-12-10, the statutory deadline to register the Code, not the day apps must comply. Corrected to 2027-12-10 on 2026-12-12: the Code was registered on 10 December 2026 and section 2 commences it the day after 12 months from registration.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 3.2"
     },
@@ -1269,7 +1294,7 @@
       "id": "BR-ANPD-ECA-ENFORCEMENT-2027",
       "jurisdiction": "Brazil",
       "law": "ANPD Digital ECA roadmap, Etapa II and III",
-      "requirement": "ANPD publishes guidance and normative parameters on age-assurance mechanisms from August 2026 with adaptation through November 2026, and its enforcement stage (Etapa III) on the Digital ECA age-assurance obligations runs from 18 March 2027.",
+      "requirement": "ANPD published its Guidelines on Age Assurance Mechanisms on 9 December 2026 and extended the time for platforms to adapt to 17 March 2027. Its enforcement stage (Etapa III) on the Digital ECA age-assurance obligations runs from 18 March 2027, without prejudice to ongoing monitoring. The law has applied since 17 March 2026.",
       "effective_date": "2026-08-01",
       "grace_period": "none",
       "mandatory_date": "2027-03-18",
@@ -1277,9 +1302,9 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 3.3, references/rules/privacy.md",
       "priority": "high",
       "source_url": "https://www.gov.br/anpd/pt-br/assuntos/eca-digital",
-      "verified_on": "2026-12-13",
+      "verified_on": "2026-12-26",
       "source_note": "ANPD ECA Digital page (gov.br, last modified 9 December 2026), cronograma read on 2026-12-13.",
-      "history": "mandatory_date and enforcement_date were 2027-01-01, from the roadmap read on 2026-11-14 that put enforcement in January 2027. Changed to 2027-03-18 on 2026-12-13: the ANPD page, modified 9 December 2026, now dates Etapa III enforcement actions from 18 March 2027.",
+      "history": "mandatory_date and enforcement_date were 2027-01-01, from the roadmap read on 2026-11-14 that put enforcement in January 2027. Changed to 2027-03-18 on 2026-12-13: the ANPD page, modified 9 December 2026, now dates Etapa III enforcement actions from 18 March 2027. 2026-12-26. Requirement updated: the guidance is published and adaptation runs to 17 March 2027, from the ANPD notice at https://www.gov.br/anpd/pt-br/assuntos/noticias/anpd-publica-guia-sobre-mecanismos-de-afericao-de-idade-e-estende-prazo-para-plataformas-se-adaptarem-a-implantacao-dessas-solucoes/anpd-publishs-guidelines-age-assurance-mechanisms-extends-deadline, read that day. Date unchanged.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 3.3"
     },
     {
@@ -1300,24 +1325,25 @@
     {
       "id": "US-CA-AB1043-AGE-SIGNAL-2027",
       "jurisdiction": "California (USA State)",
-      "law": "AB 1043, Digital Age Assurance Act, Civil Code Title 1.81.9",
-      "requirement": "Operative 1 January 2027 (Civil Code 1798.505). Operating systems collect age at account setup and give a requesting developer an age-bracket signal by API. Developers request the signal when the app is downloaded and launched and treat it as the primary indicator of age. For devices set up before 1 January 2027, operating systems offer the interface before 1 July 2027, and developers of apps updated on or after 1 January 2026 and downloaded before then request the signal before 1 July 2027.",
+      "law": "AB 1043, Digital Age Assurance Act, Civil Code Title 1.81.9, as amended by AB 1856 (Ch. 184, Stats. 2026)",
+      "requirement": "As amended by AB 1856 (Ch. 184, Stats. 2026), approved and chaptered 10 September 2026. Operative 1 January 2027. Section 1798.505 is not amended. If an operating system operates on a device and has an account setup feature, the operating system provider requires the account holder to indicate the birth date, age, or both of the primary user for the purpose of providing an age-bracket signal to a covered application store and to a developer, and it provides that signal by a real-time API to a developer or covered application store that has requested it for a particular user (Civil Code section 1798.501(a)). The signal identifies at least which of four brackets the user is in, under 13, 13 to under 16, 16 to under 18, or 18 and over (section 1798.501(a)(2)). A signal is age bracket data about the primary user of a device, sent by a real-time secure API or the operating system to an application (section 1798.500(h)). The definition of user as a child that is the primary user of the device is deleted. A covered application store requests the signal from the operating system provider and provides the signal it receives to a developer on request (section 1798.501(c)). A developer requests a signal for a particular user from the operating system provider or the store when the application is downloaded onto and launched from a device, and an entity subject to the title must not prompt the user to change age information (section 1798.501(d)(1)). A developer that receives a signal is deemed to have actual knowledge of the user's age range across any platform of the application, including a website the developer owns, maintains, or controls where the user may create an account for that platform, and any point of access, including a website the developer owns, maintains, or controls that the user uses to create an account or log in from that device, even if the developer willfully disregards the signal. The developer must not willfully disregard internal clear and convincing information that the age is different. The signal is the primary indicator of age unless that information exists, in which case the developer uses it and is deemed to know that age range. That information includes, but is not limited to, age information shared about the user of a subaccount or a user associated with the account or its settings (section 1798.501(d)(2) and (d)(3)). The developer uses the signal to comply with applicable law, requests no more information than this title requires, and does not share the signal with a third party for a purpose this title does not require (section 1798.501(d)(4)). A person must not request a signal about a particular user from an operating system provider or a covered application store unless this title or another applicable law requires the request (section 1798.501(e)). Operating system provider does not include a person that distributes an operating system or application under a license that permits the recipient to copy, redistribute, and modify the software. Application does not include a component that is not offered to consumers as a stand-alone executable application through a covered application store. Developer means a person that owns an application, or maintains or controls its hosting, in a covered application store. A covered application store does not include a platform that distributes extensions, plug-ins, add-ons, or other software that runs only inside a separate host application (section 1798.500). For a device whose account setup was completed before 1 January 2027, the operating system provider provides an age interface for the primary user before 1 July 2027. A developer of an application last updated on or after 1 January 2026 and downloaded before 1 January 2027, who has not yet requested a signal, requests one from the store or the operating system provider before 1 July 2027 (section 1798.502). A violation is subject to an injunction and a civil penalty of not more than 2,500 dollars per affected child for each negligent violation, or 7,500 dollars per affected child for each intentional violation, recovered only in a civil action by the Attorney General (section 1798.503(a)). A good-faith operating system or covered application store is not liable for an erroneous signal or for a developer's conduct. A good-faith developer is not liable for an erroneous signal or for conduct by an operating system that sent the signal (section 1798.503(b) and (c)). The title does not impose liability from use of a shared device or application by a person who is not the user the signal pertains to (section 1798.504(g)). It does not require a complying developer to request a signal at every log in after the account is created, and it does not prohibit a periodic request after download and launch in order to stay in compliance (section 1798.504(h) and (i)).",
       "effective_date": "2027-01-01",
-      "grace_period": "none",
+      "grace_period": "until 30 June 2027 for devices set up before 1 January 2027, and for apps last updated on or after 1 January 2026 and downloaded before 1 January 2027 (section 1798.502)",
       "mandatory_date": "2027-01-01",
       "enforcement_date": "2027-01-01",
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.4, references/rules/privacy.md",
       "priority": "critical",
-      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displayText.xhtml?lawCode=CIV&division=3.&title=1.81.9.&part=4.&chapter=&article=",
-      "verified_on": "2026-12-13",
-      "source_note": "Civil Code Title 1.81.9 on leginfo, read on 2026-12-13. Every section still shows only Stats. 2025, Ch. 675, so it had not been amended. Court challenges were not checked.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1856",
+      "verified_on": "2026-12-22",
+      "source_note": "Read on 5 December 2026 from the chaptered bill, Assembly Bill No. 1856, Chapter 184, published 11 September 2026 at https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1856. The bill says it was approved by the Governor and filed with the Secretary of State on September 10, 2026. The status page https://leginfo.legislature.ca.gov/faces/billStatusClient.xhtml?bill_id=202520260AB1856, read the same day, says Chaptered by Secretary of State - Chapter 184, Statutes of 2026, on 09/10/26, and Approved by the Governor the same day. The bill amends Civil Code sections 1798.500, 1798.501, 1798.502, 1798.503, and 1798.504. It does not amend section 1798.505. The Legislative Counsel's digest says the Digital Age Assurance Act begins January 1, 2027. The compare view https://leginfo.legislature.ca.gov/faces/billCompareClient.xhtml?bill_id=202520260AB1856&showamends=false was read the same day. The Title 1.81.9 display at https://leginfo.legislature.ca.gov/faces/codes_displayText.xhtml?lawCode=CIV&division=3.&title=1.81.9.&part=4. was also read the same day. It still shows the text added by Stats. 2025, Ch. 675 (AB 1043), including section 1798.500(i) defining user as a child that is the primary user of the device, and section 1798.505 still says the title becomes operative on January 1, 2027. That display does not show the AB 1856 amendments. The requirement is taken from the chaptered bill. The exclusion of a platform that distributes extensions, plug-ins, add-ons, or other software that runs only inside a host application is already in section 1798.500(e)(2) on that display, and the chaptered bill keeps it. The open-source operating-system exclusion, the stand-alone executable exclusion, the deleted user definition, the store duty to request and relay the signal, the no-request prohibition in section 1798.501(e), and the developer good-faith sentence in section 1798.503(c) are in the chaptered bill and are not on that display. Checked again on 22 December 2026 against the chaptered text of both bills in the Legislature's bulk data file https://downloads.leginfo.legislature.ca.gov/pubinfo_2025.zip, dated 30 November 2026. The four age brackets and the July 2027 dates for existing devices and applications were read there.",
+      "history": "2026-12-05. Requirement updated in place to the chaptered text of AB 1856 (Ch. 184, Stats. 2026). The 1 January 2027 operative date is unchanged because section 1798.505 was not amended. The previous requirement said operating systems and app stores collect age at setup and expose an age-bracket signal by API, and that developers request and use the signal. 2026-12-26. This fork had read the code display on 2026-12-13 and recorded that the title was not amended. The bill status page for AB 1856 (Chaptered by Secretary of State, Chapter 184, Statutes of 2026, 10 September 2026, amending sections 1798.500 to 1798.504) was read that day, and the upstream text taken.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.4"
     },
     {
       "id": "US-CA-SB976-ADDICTIVE-FEEDS-2027",
       "jurisdiction": "California (USA State)",
       "law": "SB 976, Protecting Our Kids from Social Media Addiction Act, Health and Safety Code sections 27001 to 27006",
-      "requirement": "From 1 January 2027 an operator may serve an addictive feed, or send notifications between midnight and 6am or between 8am and 3pm on weekdays from September to May, only to a user it has reasonably determined is not a minor, including under the Attorney General's regulations, or with verifiable parental consent (Health and Safety Code 27001(a)(1)(B) and 27002(a)(2)). The AG age-assurance and parental-consent regulations are due by 1 January 2027 and were still in review on the AG page last modified 15 September 2026.",
+      "requirement": "From 1 January 2027 an operator may serve an addictive feed, or send notifications between midnight and 6am or between 8am and 3pm on weekdays from September to May, only to a user it has reasonably determined is not a minor, including under the Attorney General's regulations, or with verifiable parental consent (Health and Safety Code 27001(a)(1)(B) and 27002(a)(2)). The AG age-assurance and parental-consent regulations are not final: modified text was issued on 21 December 2026, with written comments until 6 January 2027.",
       "effective_date": "2027-01-01",
       "grace_period": "none",
       "mandatory_date": "2027-01-01",
@@ -1325,9 +1351,10 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.4, references/guidelines/by-app-type/social-and-user-generated-content.md",
       "priority": "high",
       "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=HSC&sectionNum=27001.",
-      "verified_on": "2026-12-13",
-      "source_note": "Health and Safety Code 27001 and 27002 on leginfo, and the AG SB 976 rulemaking page (notice published 15 May 2026), read on 2026-12-13. Whether the regulations were adopted after 15 September 2026, and the status of the NetChoice litigation, were not checked.",
-      "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.4"
+      "verified_on": "2026-12-26",
+      "source_note": "Health and Safety Code 27001 and 27002 on leginfo, and the AG SB 976 rulemaking page (notice published 15 May 2026), read on 2026-12-13. The AG page (https://www.oag.ca.gov/sb976) was read again on 2026-12-26 and lists 15-day modifications dated 21 December 2026 with comments until 6 January 2027. The status of the NetChoice litigation was not checked.",
+      "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.4",
+      "history": "2026-12-26. Requirement corrected in place. The previous text said the Attorney General regulations were still in review on a page last modified 15 September 2026. Modified text was issued on 21 December 2026 and they are not final. Date unchanged."
     },
     {
       "id": "US-CA-AB56-WARNING-LABEL-2027",
@@ -1379,16 +1406,17 @@
       "id": "US-NY-SAFE-FOR-KIDS-2027",
       "jurisdiction": "New York (USA State)",
       "law": "Stop Addictive Feeds Exploitation (SAFE) for Kids Act and the AG final rules, 13 NYCRR Part 700, published 29 July 2026",
-      "requirement": "From 25 January 2027 an addictive online platform (user-generated content where users spend at least 20 percent of their time on addictive feeds) serves no addictive feed and sends no notifications from midnight to 6am to a user unless age assurance shows the user is not a minor or a parent has given verifiable consent. It offers at least one age assurance method other than government ID, tests accuracy every year and keeps the results for 10 years, and deletes or de-identifies age data after use.",
+      "requirement": "From 25 January 2027 an addictive online platform (user-generated content where users spend at least 20 percent of their time on addictive feeds) serves no addictive feed and sends no notifications from midnight to 6am to a user unless age assurance shows the user is not a minor or a parent has given verifiable consent. It offers at least one age assurance method other than government ID, tests accuracy every year and keeps the results for 10 years, and deletes or de-identifies age data after use. The Attorney General may bring an action no earlier than 180 days after the effective date, 24 July 2027 by calculation (General Business Law 1508(1)).",
       "effective_date": "2027-01-25",
       "grace_period": "none",
       "mandatory_date": "2027-01-25",
-      "enforcement_date": "2027-01-25",
+      "enforcement_date": "2027-07-24",
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.5, references/guidelines/by-app-type/social-and-user-generated-content.md",
       "priority": "critical",
       "source_url": "https://ag.ny.gov/press-release/2026/attorney-general-james-and-governor-hochul-release-final-safe-kids-act-rules",
-      "verified_on": "2026-12-13",
-      "source_note": "NY AG press release of 28 July 2026, read on 2026-12-13. It says the final rules were published in the State Register on 29 July 2026 and the Act takes effect 180 days later on 25 January 2027. The rule text is at ag.ny.gov/safe-for-kids-act-final-rule.",
+      "verified_on": "2026-12-26",
+      "source_note": "NY AG press release of 28 July 2026, read on 2026-12-13. It says the final rules were published in the State Register on 29 July 2026 and the Act takes effect 180 days later on 25 January 2027. The rule text is at ag.ny.gov/safe-for-kids-act-final-rule. General Business Law 1508 was read on 2026-12-26 at https://www.nysenate.gov/legislation/laws/GBS/1508.",
+      "history": "2026-12-26. enforcement_date moved from 2027-01-25 to 2027-07-24, taken from upstream and read in General Business Law 1508(1), which bars an Attorney General action earlier than 180 days after the effective date. The effective date is unchanged.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.5"
     },
     {
@@ -1402,7 +1430,7 @@
       "enforcement_date": "2027-01-01",
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.5, references/guidelines/by-app-type/kids-category-and-families.md",
       "priority": "high",
-      "source_url": "https://ago.vermont.gov/vermont-age-appropriate-design-code-rulemaking",
+      "source_url": "https://ago.vermont.gov/vermont-age-appropriate-design-code",
       "verified_on": "2026-12-13",
       "source_note": "9 V.S.A. 2449d on the Vermont Statutes Online (including 2026 session actions) and the AG rulemaking page with revised drafts dated 19 October 2026, both read on 2026-12-13. Whether the rules were finally adopted, and any court challenge, were not checked.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.5"
@@ -1421,6 +1449,23 @@
       "source_url": "https://lawfilesext.leg.wa.gov/biennium/2025-26/Pdf/Bills/Session%20Laws/House/2225-S.SL.pdf",
       "verified_on": "2026-12-13",
       "source_note": "Washington session law (signed 24 March 2026) and the bill summary page, read on 2026-12-13.",
+      "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.5"
+    },
+    {
+      "id": "US-CO-HB26-1263-CHATBOT-2027",
+      "jurisdiction": "Colorado (USA State)",
+      "law": "HB26-1263, Chapter 208, Session Laws of 2026, requirements for an operator of a conversational artificial intelligence service (Chatbot Safety Act)",
+      "requirement": "From 1 January 2027 an operator of a conversational artificial intelligence service must meet the duties below. The Attorney General's rules, 4 CCR 904-6, take effect on 14 January 2027. Who is covered. A person or entity that develops and makes publicly available, or offers to a consumer, an artificial intelligence system that is accessible to the general public and primarily simulates human conversation. The act sets no size threshold. Who is not. An app store or search engine is not an operator solely because it provides access to a service. The twelve exclusions include a tool primarily designed for shopping, transactions, or customer support, a narrow-topic tool that cannot generate sexually explicit output or maintain dialogue about suicide or self-harm, a tool primarily designed and marketed for commercial use by business entities for business operations, a video game feature limited to dialogue about the game, and a feature inside another app, where neither the app nor the feature is itself a conversational artificial intelligence service, that is not designed to simulate emotional companionship or encourage emotionally dependent interaction. For every user. Estimate age by commercially reasonable or generally accepted methods, and do not willfully disregard clear and convincing information that a user is a minor. The act puts no date on these two age duties. It has been in force since 12 August 2026, and the bill summary gives 1 January 2027 for its requirements, so treat them as due now. Disclose that the service is artificial intelligence at the start of the first interaction each day, at least every three hours in a continuous interaction or as a persistent visible disclosure, and whenever a user asks whether it is human. Keep a protocol for prompts about suicidal ideation or self-harm that refers the user to a crisis service other than a law enforcement agency and has escalation procedures for repeated or severe crisis indicators. Do not state in advertising, the interface, or an output that the output is provided by, endorsed by, or equivalent to the services of a licensed health-care or legal professional, a licensed, certified, or registered mental health professional, or a qualified dietitian. For a known minor, a person under 18. An age estimate that indicates a minor counts as knowledge. Disclose that the minor is interacting with artificial intelligence and not a human, when asked and by a persistent visible disclaimer, an intermittent audio disclaimer where there is no screen, or a notice at the start of each interaction and at least every three hours. Do not give points or similar rewards at unpredictable intervals with the intent to encourage increased engagement. Use technically feasible measures against explicit sexual conduct and intimate digital depictions, and reasonable measures against a response that simulates emotional dependence or isolation from real-world supports. Keep a protocol that prohibits the service from engaging in explicit sexual conduct with a minor, and one to stop engaging on a prompt about that conduct. Comply with the Colorado Privacy Act, Part 13, on a minor's privacy and data. Offer privacy and account tools to the minor, including control over retention of past chats for personalization and use of personal data for training, and offer privacy and account tools to a parent or guardian. From 1 July 2027 report every year to the Attorney General. The rules set the first report for on or before 1 July 2027. They also bar government-issued identification as the only method of age estimation. Penalty. The Attorney General enforces the act through the Colorado Consumer Protection Act. A violation is a deceptive trade practice with a civil penalty of up to 20,000 dollars per violation, counted for each consumer or transaction involved, or up to 50,000 dollars where the violation is against a person aged 60 or older. Part 17 creates no new private right of action, but it keeps existing remedies under the Consumer Protection Act, and that act also lets district attorneys and injured consumers sue. Whether they can do so for this act is not settled.",
+      "effective_date": "2027-01-01",
+      "grace_period": "none",
+      "mandatory_date": "2027-01-01",
+      "enforcement_date": "2027-01-01",
+      "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 2.5, references/guidelines/by-app-type/ai-and-generative-apps.md",
+      "priority": "high",
+      "source_url": "https://leg.colorado.gov/bills/hb26-1263",
+      "verified_on": "2026-12-22",
+      "source_note": "Read on 22 December 2026, after a first reading on 4 December 2026. The text is Chapter 208, https://leg.colorado.gov/laws/session-laws/HB26-1263/208/download, approved 29 May 2026. The bill page lists the act as effective 12 August 2026 and its summary says the requirements are effective 1 January 2027. The known-minor, disclosure, self-harm, and false-representation duties say on and after 1 January 2027, and the annual report says on and after 1 July 2027. The age-estimation sentences in subsection (2) carry no date. Section number. Chapter 208 prints the duties as section 6-1-1708. The Colorado Revised Statutes 2026, https://olls.info/crs/crs2026-title-06.htm, print them as section 6-1-1710 from 1 January 2027, with a note that the section was harmonized with SB26-189 and relocated, and mark the 6-1-1708 version effective until 1 January 2027. The same edition lists the act as effective 12 August. The definitions are in section 6-1-1701. The conversational artificial intelligence service definition moves from subsection (3.5) to (4.5) on 1 January 2027. Rules. The eDocket for tracking number 2026-00360, https://www.sos.state.co.us/CCR/eDocketDetails.do?trackingNum=2026-00360, lists 4 CCR 904-6 as adopted 19 November 2026, with the Attorney General opinion on 9 December 2026, Colorado Register publication on 25 December 2026, and an effective date of 14 January 2027. The Register issue dated 25 December 2026, already online on 22 December, lists the same effective date. The final rules were read at https://coag.gov/app/uploads/2026/12/AdoptedRules02026-00360.pdf. Rule 2 ends a continuous interaction after 60 consecutive minutes without the user interacting. Rule 10.2(B) covers age-estimation methods. Rule 14.5(A) sets the report date and says it covers the preceding calendar year. Enforcement. HB26-1263 has no penalty clause. It sits in Part 17, which SB26-189, Chapter 131, https://leg.colorado.gov/laws/session-laws/SB26-189/131/download, reenacts from 1 January 2027. Section 6-1-1706(1)(a) gives enforcement to the Attorney General, (2)(a) makes a violation of Part 17 a deceptive trade practice, and (4) creates no new private right of action. Section 6-1-112(1)(a) sets the 20,000 dollar figure, and (1)(c) sets up to 50,000 dollars where the violation is against an elderly person. The 60-day cure notice in section 6-1-1706(3) names a developer or deployer, not an operator. The Attorney General's letter of 11 December 2026, https://coag.gov/app/uploads/2026/12/2026.12.11-ADMT-Chatbot-Cover-Letter_.pdf, holds off enforcement for three months under the Automated Decision-Making Technology Act and does not say the same for this act, so grace_period is none. Litigation. In X.AI LLC v. Weiser, D. Colo. No. 1:26-cv-01515, an order of 27 April 2026 bars the Attorney General from starting enforcement of SB24-205 or legislation from the 2026 session that replaces or amends it. The order does not name HB26-1263. X.AI filed a notice of dismissal without prejudice on 18 December 2026. The entry therefore records no delay. The Department's page, https://coag.gov/ai/, gives a signing date of 1 July 2026. The bill history and Chapter 208 say 29 May 2026, so the 1 July date is not used. Penalty and enforcement were read in sections 6-1-103, 6-1-105(1)(uuuu), 6-1-112(1)(a) and (c), 6-1-113, and 6-1-1706(1)(b), (2)(b) and (4) of the 2026 Colorado Revised Statutes. Section 6-1-1706(2)(b) refers to the exclusive enforcement authority of the Attorney General for Part 17, while sections 6-1-103 and 6-1-112 also name district attorneys, so the entry calls the point unsettled.",
+      "history": "2026-12-04. Added. The tracked date is 1 January 2027, the day the dated operator duties apply. 2026-12-22. Requirement rewritten in place with who is covered, the exclusions, the disclosure timing, the penalty, and the 14 January 2027 effective date of the rules. The tracked date is unchanged. The rules implement the same duties, so they are not a second entry.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 2.5"
     },
     {
@@ -1636,6 +1681,7 @@
       "priority": "high",
       "source_url": "https://developer.apple.com/help/app-store-connect/release-notes/",
       "verified_on": "2026-12-13",
+      "day_announced": false,
       "source_note": "App Store Connect release notes (Apple's own page, primary for App Store rules only), entries through 10 December 2026, read on 2026-12-13. The 12 November 2026 entry still says early 2027 with no day.",
       "absorbed_into": "docs/APPLE.md 2026 changes you must act on, data/rejection-patterns.json APPLE-ODR-DEPRECATED-27"
     },
@@ -1714,7 +1760,7 @@
       "affected_repository_sections": "docs/APPLE.md 2026 changes you must act on",
       "priority": "low",
       "source_url": "https://developer.apple.com/news/?id=4o5ie73a",
-      "verified_on": "2026-11-21",
+      "verified_on": "2026-12-12",
       "absorbed_into": "docs/APPLE.md 2026 changes you must act on (Tax and price update, 17 November 2026)"
     },
     {
@@ -1780,6 +1826,7 @@
       "source_url": "https://developer.android.com/blog/posts/android-developer-verification-2027",
       "verified_on": "2026-12-17",
       "source_note": "Read on 25 November 2026. The post is dated 19 November 2026 and names January 2027 with no day. The same day's https://developer.android.com/developer-verification page says protections continue rolling out globally in 2027 and does not name January. Its 2027 timeline row says verification capability will be expanded globally for all apps on certified Android devices in 2027. A resource card on that page still says limited distribution accounts share apps with up to 20 devices. The blog states the sharing limit was expanded from 20 to 50 authorized devices. Ars Technica on 19 November 2026 reports the same January start and is not the source of this entry. https://arstechnica.com/gadgets/2026/11/google-will-launch-android-app-verification-requirement-globally-in-january-2027/ Both pages re-read on 17 December 2026. The post still names January 2027 with no day. The developer verification page still says 2027 with no month, and it now gives the limited distribution limit as up to 50 devices.",
+      "day_announced": false,
       "absorbed_into": "docs/PLATFORM-MECHANICS-2026.md section 2.1, docs/GOOGLE-PLAY.md 2026 policy rounds you must act on"
     },
     {
@@ -1816,7 +1863,7 @@
       "id": "KR-PLAY-OUTSIDE-PAYMENT-2026",
       "jurisdiction": "South Korea",
       "law": "Google Play service fees and expanded billing choice, South Korea rollout (Play Console Help answer 16954621), following the Korea Media and Communications Commission corrective order of 28 October 2026 under the Telecommunications Business Act",
-      "requirement": "From 31 December 2026 Google Play applies its revised service fees and expanded billing choice in South Korea. A developer can offer Google Play Billing, the developer's own in-app billing, or an external web link, and a service fee applies to each. A new install is a user whose first install or first update of the app from Google Play falls on or after that date. The standard service fee on a new install is 20 percent for a non-recurring in-app or external-web-link purchase and for the first purchase of a paid app, and 10 percent for a recurring transaction. On an existing install it is 25 percent for a non-recurring in-app purchase, 20 percent for a non-recurring external web link, 10 percent for a recurring transaction, and 25 percent for the first purchase of a paid app. The first 1 million US dollars of annual earnings is 10 percent. The new Apps and Games programs, whose details the page said on 4 December 2026 were still to come, list 15 percent on a new-install non-recurring purchase and, on an existing install, 20 percent in-app or 15 percent on an external web link, before any billing fee. Play Billing adds a billing fee, set at 5 percent in markets already launched. The page says billing-fee details for other regions are forthcoming. The same page lists Turkey and South Africa on 31 December 2026. Before shipping an external link, confirm in Play Console which program applies. The Korea alternative-billing page (answer 11222040), still published on 4 December 2026, requires enrollment, PCI DSS certification, the alternative billing APIs, a report of authorized South Korea transactions within 24 hours, and an embedded webview for an outlink, at a 4 percent reduction off the then-current service fee. It does not say those steps end on 31 December. This rollout is the change Google told the Korea Media and Communications Commission on 3 December 2026 it would make, allowing developers in Korea to direct users to external websites and introducing the revised fees, to comply with the commission's 28 October 2026 corrective order. That order fines Google 42.9 billion won and Apple 20.81 billion won, the first sanctions under the 2021 ban on forcing a payment method, and orders both companies to stop restricting payment choice, including external payment, and to stop unfairly delaying app review. The commission's release records that both had charged 26 percent on third-party payment. Apple received its written decision on 23 November 2026 and has one month to submit a compliance plan and three months to implement the changes. No calendar day for Apple was stated, so Apple stays out of this date.",
+      "requirement": "From 31 December 2026 Google Play applies its revised service fees and expanded billing choice in South Korea. A developer can add the developer's own in-app billing or an external web link next to Google Play Billing, and a service fee applies to each. A new install is a user whose first install of the app from Google Play, or first update from Google Play if it was not installed from Play, falls on or after that date. The standard service fee on a new install is 20 percent for a non-recurring in-app or external-web-link purchase and for the first purchase of a paid app, and 10 percent for a recurring transaction. On an existing install it is 25 percent for a non-recurring in-app purchase, 20 percent for a non-recurring external web link, 10 percent for a recurring transaction, and 25 percent for the first purchase of a paid app. The first 1 million US dollars of annual earnings is 10 percent. The Apps Experience and Games Level Up programs list 15 percent on a new-install non-recurring purchase and, on an existing install, 20 percent in-app or 15 percent on an external web link, before any billing fee. Play Billing adds a billing fee, set at 5 percent in markets already launched. The page says billing-fee details for other regions are forthcoming. The same page lists Turkey and South Africa on 31 December 2026. A developer who wants more than Google Play Billing joins the billing choice program (answer 17161464, read on 24 December 2026), which lists South Korea from 31 December 2026 and is optional. The user must be given a choice between Google Play Billing and either the developer's own in-app billing or an external web link. Enroll in Play Console under Manage account, Play apps settings, Monetization settings, Billing choice, integrate the billing choice APIs, and report every authorized transaction within 24 hours. For an external web link the service fee applies to transactions completed within 24 hours of following the link. The older Korea alternative-billing page (answer 11222040) now points to that program. This rollout is the change Google told the Korea Media and Communications Commission on 3 December 2026 it would make, allowing developers in Korea to direct users to external websites and introducing the revised fees, to comply with the commission's 28 October 2026 corrective order. That order fines Google 42.9 billion won and Apple 20.81 billion won, the first sanctions under the 2021 ban on forcing a payment method, and orders both companies to stop restricting payment choice, including external payment, and to stop unfairly delaying app review. The commission's release records that both had charged 26 percent on third-party payment. Apple received its written decision on 23 November 2026 and has one month to submit a compliance plan and three months to implement the changes. No calendar day for Apple was stated, so Apple stays out of this date.",
       "effective_date": "2026-12-31",
       "grace_period": "none",
       "mandatory_date": "2026-12-31",
@@ -1824,9 +1871,25 @@
       "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 3.5, docs/GOOGLE-PLAY.md 2026 policy rounds, docs/PRE-SUBMISSION-CHECKLIST.md, references/rules/payments.md",
       "priority": "high",
       "source_url": "https://support.google.com/googleplay/android-developer/answer/16954621?hl=en",
-      "verified_on": "2026-12-17",
-      "source_note": "Read on 4 December 2026. Play Console Help answer 16954621 states the 31 December 2026 rollout for South Korea, Turkey, and South Africa, the new-install and existing-install definitions, and the service-fee table. It sets the Play Billing fee at 5 percent in currently launched markets and says billing-fee details for other regions are forthcoming, so the 5 percent figure is not stated there as a Korea rate. The Korea alternative-billing page was read the same day at https://support.google.com/googleplay/android-developer/answer/11222040?hl=en. The 4 March 2026 Android Developers Blog at https://developer.android.com/blog/posts/a-new-era-for-choice-and-openness put Korea and Japan in a by-31-December tranche. The help page now lists Japan on 30 September 2026. The Korea Media and Communications Commission press release of 28 October 2026 was read at https://www.kmcc.go.kr/download.do?fileSeq=72485 (Korean). It is the primary instrument for the fines (Google 429억 won, Apple 208억 1,000만 won), the Telecommunications Business Act findings (Article 50(1) items 9 and 10, and item 5 for Apple, with Enforcement Decree Article 42(1) and the annexed prohibited-conduct items, and notice 방미통위 고시 제2026-11호), the 26 percent third-party fee, and the corrective orders. It does not name 31 December 2026. Secondary sources, read the same day. The Korea Herald (https://www.koreaherald.com/article/10958185) and Aju Press (https://www.ajupress.com/view/20261203142442777) report Google's 3 December pledge to allow external websites and the revised fees from 31 December. The Herald states that Apple's written decision went out on 23 November 2026, with one month to submit a plan and three months to implement, and that the plan should address fees. Businesskorea (https://www.businesskorea.co.kr/news/articleView.html?idxno=282929) reports the service fee in Korea moving from up to 30 percent to a 10 to 25 percent band, a 10 percent rate on the first 1 million US dollars and on subscriptions, no separate payment-processing fee on the developer's own system or an external web payment, and an additional 5 percent when Play Billing is used. Solution News (https://www.solnews.co.kr/news/articleView.html?idxno=85308) reports the same split, including a 20 percent standard external-payment fee and a 30 percent total on an existing install paid through Google. SBS (https://news.sbs.co.kr/english/article.do?news_id=N1008876963) agrees on the date, the fine, and the external-payment pledge. Its page says the English text was machine-translated. Yonhap (https://en.yna.co.kr/view/AEN20261028010052320) and the Korea Herald of 28 October (https://www.koreaherald.com/article/10918101) report the same fines and orders. Yonhap states one month to submit a plan after receiving the order and three months to implement, and that Apple must drop the separate-app requirement. No primary page was found that names a calendar day for Apple. Answers 16954621 and 11222040 re-read on 17 December 2026. The rollout row still gives 31 December 2026 for South Korea, Turkey, and South Africa, the fee table is unchanged, billing-fee details outside the launched markets are still forthcoming, and the alternative-billing page is still published without saying what happens after that date.",
+      "verified_on": "2026-12-24",
+      "source_note": "Read on 24 December 2026, after a first reading on 4 December 2026. The date, the fee table and the forthcoming billing fee are unchanged on answer 16954621. Two pages now settle how to join. https://support.google.com/googleplay/android-developer/answer/17161464?hl=en lists South Korea in the billing choice program from 31 December 2026, and answer 11222040 opens by pointing to that program. The rest of this note is from 4 December. Play Console Help answer 16954621 states the 31 December 2026 rollout for South Korea, Turkey, and South Africa, the new-install and existing-install definitions, and the service-fee table. It sets the Play Billing fee at 5 percent in currently launched markets and says billing-fee details for other regions are forthcoming, so the 5 percent figure is not stated there as a Korea rate. The Korea alternative-billing page was read the same day at https://support.google.com/googleplay/android-developer/answer/11222040?hl=en. The 4 March 2026 Android Developers Blog at https://developer.android.com/blog/posts/a-new-era-for-choice-and-openness put Korea and Japan in a by-31-December tranche. The help page now lists Japan on 30 September 2026. The Korea Media and Communications Commission press release of 28 October 2026 was read at https://www.kmcc.go.kr/download.do?fileSeq=72485 (Korean). It is the primary instrument for the fines (Google 429억 won, Apple 208억 1,000만 won), the Telecommunications Business Act findings (Article 50(1) items 9 and 10, and item 5 for Apple, with Enforcement Decree Article 42(1) and the annexed prohibited-conduct items, and notice 방미통위 고시 제2026-11호), the 26 percent third-party fee, and the corrective orders. It does not name 31 December 2026. Secondary sources, read the same day. The Korea Herald (https://www.koreaherald.com/article/10958185) and Aju Press (https://www.ajupress.com/view/20261203142442777) report Google's 3 December pledge to allow external websites and the revised fees from 31 December. The Herald states that Apple's written decision went out on 23 November 2026, with one month to submit a plan and three months to implement, and that the plan should address fees. Businesskorea (https://www.businesskorea.co.kr/news/articleView.html?idxno=282929) reports the service fee in Korea moving from up to 30 percent to a 10 to 25 percent band, a 10 percent rate on the first 1 million US dollars and on subscriptions, no separate payment-processing fee on the developer's own system or an external web payment, and an additional 5 percent when Play Billing is used. Solution News (https://www.solnews.co.kr/news/articleView.html?idxno=85308) reports the same split, including a 20 percent standard external-payment fee and a 30 percent total on an existing install paid through Google. SBS (https://news.sbs.co.kr/english/article.do?news_id=N1008876963) agrees on the date, the fine, and the external-payment pledge. Its page says the English text was machine-translated. Yonhap (https://en.yna.co.kr/view/AEN20261028010052320) and the Korea Herald of 28 October (https://www.koreaherald.com/article/10918101) report the same fines and orders. Yonhap states one month to submit a plan after receiving the order and three months to implement, and that Apple must drop the separate-app requirement. No primary page was found that names a calendar day for Apple.",
       "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 3.5, docs/GOOGLE-PLAY.md 2026 policy rounds you must act on, references/rules/payments.md"
+    },
+    {
+      "id": "PH-NPC-PIA-2027",
+      "jurisdiction": "Philippines",
+      "law": "National Privacy Commission (NPC) Circular No. 2026-01, Updated Guidelines on the Conduct of Privacy Impact Assessment",
+      "requirement": "Complete a privacy impact assessment for processing in a category listed in Section 4(A), by 11 April 2027 (date per Baker McKenzie). Section 4(B) asks for it before a new system is used. The 120 days in Section 14 are for all requirements and do not separate new systems from existing ones. The categories are sensitive personal information (with an exemption for a controller under 100 personnel unless that processing is central to its business), financial, biometric, or minors' information, large-scale processing (presumed at 10,000 or more individuals a year), information about what makes a group vulnerable, automated decisions or profiling with legal or significant effects, AI and similar technologies that present heightened privacy risk, targeted advertising or behavioral tracking, and anything another NPC issuance names. One assessment can cover similar systems. Outside these categories this circular does not require one, but another law or issuance still can.",
+      "effective_date": "2026-12-12",
+      "grace_period": "120 calendar days from effectivity (Section 14)",
+      "mandatory_date": "2027-04-11",
+      "enforcement_date": "2027-04-11",
+      "affected_repository_sections": "docs/GLOBAL-REGULATORY-2026.md section 3.12",
+      "priority": "high",
+      "source_url": "https://privacy.gov.ph/wp-content/uploads/2026/11/24-Nov-2026-Circular-Updated-Guidelines-on-the-Conduct-of-PIA-newspaper-pub.pdf",
+      "verified_on": "2026-12-23",
+      "source_note": "The NPC site refuses scripted reads. The circular's text was read on the NPC Issuance Wiki mirror (lockex21.github.io/npc-issuances) and in an archived capture of the official PDF. It sets effectivity at 15 calendar days after newspaper publication and gives 120 calendar days to comply. The calendar dates come from Baker McKenzie and were not confirmed against the newspaper notice.",
+      "absorbed_into": "docs/GLOBAL-REGULATORY-2026.md section 3.12"
     }
   ]
 }

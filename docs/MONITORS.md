@@ -56,7 +56,7 @@ What to expect, measured on 30 September 2026.
 | `monitor-privacy.py`, `monitor-security.py` | About 27 lines each | Only with `--output-docs <path>` or `--pr-output <path>` |
 | `release-audit.py` | It checks your app and the full listing passed with `--metadata <dir>`. `--self-check` first runs the playbook's own validation and tests, which takes about ten minutes in a full checkout. Exit 2 is blocked on a critical or high finding; otherwise exit 3 means manual verification remains. It cannot approve a submission because it does not receive runtime, account or legal evidence | `RELEASE-READINESS-REPORT.md` in your app folder |
 | `generate-timeline.py` | The open deadlines, then one completion line | Rewrites `docs/REGULATORY-TIMELINE.md` in the playbook folder |
-| `deadline-checker.py` | About 175 lines of detail. Add `--brief` for one line per open deadline | No |
+| `deadline-checker.py` | Several lines for each deadline in the window, about 360 in late December 2026. Add `--brief` for one line per open deadline | No |
 
 ## Citation integrity
 

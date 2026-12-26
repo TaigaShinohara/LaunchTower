@@ -109,6 +109,7 @@ ChatGPT and other chats have nothing to install. Use the [one time check](#one-t
 | Cursor | `install.sh --tool cursor` | Hook, skill | Restart Cursor |
 | Factory Droid | `install.sh --tool droid` | Hook, skill | Start a new Droid session |
 | Gemini CLI | `install.sh --tool gemini` | Hook, skill, `/launchtower-audit` | Restart Gemini CLI. The hook works from 0.22, the skill needs 0.24 or later |
+| Google Antigravity | `install.sh --tool antigravity` | Hook, skill | Start a new Antigravity session, or restart Antigravity, so it loads `~/.gemini/config/hooks.json` |
 | GitHub Copilot CLI and Copilot in VS Code | `install.sh --tool copilot` | Hook, skill | Start a new Copilot CLI session and reload VS Code |
 | GitHub Copilot cloud agent and Copilot in JetBrains | `install.sh --tool copilot-repo --repo "/path/to/your/app"` | Hook in your app's `.github/hooks` | Commit `.github/hooks` to your default branch. The cloud agent reads hooks only from there |
 | Grok | `install.sh --tool grok` | Hook, skill | Start a new Grok session |
@@ -123,12 +124,13 @@ Every run ends with `Install verified.` only after it has checked the installed 
 What it writes, so you can check it.
 
 - The guard, into that tool's own folder, for example `~/.codex/hooks/` or `~/.gemini/hooks/`.
-- The skill. Claude Code reads it from `~/.claude/skills/` and Kiro from `~/.kiro/skills/`. Other user-level installs share `~/.agents/skills/`. The Copilot repository install keeps its required scripts and data under `.github/hooks/launchtower/` in the app repository, with no HOME installation. Commit that payload together with the hook; the scanner excludes its own payload from app source checks.
-- One hook entry in that tool's config (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`, `~/.cursor/hooks.json`, `~/.copilot/hooks/` or `$COPILOT_HOME/hooks/`), or for OpenCode one plugin file in `~/.config/opencode/plugins/`. Every other setting is kept, and a dated backup sits next to a file that already existed. A config that is not valid JSON or repeats a key is never rewritten. You get the exact block to paste instead.
+- The skill. Claude Code reads it from `~/.claude/skills/`, Kiro from `~/.kiro/skills/`, and Google Antigravity from `~/.gemini/config/skills/`. Other user-level installs share `~/.agents/skills/`. The Copilot repository install keeps its required scripts and data under `.github/hooks/launchtower/` in the app repository, with no HOME installation. Commit that payload together with the hook; the scanner excludes its own payload from app source checks.
+- One hook entry in that tool's config (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`, `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, `~/.copilot/hooks/` or `$COPILOT_HOME/hooks/`), or for OpenCode one plugin file in `~/.config/opencode/plugins/`. Every other setting is kept, and a dated backup sits next to a file that already existed. A config that is not valid JSON or repeats a key is never rewritten. You get the exact block to paste instead.
 - If an earlier install put the skill in `skills/app-store-compliance/`, running the installer again moves it to `skills/launchtower/`. In the shared `~/.agents/skills/`, the old folder stays until every tool that uses it has been installed again, and files you added are kept. The hook config files `app-store-compliance.json` and `app-store-compliance.js` keep their names, so an upgrade edits the same file and never leaves two hooks.
 - If an earlier install made under the old StoreGate names is there (`storegate-guard.sh`, `storegate-audit` and, for the Copilot repository install, `.github/hooks/storegate/`), running the installer again replaces it. The new hook entry is written first, then the old entry, guard file, command and registry line are removed, and the old payload files you changed are kept. If the new entry cannot be written, or an entry you wrote yourself still names `storegate-guard.sh`, the old guard file stays so that hook keeps running. `uninstall` and `doctor` know both names. From a checkout, `agent-os/hooks/storegate-guard.sh` still works as a thin entry for `launchtower-guard.sh`.
 - For Gemini CLI it also turns on `tools.enableHooks`, which Gemini needs before version 0.26 to run any hook.
 - For Kimi Code it appends one marked `[[hooks]]` block to `~/.kimi-code/config.toml` (or `$KIMI_CODE_HOME/config.toml`) and never rewrites or prints the rest of that file, which can hold API keys. Uninstall removes exactly that block.
+- For Google Antigravity a blocked submit exits 0 with `{"decision":"deny"}` on stdout, because Antigravity ignores a hook that exits non-zero. This follows the documented contract at https://antigravity.google/docs/hooks, read on 22 December 2026. It has not been run inside a live Antigravity.
 - For Kiro it writes one standalone `v1` hook file at `~/.kiro/hooks/app-store-compliance.json`, keeping any other hook already in it, with a `PreToolUse` matcher that covers Kiro's `shell`, `execute_bash`, `execute_pwsh` and `execute_cmd` tools. A matcher you change to another form that still covers them, such as `shell` or `@builtin`, is kept, and so is a `timeout` of 0. Kiro reads a global hook from `~/.kiro/hooks/` only on CLI V3.
 - For Factory Droid it writes to `~/.factory/settings.json` when your hooks already live there, because Droid ignores them once `~/.factory/hooks.json` exists.
 
@@ -155,8 +157,8 @@ Set up the App Store Compliance Playbook from https://github.com/TaigaShinohara/
 
 Steps:
 1. Clone https://github.com/TaigaShinohara/LaunchTower into ~/repositories/LaunchTower.
-2. Find out which AI coding tool you are (Claude Code, Codex, Gemini CLI, OpenCode, Cursor, Copilot, Grok, Qwen Code, Kimi Code, Kiro, Factory Droid, Auggie, or Windsurf) and run the installer for it, showing me the full output.
-   bash ~/repositories/LaunchTower/scripts/install.sh --tool <claude|codex|gemini|opencode|cursor|copilot|grok|qwen|kimi|kiro|droid|auggie|windsurf>
+2. Find out which AI coding tool you are (Claude Code, Codex, Gemini CLI, Google Antigravity, OpenCode, Cursor, Copilot, Grok, Qwen Code, Kimi Code, Kiro, Factory Droid, Auggie, or Windsurf) and run the installer for it, showing me the full output.
+   bash ~/repositories/LaunchTower/scripts/install.sh --tool <claude|codex|gemini|antigravity|opencode|cursor|copilot|grok|qwen|kimi|kiro|droid|auggie|windsurf>
    It must end with "Install verified." If it ends with "Installed, but not fully verified.", install the named missing runtime and run doctor. If it prints a FAIL line, fix that line and run the same command with doctor added.
    If you are none of these, do not install anything and do not wire the hook by hand. Tell me so, skip the remaining steps, and point me to the text under "One time check, no install" in the README of that repository.
 3. Tell me the one thing the installer says to do after, such as approving the hook in Codex or restarting the tool.
@@ -191,7 +193,7 @@ Each command ends with one line that tells you whether it worked. Add `--tool <n
 
 To update later, run `git -C ~/repositories/LaunchTower pull` and then the same install command again. A clone made before the rename is in `~/repositories/StoreGate` and keeps working; use that path in the commands here. On Windows, run it from Git Bash. The installer then registers the hook for both Bash and PowerShell, widens a Bash-only hook left by an older install, and `doctor` checks that the matcher covers both. Copilot gets a `powershell` handler next to its `bash` one.
 
-To check the playbook's own sources are real, not merely reachable, run `python3 scripts/verify-citations.py --files docs/ data/` from the checkout. It takes a few minutes and needs network access.
+To check the playbook's own sources are real, not merely reachable, run `python3 scripts/verify-citations.py --files docs/ data/` from the checkout. It can take more than 15 minutes and needs network access.
 
 ### One time check, no install
 
@@ -340,7 +342,7 @@ Not in this table? [Ask a question](https://github.com/TaigaShinohara/LaunchTowe
 | The guard does not fire in Codex | Run `/hooks` in Codex and approve the hook whose command runs `launchtower-guard.sh`. Codex runs no new or changed hook until you approve it. Then run `install.sh --tool codex doctor` |
 | The guard does not fire in Gemini CLI | Restart Gemini CLI. Check that `tools.enableHooks` is true in `~/.gemini/settings.json`. Then run `install.sh --tool gemini doctor` |
 | The install for any tool other than Claude Code says python3 is needed | Install python3, then run the same command again |
-| `verify-citations.py` seems stuck | It checks about 300 links over the network and prints at the end. Give it a few minutes |
+| `verify-citations.py` seems stuck | It checks almost 1,800 links over the network, one after another, and prints at the end. That can take more than 15 minutes |
 | A demo or example app inside your app is scanned with it | A nested Xcode or Android project in a folder named exactly demo, example, sample, or playground (or the plural) stays part of the root's scan. Any other nested app (an `.xcodeproj` or an Android application module) with its own Info.plist or AndroidManifest.xml, that no root build file names, is scanned as its own app when the root has its own project for that platform. A native host that embeds the framework stays with the root, and a split app keeps every framework check the pooled tree showed. To scan a nested app alone, point the guard at its folder |
 | `accessibility-audit.py` says Clean | It is a static scan. It computes no contrast ratio for icons and other non-text elements and does not check focus order in custom controls. It reads a Button label without running the code, so anything written inside the label counts, shown or not. A Text, a Label, or the word accessibilityLabel anywhere in it hides a possible icon-only Button, and an Image(systemName:) that is never shown can still raise one. Regex literals are skipped only in the #/.../# form, not bare /.../. Test those with VoiceOver, TalkBack, and Accessibility Inspector |
 

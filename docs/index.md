@@ -8,7 +8,7 @@ description: How to avoid common App Store and Google Play rejections. Rejection
 **The short answer.** Many rejections trace back to a few documented causes. A demo account that does not work, a privacy declaration that does not match what the app and its SDKs really collect, missing in-app account deletion, digital goods sold outside in-app purchase, and an incomplete or placeholder build. This playbook maps documented rejection patterns to the rule behind each one and the fix, and ships a guard that flags selected risks in your project before you submit.
 
 - **129 rejection patterns** with the guideline, how to detect it in your code, and the fix.
-- **118 tracked deadlines** across 34 jurisdictions and platform scopes, including the EU AI Act, the Digital Services Act, COPPA and US state age laws.
+- **121 tracked deadlines** across 35 jurisdictions and platform scopes, including the EU AI Act, the Digital Services Act, COPPA and US state age laws.
 - **A pre-submission guard** that runs locally or inside AI coding tools like Claude Code, Codex and Cursor.
 - Free to read. Source on [GitHub](https://github.com/TaigaShinohara/LaunchTower).
 
@@ -35,6 +35,7 @@ First release? Follow [First steps](FIRST-STEPS.md), in order. It starts with th
 - [EU rules for apps in 2026](EU-REGULATORY-2026.md). EU AI Act, Digital Services Act trader status, European Accessibility Act, DMA.
 - [USA and worldwide rules](GLOBAL-REGULATORY-2026.md). COPPA, state app store accountability acts, UK, Australia, Brazil and more.
 - [Regulatory timeline](REGULATORY-TIMELINE.md) and [ruling register](RULING-REGISTER.md).
+- [Rule changes by date](PATTERN-CHANGES.md).
 - [Platform mechanics](PLATFORM-MECHANICS-2026.md). Notarization, Android developer verification, target API level, Play Billing.
 
 ## Privacy, security and payments
