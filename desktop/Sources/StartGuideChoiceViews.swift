@@ -86,7 +86,7 @@ struct ProductRows: View {
     }
 }
 
-/// Common answers to tick, and a field for one that is not listed. What is saved stays the codes, ticked ones first.
+/// Common answers to tick, and a field for one that is not listed. What is saved stays the codes, in the order they were chosen.
 struct CandidateInput: View {
     let title: String
     let candidates: [StartGuideChoices.Choice]
@@ -105,6 +105,9 @@ struct CandidateInput: View {
                     TextField("\(title)のID", text: $other, prompt: Text("候補にないもののID"))
                         .textFieldStyle(.roundedBorder).frame(maxWidth: 320).autocorrectionDisabled()
                         .accessibilityLabel("\(title)、候補にないもののID")
+                    if let note = StartGuideChoices.typedCandidateNote(other, candidates: candidates) {
+                        Text(note).font(.caption).foregroundStyle(Color.warning).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }

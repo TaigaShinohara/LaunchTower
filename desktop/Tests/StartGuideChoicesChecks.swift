@@ -54,6 +54,21 @@ struct StartGuideChoicesChecks {
         expect(c.withOthers("PRODUCTIVITY", typed: "UTILITIES", candidates: candidates) == "PRODUCTIVITY",
                "candidates: a listed code typed in the field is not added a second way")
         expect(c.withOthers("", typed: "", candidates: candidates) == "", "candidates: nothing chosen stays empty")
+        // 並びには意味がある（App Storeのカテゴリは主・副の順）。開いただけ、欄を直しただけでは入れ替えない。
+        expect(c.withOthers("BOOKS,PRODUCTIVITY", typed: "BOOKS", candidates: candidates) == "BOOKS,PRODUCTIVITY",
+               "candidates: a typed code saved first stays first when the field is filled again")
+        expect(c.withOthers("BOOKS,PRODUCTIVITY", typed: "BOOK", candidates: candidates) == "BOOK,PRODUCTIVITY",
+               "candidates: editing the typed code keeps its place")
+        expect(c.withOthers("BOOKS,PRODUCTIVITY", typed: "BOOKS, MUSIC", candidates: candidates) == "BOOKS,PRODUCTIVITY,MUSIC",
+               "candidates: a second typed code goes to the end")
+        expect(c.withOthers("BOOKS,PRODUCTIVITY,MUSIC", typed: "MUSIC", candidates: candidates) == "MUSIC,PRODUCTIVITY",
+               "candidates: a removed typed code leaves, and the rest keep their order")
+        // 候補のIDを欄に書いても保存されない。そのことを欄の下で言う。
+        expect(c.typedCandidateNote("utilities, BOOKS", candidates: candidates)
+               == "「ユーティリティ」は候補にあります。この欄に書いても保存されません。上の候補に印を付けてください。",
+               "candidates: a listed code written in the field is answered under the field")
+        expect(c.typedCandidateNote("BOOKS", candidates: candidates) == nil && c.typedCandidateNote("", candidates: candidates) == nil,
+               "candidates: nothing is said when only unlisted codes are written")
         expect(c.toggled("PRODUCTIVITY,BOOKS", value: "UTILITIES", on: true, exclusive: []) == "PRODUCTIVITY,BOOKS,UTILITIES",
                "candidates: ticking a box keeps the typed code")
     }
@@ -134,6 +149,10 @@ struct StartGuideChoicesChecks {
         expect(!guide.contains(".defaultAction") && !ids.contains(".defaultAction"), "guide and ids: Return does not confirm values that cannot be taken back")
         // 候補と、商品を消すボタン。
         expect(inputs.contains("CandidateInput(") && inputs.contains("その他（IDを書く）"), "inputs: candidates are ticked, with a field for the rest")
+        expect(inputs.contains("StartGuideChoices.typedCandidateNote(other, candidates: candidates)"),
+               "inputs: a listed code written in the free field is not dropped without a word")
+        expect(guide.components(separatedBy: "から答えます（シンプル表示では、先に「詳細」を押します）。").count == 3,
+               "guide: the way to the later questions starts from the screen the person is on after adding")
         expect(inputs.contains("\"この商品を消す\", systemImage: \"minus.circle\"") && inputs.contains(".labelStyle(SquareIconLabel())")
                && !inputs.contains(".labelStyle(.iconOnly)"), "inputs: the remove button has a full-size target")
     }

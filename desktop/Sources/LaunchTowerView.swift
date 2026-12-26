@@ -79,6 +79,8 @@ struct LaunchTowerView: View {
     let flight: Flight
     let key: String
     let workspace: URL
+    /// 打ち上げ成功の見出しと理由を出さない。同じ文を題名が言っている画面（シンプル表示）で使う。
+    var wordless = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var onPad = false
 
@@ -88,10 +90,13 @@ struct LaunchTowerView: View {
                 .frame(width: 150, height: 200)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Label(flight.headline, systemImage: flight.symbol)
-                    .font(.title3.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                if flight.state == "launched" {
+                let silent = wordless && flight.state == "launched"
+                if !silent {
+                    Label(flight.headline, systemImage: flight.symbol)
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if flight.state == "launched", !silent {
                     // 公開後は現在の確認状況を系統の一覧で並べず、公開時の事実と分けて伝える。
                     Text(flight.reason).font(.callout).foregroundStyle(Color.subtle)
                         .fixedSize(horizontal: false, vertical: true)

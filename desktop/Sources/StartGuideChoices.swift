@@ -105,11 +105,33 @@ extension StartGuideChoices {
         chosen(answer).filter { code in !candidates.contains { $0.value.caseInsensitiveCompare(code) == .orderedSame } }
     }
 
-    /// The answer made from the ticked candidates already in `answer` and the codes typed for anything else. A candidate
-    /// typed in the free field is left out: it is chosen with its box.
+    /// The answer after the free field changed. The order of `answer` is kept, because the order has a meaning (the
+    /// first App Store category is the primary one): each code typed before is replaced in its place by what is typed
+    /// now, and anything new goes to the end. A candidate typed in the free field is left out: it is chosen with its box.
     static func withOthers(_ answer: String, typed: String, candidates: [Choice]) -> String {
-        let ticked = chosen(answer).filter { code in candidates.contains { $0.value.caseInsensitiveCompare(code) == .orderedSame } }
-        return (ticked + others(typed, candidates: candidates)).joined(separator: ",")
+        var fresh = others(typed, candidates: candidates)
+        var result: [String] = []
+        for code in chosen(answer) {
+            if candidates.contains(where: { $0.value.caseInsensitiveCompare(code) == .orderedSame }) {
+                result.append(code)
+            } else if !fresh.isEmpty {
+                result.append(fresh.removeFirst())
+            }
+        }
+        return (result + fresh).joined(separator: ",")
+    }
+
+    /// The candidates whose code was written in the free field. Such a code is not saved from there, so the screen says
+    /// to tick the box instead.
+    static func typedCandidates(_ typed: String, candidates: [Choice]) -> [Choice] {
+        chosen(typed).compactMap { code in candidates.first { $0.value.caseInsensitiveCompare(code) == .orderedSame } }
+    }
+
+    /// The line under the free field when a listed code was written there. Nil when there is nothing to say.
+    static func typedCandidateNote(_ typed: String, candidates: [Choice]) -> String? {
+        let listed = typedCandidates(typed, candidates: candidates)
+        guard !listed.isEmpty else { return nil }
+        return listed.map { "「\($0.label)」" }.joined(separator: "") + "は候補にあります。この欄に書いても保存されません。上の候補に印を付けてください。"
     }
 }
 

@@ -253,7 +253,7 @@ struct GoReport: Decodable, Sendable {
             lines.append("\(label) \(titles.count)件: " + names.prefix(5).joined(separator: "、") + (names.count > 5 ? "ほか" : ""))
         }
         if let unanswered, !unanswered.isEmpty {
-            lines.append("まだ答えていない質問 \(unanswered.count)件: 「詳細と操作」の「共通の回答・申告を編集…」から答えます。")
+            lines.append("まだ答えていない質問 \(unanswered.count)件: 「詳細と操作」の「共通の回答・申告を編集…」から答えます（シンプル表示では、先に「詳細」を押します）。")
         }
         if !published.isEmpty {
             lines.append("公開を確認済みのバージョン \(published.count)件は、対象から外しました。")
@@ -564,6 +564,8 @@ struct ListLoadState: Equatable, Sendable {
     private(set) var attempted = false
     /// 直近の読み込みが失敗した理由。読めていれば nil。
     private(set) var failure: String?
+    /// 操作が終わった後の読み直しで失敗したか。操作が済んだことを、知らせの欄で言うために持つ。
+    private(set) var afterWork = false
 
     /// 案件を開いていないときに、中央へ出すもの。
     enum Placeholder: Equatable, Sendable {
@@ -576,11 +578,22 @@ struct ListLoadState: Equatable, Sendable {
     mutating func succeeded() {
         attempted = true
         failure = nil
+        afterWork = false
     }
 
-    mutating func failed(_ reason: String) {
+    /// 裏の読み直しが続けて失敗しても、操作が済んだことの知らせは、読み直せるまで残す。
+    mutating func failed(_ reason: String, afterWork: Bool = false) {
         attempted = true
         failure = reason
+        if afterWork { self.afterWork = true }
+    }
+
+    /// 前に読んだ一覧を出したまま、読み直せなかったときの知らせ。上の知らせの欄だけに出し、操作の結果の文には重ねない。
+    var staleNotice: String? {
+        failure.map { reason in
+            (afterWork ? "操作は終わりましたが、一覧を読み直せませんでした。" : "一覧を読み直せませんでした。")
+                + "表示しているのは、前に読み込んだ一覧です。\n" + reason
+        }
     }
 
     /// 前に読めた案件は、失敗しても残して選んでもらう。案件が手元にないまま失敗したときは、空とは言わない。

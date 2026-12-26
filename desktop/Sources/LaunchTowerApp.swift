@@ -151,7 +151,10 @@ final class DeliveryApplicationDelegate: NSObject, NSApplicationDelegate {
         guard let store, store.saveProblem != nil else { return confirmUnsavedInput() }
         let alert = NSAlert()
         alert.messageText = "保存できていない変更があります"
-        alert.informativeText = "終了する場合は、未保存の内容を別ファイルに保管します。保管できない場合は作業に戻ります。"
+        // 確認は1つのまま、開いている画面の入力が消えることと、実行中の作業が続くことも、ここで伝える。
+        let work = LaunchTowerBridge.shared.runningWork()
+        alert.informativeText = Self.saveProblemNotice(unsavedInput: UnsavedInput.exists, working: work.count > 0,
+                                                       writesToStore: work.writesToStore)
         alert.addButton(withTitle: "作業に戻る")
         alert.addButton(withTitle: "控えを保存して終了")
         guard alert.runModal() == .alertSecondButtonReturn, store.preservePendingAndReload() else {
@@ -172,6 +175,13 @@ final class DeliveryApplicationDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "入力に戻る")
         alert.addButton(withTitle: "破棄して終了")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    /// 保存できていない変更があるときの確認の文。入力中の画面と実行中の作業があれば、同じ確認の中で伝える。
+    static func saveProblemNotice(unsavedInput: Bool, working: Bool, writesToStore: Bool) -> String {
+        "終了する場合は、未保存の内容を別ファイルに保管します。保管できない場合は作業に戻ります。"
+            + (unsavedInput ? "\n\n終了すると、開いている画面に入力した内容は消えます。" : "")
+            + (working ? "\n\n" + runningWorkNotice(writesToStore: writesToStore) : "")
     }
 
     static let unsavedInputNotice = "終了すると、開いている画面に入力した内容は消えます。保存してから終了するには、入力に戻ってください。"

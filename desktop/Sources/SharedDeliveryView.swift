@@ -377,7 +377,7 @@ struct SharedDeliveryView: View {
     @ViewBuilder private var continuity: some View {
         let running: JourneyActivity? = busy ? activity.flatMap { $0.state == .running ? $0 : nil } : nil
         // 一覧が手元にないまま読めなかったときは、中央の「アプリ一覧を読み込めません」が正本。ここには重ねない。
-        let stale: String? = releases.isEmpty ? nil : listLoad.failure
+        let stale: String? = releases.isEmpty ? nil : listLoad.staleNotice
         let pendingStart = !registered.isEmpty && !busy && stale == nil
         if pendingStart || selectionNote != nil || stale != nil || busy {
             VStack(alignment: .leading, spacing: 6) {
@@ -390,7 +390,7 @@ struct SharedDeliveryView: View {
                 if let selectionNote { Text(selectionNote) }
                 if let stale {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("一覧を読み直せませんでした。表示しているのは、前に読み込んだ一覧です。\n" + stale)
+                        Text(stale)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         Button("一覧を読み直す") { perform(["list"]) }.disabled(busy)
                     }
@@ -434,7 +434,8 @@ struct SharedDeliveryView: View {
             if open == 0 { return "合格していない項目はありません。" }
             return "まだ合格していない項目が\(open)件あります。" + (inSimple ? "「詳細」で見られます。" : "")
         }
-        guard let step = Self.orderedSteps(release, phase: currentPhase(release)).next else { return nil }
+        // シンプル表示では、題名が同じ工程を言っている。もう一度は言わない。
+        guard !inSimple, let step = Self.orderedSteps(release, phase: currentPhase(release)).next else { return nil }
         return (focusChoice == "starting" ? "まずここから: " : "いまの工程: ") + stepTitle(step)
     }
 
@@ -496,6 +497,8 @@ struct SharedDeliveryView: View {
     @State private var evidenceNote = ""
     /// 保存を断られた理由。入力は残したまま、シートの中に出す。
     @State private var evidenceError: String?
+    /// 確認結果の記録を保存している間。一覧の読み直しでは立てない。
+    @State private var savingEvidence = false
 
     private struct EvidenceTarget: Identifiable {
         let id: String
@@ -1166,7 +1169,11 @@ struct SharedDeliveryView: View {
             if start { showStartGuide = true; startAdding = false }
         }
         .sheet(item: $updateTarget) { release in
-            NextVersionPane(release: release, busy: busy) { arguments, finish in
+            NextVersionPane(release: release, busy: busy, stopping: cancelling,
+                            stop: runningControl == nil ? nil : {
+                                cancelling = true
+                                runningControl?.cancel()
+                            }) { arguments, finish in
                 perform(arguments, inlineReview: false, settled: { error in
                     if let error { shownInSheet(error) }
                     finish(error)
@@ -1553,7 +1560,9 @@ struct SharedDeliveryView: View {
                          back: showList ? nil : { showList = true }, openDetails: { simple = false }) {
             if phase == "production", let flight, flight.state == "launched" {
                 if closedFlight != release.id {
-                    LaunchTowerView(flight: flight, key: release.id + "#production", workspace: workspace).id(release.id)
+                    // 題名が「打ち上げ成功」と「公開を確認しました。」を言っている。発射台では同じ文をもう一度言わない。
+                    LaunchTowerView(flight: flight, key: release.id + "#production", workspace: workspace, wordless: true)
+                        .id(release.id)
                     if let arrival = release.arrival {
                         Text("公開確認　" + arrival.date).font(.headline)
                         if !arrival.regions.isEmpty {
@@ -1586,10 +1595,10 @@ struct SharedDeliveryView: View {
                 if arranges || via != .received || rechecks {
                     Menu("ほかの操作") {
                         if arranges {
-                            Button("外部に依頼した") { handoffData = handoffs.saving(.arranged, for: askKey) }
+                            Button("外部に依頼した") { message = nil; handoffData = handoffs.saving(.arranged, for: askKey) }
                         }
                         if via != .received {
-                            Button("成果を受け取った") { handoffData = handoffs.saving(.received, for: askKey) }
+                            Button("成果を受け取った") { message = nil; handoffData = handoffs.saving(.received, for: askKey) }
                         }
                         if rechecks {
                             Button("外で済ませたので再点検") { recheck(release, code: step.code, key: askKey) }
@@ -1811,6 +1820,8 @@ struct SharedDeliveryView: View {
             guard let text = ask.text else { return }
             NSPasteboard.general.clearContents()
             if NSPasteboard.general.setString(text, forType: .string) {
+                // 押した記録の添え書きを出す。前の結果の文は、結果を先に出す決まりなので、ここで下げる。
+                message = nil
                 handoffData = handoffs.saving(.copied, for: key)
             } else {
                 report("コピーできませんでした。もう一度押してください。", release: release)
@@ -1818,6 +1829,7 @@ struct SharedDeliveryView: View {
         case .open:
             guard let folder = ask.folder else { return }
             if NSWorkspace.shared.open(URL(fileURLWithPath: folder, isDirectory: true)) {
+                message = nil
                 handoffData = handoffs.saving(.opened, for: key)
             } else {
                 report("フォルダを開けませんでした。", release: release)
@@ -1972,7 +1984,9 @@ struct SharedDeliveryView: View {
             } else {
                 Text(release.next ?? "").font(.title3.bold())
             }
-            if !finished {
+            // 対象が0件（このアプリは公開を確認済みのバージョンだけ）のときは出さない。対象なしで始めると、
+            // 配信エンジンは見ている内容との照合を省くので、見ていないバージョンへ進むことがある。
+            if !finished, !handsFree(release, toStore: false).targets.isEmpty {
                 Divider()
                 FittingRow {
                     Button("自動で進める") { storeRun = handsFree(release, toStore: false) }
@@ -2014,7 +2028,8 @@ struct SharedDeliveryView: View {
     }
 
     private var watchToggle: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        // 下の「シンプル表示／現在地を隠す」のバーと同じ余白と文字の大きさ。オフで読み取りの失敗もないときは、切り替えだけを出す。
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Toggle("待機中の全バージョンを30分ごとに確認", isOn: Binding(get: { monitor.enabled }, set: { monitor.setEnabled($0) }))
                     .launchTowerCheckID("watch-store")
@@ -2022,16 +2037,20 @@ struct SharedDeliveryView: View {
                     Button("今すぐ確認") { Task { await monitor.checkDue(force: true) } }.disabled(busy || monitor.running)
                 }
             }
+            .font(.body)
             if monitor.enabled {
                 Text((monitor.running ? "確認中" : "次回 " + monitor.next.formatted(date: .abbreviated, time: .shortened))
                      + "・終了中は停止・" + monitor.permission)
                 if let issue = monitor.issue { Text(issue).foregroundStyle(Color.danger) }
-            } else { Text("自動確認なし") }
+            }
             if let id = selectedID, let result = monitor.readings[id] {
+                // 読み取りの失敗は、オフにした後も出す。それ以外の状態の行は、オンのときだけ。
                 if let failure = result.failure {
                     Text("このバージョンは取得失敗　" + failure.formatted()).foregroundStyle(Color.danger)
                 }
-                if let success = result.success {
+                if !monitor.enabled {
+                    EmptyView()
+                } else if let success = result.success {
                     Text("このバージョンの最終確認 " + success.formatted() + (result.changed.map { "・変更検知 " + $0.formatted() } ?? "・変化なし"))
                 } else { Text("このバージョンは未取得") }
             } else if monitor.enabled {
@@ -2042,9 +2061,10 @@ struct SharedDeliveryView: View {
                 Text(waiting ? "このバージョンは未取得" : "このバージョンは自動確認の対象外（ストアの処理待ちのときだけ読み取ります）")
             }
         }
-        .font(.caption)
+        .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 
     private func selectNotice() {
@@ -2188,7 +2208,9 @@ struct SharedDeliveryView: View {
     /// 保存できたら閉じる。断られたら、入力を残したまま理由をシートに出す。
     private func saveEvidence(_ arguments: [String]) {
         evidenceError = nil
+        savingEvidence = true
         perform(arguments, inlineReview: false, settled: { error in
+            savingEvidence = false
             if let error {
                 evidenceError = error
                 shownInSheet(error)
@@ -2227,7 +2249,9 @@ struct SharedDeliveryView: View {
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("保存中") }
                 Spacer()
+                // 保存の途中では閉じない。閉じると、保存できなかった理由を出す場所がなくなる。
                 Button("キャンセル", role: .cancel) { evidenceTarget = nil }.keyboardShortcut(.cancelAction)
+                    .disabled(savingEvidence)
                 Button(evidenceCheck == "publication" ? "選んだ地域の結果を保存" : "確認済みとして保存") {
                     let scope = evidenceCheck == "publication"
                         ? ["--region-state", publicationOutcome] + publicationSelection.sorted().flatMap { ["--region", $0] } : []
@@ -2695,7 +2719,8 @@ struct SharedDeliveryView: View {
                 messageRelease = nil
                 message = notStarted
             } else if message?.contains(notStarted) != true {
-                message = [message, notStarted].compactMap { $0 }.joined(separator: "\n")
+                // 始めなかったことを先に置く。シンプル表示は1行目だけを出すので、後ろに足すと見えない。
+                message = [notStarted, message].compactMap { $0 }.joined(separator: "\n")
             }
             return
         }
@@ -2948,10 +2973,8 @@ struct SharedDeliveryView: View {
                         listLoad.succeeded()
                         listedStamp = WorkspaceDatabaseStamp.read(workspace: workspace)
                     case .failure(let failure):
-                        listLoad.failed(failure.reason)
-                        // 操作そのものは終わっている。一覧だけ古いままかもしれないことを、操作の結果に添えて伝える。
-                        let stale = Self.staleListNotes[0]
-                        message = [message, stale].compactMap { $0 }.joined(separator: "\n")
+                        // 操作そのものは終わっている。一覧だけ古いままかもしれないことは、上の知らせの欄だけで伝える。
+                        listLoad.failed(failure.reason, afterWork: true)
                     }
                 }
                 if arguments[0] == "release", let intake = decoded.intake {
@@ -3017,12 +3040,6 @@ struct SharedDeliveryView: View {
         case launch, unreadable
     }
 
-    /// 一覧を読み直せなかったときに、操作の結果へ添える文。読み直せたら消す。
-    private static let staleListNotes = [
-        "操作は終わりましたが、一覧を読み直せませんでした。表示が古い可能性があります。一覧を読み直してください。",
-        "一覧を読み直せませんでした。表示が古い可能性があります。一覧を読み直してください。",
-    ]
-
     /// 実行中に予約された一覧の読み直しと、画面を閉じた後などの自動の読み直し。
     /// 直前の操作の結果（メッセージ、ビルドのログのボタン、直前の操作の1行）は消さない。
     private func reloadQueuedList() {
@@ -3047,18 +3064,13 @@ struct SharedDeliveryView: View {
                 // 読み直せたので、読めなかったときの文だけを消す。操作の結果の文は残す。
                 if let listFailureNote, message == listFailureNote { message = nil }
                 listFailureNote = nil
-                if let lines = message?.components(separatedBy: "\n") {
-                    let kept = lines.filter { !Self.staleListNotes.contains($0) }
-                    if kept.count != lines.count { message = kept.isEmpty ? nil : kept.joined(separator: "\n") }
-                }
                 listedStamp = WorkspaceDatabaseStamp.read(workspace: workspace)
                 if selectedID == nil || !releases.contains(where: { $0.id == selectedID }) {
                     restoreSelection()
                 }
             case .failure(let failure):
+                // 知らせの欄だけに出す。操作の結果の文には重ねない。
                 listLoad.failed(failure.reason)
-                let stale = Self.staleListNotes[1]
-                if message?.contains(stale) != true { message = [message, stale].compactMap { $0 }.joined(separator: "\n") }
             }
         }
     }
@@ -3375,6 +3387,9 @@ private struct SendConfirmation<Buttons: View>: View {
 private struct NextVersionPane: View {
     let release: SharedRelease
     let busy: Bool
+    let stopping: Bool
+    /// 追加と点検を止める。止められる操作が動いていないときは nil。
+    let stop: (() -> Void)?
     /// 追加できたら nil、できなければ理由を返す。
     let run: ([String], @escaping (String?) -> Void) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -3405,6 +3420,13 @@ private struct NextVersionPane: View {
             if let error { Text(error).foregroundStyle(Color.danger).textSelection(.enabled) }
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("追加と点検の実行中") }
+                // 追加と点検は長くかかることがある。シートを閉じられない間も、ここで止められるようにする。
+                if let stop {
+                    Button(stopping ? "中止しています…" : "中止") { stop() }
+                        .disabled(stopping)
+                        .help("実行中の処理を止めます。止めた処理の結果は不明として扱います。")
+                        .launchTowerCheckID("next-version-cancel")
+                }
                 Button("キャンセル", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
                 Button("新しいバージョンを追加して点検") {
                     var args = ["update", "--app", HandsFreeRun.app(of: release.id), "--platform", release.platform,

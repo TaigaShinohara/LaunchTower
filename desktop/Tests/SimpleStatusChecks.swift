@@ -257,6 +257,16 @@ struct SimpleStatusChecks {
         expect(failed.attention == "点検に失敗しました。" && failed.note == SimpleStatus.copiedNote, "ask: a failure is still the reason")
         let result = display(step: listing, last: SimpleStatus.Last(message: "自動でできるところまで進めました。", failed: false))
         expect(result.note == "自動でできるところまで進めました。", "ask: the last result stays a quiet note until a button is pressed")
+        // 直前の操作の結果の文は、押した記録の添え書きより先。再点検の結果を読めなかった文が、コピーの文に隠れない。
+        let unread = display(step: listing, last: SimpleStatus.Last(message: "このバージョンの再点検の結果を確認できませんでした。", failed: false),
+                             handed: .copied)
+        expect(unread.note == "このバージョンの再点検の結果を確認できませんでした。", "ask: a result comes before the note of what was pressed")
+        let arranged = display(step: listing, handed: .arranged)
+        expect(arranged.note == SimpleStatus.arrangedNote && arranged.note?.contains("「ほかの操作」の「成果を受け取った」") == true,
+               "ask: after arranging, the note names where receiving is recorded")
+        // 始めなかった文は1行目に置かれるので、シンプル表示に出る。
+        let dropped = display(step: listing, last: SimpleStatus.Last(message: "開始していません。\n自動でできるところまで進めました。", failed: false))
+        expect(dropped.note == "開始していません。", "last: only the first line is shown, so what must be read comes first")
         let locked = display(busy: true, running: ["go", "other"], step: listing, handed: .copied)
         expect(locked.locked && locked.note == SimpleStatus.lockedNote && locked.title == "紹介文を用意する", "ask: locked by another app's work")
         let working = display(busy: true, running: ["go", "fixture"], step: listing, handed: .copied)
@@ -587,6 +597,10 @@ struct SimpleStatusChecks {
                "screen: the simple view offers the watch only while waiting for the store, and never as the main button")
         expect(screen.contains("DisclosureGroup(\"点検の結果を見る\")") && !screen.contains("DisclosureGroup(result.reasons.first"),
                "screen: the check results have a fixed heading, so the next step is said in one place")
+        expect(screen.contains("message = nil\n                handoffData = handoffs.saving(.copied, for: key)")
+               && screen.contains("message = nil\n                handoffData = handoffs.saving(.opened, for: key)")
+               && screen.contains("Button(\"成果を受け取った\") { message = nil; handoffData = handoffs.saving(.received, for: askKey) }"),
+               "screen: a press that worked clears the older result, so its own note is shown")
         expect(screen.contains("Menu(\"ほかの操作\")") && screen.contains(".modifier(NextButtonLook(quiet: question != nil))"),
                "screen: secondary request actions are one quiet menu, and a follow-up question is the only main button")
         expect(!screen.contains("操作の再送はせず") && !screen.contains("ほかの版の閲覧は続けられます"),

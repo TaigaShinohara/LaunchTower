@@ -146,6 +146,16 @@ struct DeliveryCommandTextChecks {
                "list load: releases read before stay on screen")
         expect(load.placeholder(hasReleases: false, hasProjects: false) == .unavailable(reason),
                "list load: a failed reload of an empty list is not empty either")
+        // 読み直せなかった知らせは、この1つの文だけ。操作の後の読み直しなら、操作が済んだことも言う。
+        expect(load.staleNotice == "一覧を読み直せませんでした。表示しているのは、前に読み込んだ一覧です。\n" + reason,
+               "list load: a failed reload is said once, with its reason")
+        load.failed(reason, afterWork: true)
+        expect(load.staleNotice?.hasPrefix("操作は終わりましたが、一覧を読み直せませんでした。表示しているのは、前に読み込んだ一覧です。") == true,
+               "list load: after an operation the notice says the operation itself finished")
+        load.failed(reason)
+        expect(load.afterWork, "list load: a later failed reload keeps saying the operation finished")
+        load.succeeded()
+        expect(load.staleNotice == nil && !load.afterWork, "list load: a good read clears the notice")
     }
 
     /// 自動で進める操作、画面から押せる作業、待っている間の通知。
@@ -424,9 +434,45 @@ struct DeliveryCommandTextChecks {
             expect(dropped.contains("message = notStarted") && dropped.contains("settled(notStarted)")
                    && dropped.contains("packetError = notStarted") && dropped.contains("return"),
                    "screen: a press that was not started says so where it was pressed")
+            expect(dropped.contains("message = [notStarted, message]") && !dropped.contains("[message, notStarted]"),
+                   "screen: 'not started' comes first, because the simple view shows only the first line")
         } else {
             expect(false, "screen: a press while busy has one place that answers it")
         }
+        expect(!view.contains("staleListNotes") && view.contains("listLoad.failed(failure.reason, afterWork: true)")
+               && view.contains("let stale: String? = releases.isEmpty ? nil : listLoad.staleNotice"),
+               "screen: a list that could not be read again is said in the notice bar only, not in the result as well")
+        expect(view.contains("savingEvidence = true\n        perform(arguments, inlineReview: false, settled: { error in\n            savingEvidence = false")
+               && view.contains(".keyboardShortcut(.cancelAction)\n                    .disabled(savingEvidence)"),
+               "screen: the record sheet cannot be closed while its save is running, so a refusal has a place to be shown")
+        expect(view.contains("stop: runningControl == nil ? nil : {\n                                cancelling = true\n                                runningControl?.cancel()")
+               && view.contains("Button(stopping ? \"中止しています…\" : \"中止\") { stop() }"),
+               "screen: adding the next version can be stopped from its own sheet")
+        expect(view.contains("if !finished, !handsFree(release, toStore: false).targets.isEmpty {"),
+               "screen: hands-free buttons are not offered when no version would be a target")
+        expect(HandsFreeRun.targets(app: "a", releases: [("a/ios/1.0/1/production", true)]).isEmpty,
+               "targets: an app with only a published version has nothing to run")
+        if let from = view.range(of: "    private var watchToggle: some View {"),
+           let to = view.range(of: "    private func selectNotice", range: from.upperBound..<view.endIndex) {
+            let toggle = String(view[from.lowerBound..<to.lowerBound])
+            expect(!toggle.contains("自動確認なし") && toggle.contains(".launchTowerCheckID(\"watch-store\")")
+                   && toggle.contains(".padding(.horizontal, 16)") && toggle.contains(".padding(.top, 8)") && !toggle.contains(".font(.caption)")
+                   && toggle.contains("if !monitor.enabled {\n                    EmptyView()"),
+                   "screen: the watch toggle has the bar's margins and size, and no status line while it is off without a failure")
+        } else {
+            expect(false, "screen: the watch toggle is found")
+        }
+        expect(view.contains("guard !inSimple, let step = Self.orderedSteps(release, phase: currentPhase(release)).next"),
+               "screen: the simple view does not name the step a second time under the buttons")
+        let pad = try read("Sources/LaunchTowerView.swift")
+        expect(view.contains("workspace: workspace, wordless: true)")
+               && pad.contains("let silent = wordless && flight.state == \"launched\""),
+               "screen: the launch pad under 'launched' does not repeat the title's words")
+        let app = try read("Sources/LaunchTowerApp.swift")
+        expect(app.contains("Self.saveProblemNotice(unsavedInput: UnsavedInput.exists, working: work.count > 0,")
+               && app.contains("(unsavedInput ? \"\\n\\n終了すると、開いている画面に入力した内容は消えます。\" : \"\")")
+               && app.contains("(working ? \"\\n\\n\" + runningWorkNotice(writesToStore: writesToStore) : \"\")"),
+               "quit: the one confirmation for unsaved changes also says that typed input is lost and running work goes on")
         expect(view.contains(".disabled(!confirmed || busy)") && view.contains("}.disabled(busy)\n                        Button(item.arguments[0] == \"submit\""),
                "screen: approval buttons cannot be pressed while the list is being read again")
         expect(view.contains(".sheet(item: $evidenceTarget)") && view.contains("saveEvidence([\"attest\", releaseID, evidenceCheck")

@@ -393,7 +393,7 @@ struct StartGuidePane: View {
     @ViewBuilder private func pace(_ report: StartGuideReport) -> some View {
         if report.quick == true, let later = report.deferred, !later.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("まず追加に要る質問だけを聞いています。次の内容は、追加した後に、アプリの画面の「詳細と操作」→「登録内容」にある「共通の回答・申告を編集…」から答えます。")
+                Text("まず追加に要る質問だけを聞いています。次の内容は、追加した後に、アプリの画面の「詳細と操作」→「登録内容」にある「共通の回答・申告を編集…」から答えます（シンプル表示では、先に「詳細」を押します）。")
                     .font(.caption)
                 Text(later.joined(separator: "、")).font(.caption).foregroundStyle(Color.subtle)
                 Button("残りの質問も今答える") { run(["--full"]) }.buttonStyle(.link).font(.caption).disabled(busy || dirty)
@@ -431,7 +431,7 @@ struct StartGuidePane: View {
             if let note = report.kept_note { Text(note).font(.callout) }
             if (report.quick == true && !(report.deferred ?? []).isEmpty) || (report.common_open ?? 0) > 0 {
                 // 案内の名前は、実際のボタンの名前に合わせる。
-                Text("後回しにした質問\(report.common_open.map { $0 > 0 ? "（\($0)件）" : "" } ?? "")は、アプリの画面の「詳細と操作」→「登録内容」にある「共通の回答・申告を編集…」から答えます。")
+                Text("後回しにした質問\(report.common_open.map { $0 > 0 ? "（\($0)件）" : "" } ?? "")は、アプリの画面の「詳細と操作」→「登録内容」にある「共通の回答・申告を編集…」から答えます（シンプル表示では、先に「詳細」を押します）。")
                     .font(.callout)
             }
         } else if !report.blockers.isEmpty {

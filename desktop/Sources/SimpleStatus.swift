@@ -153,6 +153,8 @@ enum SimpleStatus {
     static let askDetail = "AIアシスタントに頼めます。文面をコピーして、自分で渡します。"
     static let copiedNote = "コピーしました。AIアシスタントに貼り付けてください。"
     static let openedNote = "フォルダを開きました。"
+    /// 記録するボタンは「ほかの操作」の中にある。どこで記録するかまで言う。
+    static let arrangedNote = "外部に依頼済みです。成果を受け取ったら、「ほかの操作」の「成果を受け取った」で記録します。"
     static let storeOpenedNote = "この工程で管理画面を開いた記録があります。操作結果は未確認です。"
     /// ビルドの順番やメモリの空きを待っている間の説明。待つ理由は題名が言う。
     static let buildWaitDetail = "何もしなくて大丈夫です。空いたら自動で始めます（最大10分待ちます）。"
@@ -210,14 +212,15 @@ enum SimpleStatus {
             let pressed: String? = switch handed {
             case .copied: copiedNote
             case .opened: openedNote
-            case .arranged: "外部に依頼済みです。成果を受け取ったら記録してください。"
+            case .arranged: arrangedNote
             case .received: "成果を受け取りました。再点検はまだです。"
             case .checked: "再点検済みです。残った指摘を確認してください。"
             default: nil
             }
             return Display(kind: .turn, title: askWords(step.code, title: step.title).title,
                            detail: ask.text == nil ? nil : askDetail, attention: failure,
-                           note: busy ? lockedNote : pressed ?? note, locked: busy, quote: ask.text.flatMap(firstLine))
+                           // 直前の操作の結果の文があれば、押した記録の添え書きより先に出す（ストアの作業と同じ順）。
+                           note: busy ? lockedNote : note ?? pressed, locked: busy, quote: ask.text.flatMap(firstLine))
         }
         if let question = step.question, question.asksHere, let title = question.title {
             // 止まっている理由は出さない。質問そのものが、いま要ることを伝える。
