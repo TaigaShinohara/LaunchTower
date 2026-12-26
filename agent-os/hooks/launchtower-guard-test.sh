@@ -13397,6 +13397,9 @@ for form in abs slash rel dot; do
   grep -q 'APPLE-MIN-DEPLOYMENT-TARGET-IOS13' <<< "$OUT" && ok "2431-44 a scanned folder named .next is read ($form)" || bad "2431-44 a scanned folder named .next is read ($form)"
 done
 rm -rf "$P"
+# GNU find warns on a -path that ends in a slash, and the file list counts each line of find's stderr as an unread path.
+# So no -path in the guard may end in one, or every clean project on Linux ends NOT CHECKED.
+if grep -nE -- "-path [\"'][^\"']*/[\"']" "$GUARD" >/dev/null; then bad "lt-find-1 no find -path pattern in the guard ends in a slash"; else ok "lt-find-1 no find -path pattern in the guard ends in a slash"; fi
 # A linked app whose target folder is named dist-dev is read in full.
 D="$(mktemp -d)"; X="$(mktemp -d)"; mkdir -p "$X/dist-dev"; mk_cache_named_app "$X/dist-dev"
 mkdir -p "$D/apps/web" "$D/apps/other"; printf '{"name":"root","workspaces":["apps/*"]}\n' > "$D/package.json"

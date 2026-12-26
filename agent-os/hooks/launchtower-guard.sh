@@ -3597,13 +3597,15 @@ XPLAT_IAP='in_app_purchase|purchases_flutter|flutter_inapp_purchase|react-native
 # Build output and tool caches never ship, so app discovery and the source list both skip them (#2431).
 # dist-dev keeps a real src/dist-dev source folder, the same exception dist has.
 set_output_prune() {  # rebuilt whenever DIR changes. The scanned folder itself is always read, even when named like a cache
+  # The root given with a closing slash is matched as "$e[/]". GNU find warns on a -path that ends in a slash, and the
+  # file list counts every line find writes to stderr as a path it could not read, so a clean project ended NOT CHECKED on Linux.
   local e
   DIR_NAME="$(cd "$DIR" 2>/dev/null && pwd -P)"; DIR_NAME="${DIR_NAME##*/}"
   e="$(printf '%s' "${DIR%/}" | sed 's/[][*?\\]/\\&/g')"
   OUTPUT_PRUNE=(-o \( \( -name grafana-data -o -name graphify-out -o -name .superpowers -o -name .toolchains -o -name .fvm -o -name .next -o \( -name dist-dev -not -path '*/src/dist-dev' \) \) \
-    -not -path "$e" -not -path "$e/" \))
+    -not -path "$e" -not -path "$e[/]" \))
   [ "$DIR_NAME" = src ] && OUTPUT_PRUNE=(-o \( \( -name grafana-data -o -name graphify-out -o -name .superpowers -o -name .toolchains -o -name .fvm -o -name .next \
-    -o \( -name dist-dev -not -path '*/src/dist-dev' -not -path "$e/dist-dev" \) \) -not -path "$e" -not -path "$e/" \))
+    -o \( -name dist-dev -not -path '*/src/dist-dev' -not -path "$e/dist-dev" \) \) -not -path "$e" -not -path "$e[/]" \))
   return 0
 }
 set_output_prune
