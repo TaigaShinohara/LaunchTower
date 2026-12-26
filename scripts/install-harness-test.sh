@@ -911,7 +911,8 @@ import install_harness as ih
 open(sys.argv[1], "w").write(ih.plugin_source(sys.argv[2]))
 PY
   printf '#!/bin/bash\nexit 0\n' > "$P13/guard.sh"
-  mk() { printf '#!/bin/bash\necho "%s" >> "%s/ran"\n%s\n' "$2" "$P13" "$3" > "$1/bash"; cp "$1/bash" "$1/bash.exe"; chmod +x "$1/bash" "$1/bash.exe"; }
+  # Drain the hook payload before exiting so spawnSync cannot race the stub and report EPIPE.
+  mk() { printf '#!/bin/bash\nIFS= read -r payload || :\necho "%s" >> "%s/ran"\n%s\n' "$2" "$P13" "$3" > "$1/bash"; cp "$1/bash" "$1/bash.exe"; chmod +x "$1/bash" "$1/bash.exe"; }
   mk "$P13/PF/Git/bin" git 'exit 2'
   rm -f "$P13/PF/Git/bin/bash"
   mk "$P13/Win/System32" launcher 'echo "WslRegisterDistribution failed with error: 0x8007019e" >&2; exit 1'
@@ -1103,7 +1104,8 @@ import install_harness as ih
 open(sys.argv[1], "w").write(ih.plugin_source(sys.argv[2]))
 PY
   printf '#!/bin/bash\nexit 0\n' > "$P16/guard.sh"; chmod +x "$P16/guard.sh"
-  mk16() { printf '#!/bin/bash\necho "%s" >> "%s/ran"\n%s\n' "$2" "$P16" "$3" > "$1/bash"; cp "$1/bash" "$1/bash.exe"; chmod +x "$1/bash" "$1/bash.exe"; }
+  # Drain the hook payload before exiting so spawnSync cannot race the stub and report EPIPE.
+  mk16() { printf '#!/bin/bash\nIFS= read -r payload || :\necho "%s" >> "%s/ran"\n%s\n' "$2" "$P16" "$3" > "$1/bash"; cp "$1/bash" "$1/bash.exe"; chmod +x "$1/bash" "$1/bash.exe"; }
   mk16 "$P16/proj" project 'exit 0'
   mk16 "$P16/trusted" trusted 'exit 2'
   mkdir -p "$P16/PortableGit/bin" "$P16/PortableGit/usr/bin" "$P16/MyGit/bin" "$P16/MyGit/usr/bin"
