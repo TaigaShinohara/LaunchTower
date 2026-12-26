@@ -22,6 +22,8 @@ DEADLINES = os.environ.get(
 )
 # a passed deadline with no absorbed_into is a warning for this many days, then an error
 PASSED_GRACE_DAYS = 7
+# day_announced false marks a reminder date, because the source names only a month or a season. It gets longer.
+UNANNOUNCED_GRACE_DAYS = 90
 # a source read longer ago than this is flagged for a re-read (#661)
 SOURCE_STALE_DAYS = 180
 
@@ -33,6 +35,8 @@ REQUIRED_PATTERN = [
     "severity",
     "detection",
     "fix",
+    "added",
+    "last_changed",
 ]
 SEVERITIES = {"critical", "high", "medium", "low"}
 PLATFORMS = {"apple", "google", "both", "web"}
@@ -145,6 +149,20 @@ def validate_pattern_has_source(patterns):
             )
 
 
+def validate_pattern_dates(p, pid, today):
+    """added and last_changed are real days, in order, and not in the future."""
+    days = {}
+    for field in ("added", "last_changed"):
+        if p.get(field):
+            days[field] = parse_day(p[field])
+            if days[field] is None:
+                errors.append(f"{pid} has invalid {field} '{p[field]}', must be YYYY-MM-DD")
+            elif days[field] > today:
+                errors.append(f"{pid} has {field} {p[field]}, which is in the future")
+    if days.get("added") and days.get("last_changed") and days["last_changed"] < days["added"]:
+        errors.append(f"{pid} last_changed is before added")
+
+
 def validate_deadline_dates(d, did, today):
     """Date order, and an owner for a deadline that has passed (#660)."""
     eff, mand, enf = (
@@ -164,7 +182,11 @@ def validate_deadline_dates(d, did, today):
             f"deadline '{did}' passed {days} day(s) ago on {mand} with no absorbed_into. "
             "Name the doc section that now carries the rule."
         )
-        if days > PASSED_GRACE_DAYS and not USER_AUDIT:
+        grace = PASSED_GRACE_DAYS
+        if d.get("day_announced") is False:
+            grace = UNANNOUNCED_GRACE_DAYS
+            msg += " The day was never announced, so read the source again and set the real date."
+        if days > grace and not USER_AUDIT:
             errors.append(msg)
         else:
             warnings.append(msg + (" (maintenance check, a warning in a user audit)" if USER_AUDIT else ""))
@@ -200,6 +222,7 @@ def main():
             if p.get("platform") not in PLATFORMS:
                 errors.append(f"{pid} has invalid platform {p.get('platform')}")
             validate_pattern_source(p, pid, datetime.datetime.now(datetime.timezone.utc).date())
+            validate_pattern_dates(p, pid, datetime.datetime.now(datetime.timezone.utc).date())
         validate_pattern_has_source(patterns)
 
     # 2. Validate recipes

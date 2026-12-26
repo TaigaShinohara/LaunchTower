@@ -43,13 +43,24 @@ def block_name(header):
     return words[-1] if re.fullmatch(r'[A-Za-z_]\w*', words[-1]) else '?'
 
 
-def literal(words):
+def literal(words, groovy):
+    """The number a target is set to, or None when it is not one plain number.
+
+    Groovy reads a leading zero as octal, so 043 is 35. Kotlin does not compile a leading zero.
+    A number too long to be an API level is not a target, and is never handed to int().
+    """
     while len(words) >= 2 and words[0] == '(' and words[-1] == ')':
         words = words[1:-1]
     value = ''.join(words)
-    if re.fullmatch(r'["\x27]?[0-9]+["\x27]?', value):
-        return int(value.strip('"\x27'))
-    return None
+    number = re.fullmatch(r'(["\x27]?)([0-9]{1,9})\1', value)
+    if not number:
+        return None
+    digits = number.group(2)
+    if len(digits) > 1 and digits[0] == '0':
+        if not groovy or number.group(1) or not re.fullmatch(r'[0-7]+', digits):
+            return None
+        return int(digits, 8)
+    return int(digits)
 
 
 def resolve_catalog(path, source):
@@ -203,7 +214,7 @@ def analyze(path):
                 index = end
                 continue
             location = f'{path}:{line}'
-            value = literal(expression)
+            value = literal(expression, path.name == 'build.gradle')
             if stack == ['android', 'defaultConfig'] and previous != '.':
                 defaults.append((value, location))
             elif len(stack) == 3 and stack[:2] == ['android', 'productFlavors'] and previous != '.':

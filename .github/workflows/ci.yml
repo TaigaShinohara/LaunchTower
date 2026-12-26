@@ -96,6 +96,13 @@ jobs:
           python3 scripts/test-validate.py
           bash scripts/deadline-checker-test.sh
 
+      - name: Every edited rejection pattern carries a new date
+        run: |
+          base="${GITHUB_BASE_REF:-main}"
+          git fetch --no-tags --depth=1 origin "+refs/heads/${base}:refs/remotes/origin/${base}"
+          python3 scripts/test-pattern-dates.py
+          python3 scripts/pattern-dates.py --check --base "origin/${base}"
+
       - name: References are in sync with the taxonomy
         run: |
           python3 scripts/generate-references.py

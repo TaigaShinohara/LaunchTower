@@ -45,7 +45,7 @@ The times are rough estimates for reading and answering, before you skip anythin
 |---|---|---|---|
 | [First two checks](#step-2-two-checks-about-five-minutes) | F-01 to F-02 | 2 | 5 minutes |
 | [Shared](#shared-both-stores) | S-01 to S-38 | 38 | 40 minutes |
-| [Apple](#apple-specific) | A-01 to A-30 | 30 | 30 minutes |
+| [Apple](#apple-specific) | A-01 to A-31 | 31 | 30 minutes |
 | [Google Play](#google-play-specific) | G-01 to G-10 | 10 | 10 minutes |
 | [EU](#eu-specific-legal-layer-if-the-app-reaches-eu-users) | E-01 to E-09 | 9 | 15 minutes |
 | [Global](#global-specific-usa-and-other-markets-if-the-app-reaches-those-users) | W-01 to W-14 | 14 | 20 minutes |
@@ -53,7 +53,7 @@ The times are rough estimates for reading and answering, before you skip anythin
 | [Updating](#updating-a-published-app-skip-for-a-first-release) | U-01 to U-08 | 8 | 15 minutes |
 | [Account readiness](#account-and-program-readiness-added-september-2026) | R-01 to R-08 | 8 | 10 minutes |
 
-That is 140 boxes in all. Most apps skip many of them.
+That is 141 boxes in all. Most apps skip many of them.
 
 **This page does not save your ticks.** Pick one way to keep your place.
 
@@ -154,6 +154,7 @@ The detail is in the [mobile security guide](MOBILE-SECURITY-2026.md).
 - [ ] **A-18** App Review contact phone number is in international format with the country code, for example +852, not digits only.
 - [ ] **A-19** The first consumable, first non-consumable, first auto-renewable subscription, and first non-renewing subscription are each submitted together with a new app version, never added on their own to an already approved version.
 - [ ] **A-20** The build meets the SDK floor. the 26 SDKs today, the 27 SDKs from April 2027.
+- [ ] **A-31** Deployment target. Every shipped iPhone and iPad configuration targets iOS 13 or later now, and iOS 15 or later for uploads from April 2027 ([Apple](https://developer.apple.com/app-store/submitting/)).
 
 ### Apple screenshots (only the devices your app supports)
 
@@ -221,7 +222,7 @@ The full hard rules and sources are in the [global regulatory guide](GLOBAL-REGU
 - [ ] **W-09** UK Online Safety Act Highly Effective Age Assurance and the Children's-Code defaults for a likely-child service.
 - [ ] **W-10** Australia under-16 age assurance for an age-restricted social media platform.
 - [ ] **W-11** South Korea, Apple. a Korea-only binary with an approved payment provider if alternative billing is used.
-- [ ] **W-12** South Korea on Google Play, from 31 December 2026. Linking users to an external payment page is on Play's published schedule, and a service fee still applies. Confirm the fee tier (new or existing install, one-time or subscription, Play Billing or external link, first 1 million US dollars) and whether the Korea alternative-billing enrollment, API, 24-hour report, and embedded-webview rules still apply before you ship the link ([lower service fees](https://support.google.com/googleplay/android-developer/answer/16954621?hl=en), [Korea alternative billing](https://support.google.com/googleplay/android-developer/answer/11222040?hl=en)). The commission order is in the [global regulatory guide](GLOBAL-REGULATORY-2026.md).
+- [ ] **W-12** South Korea on Google Play, from 31 December 2026. Linking users to an external payment page is on Play's published schedule, and a service fee still applies. Confirm the fee tier (new or existing install, one-time or subscription, Play Billing or external link, first 1 million US dollars) and enroll in the [billing choice program](https://support.google.com/googleplay/android-developer/answer/17161464?hl=en), with its APIs, 24-hour transaction report, and a choice that includes Google Play Billing, before you ship the link ([lower service fees](https://support.google.com/googleplay/android-developer/answer/16954621?hl=en), [Korea alternative billing](https://support.google.com/googleplay/android-developer/answer/11222040?hl=en)). The commission order is in the [global regulatory guide](GLOBAL-REGULATORY-2026.md).
 - [ ] **W-13** China MIIT app filing with a local entity, plus PIPL and a Banhao license for a game.
 - [ ] **W-14** China mainland App Store. On App Compliance, an Account Holder or Admin answers AI-Generated or Synthetic Content and Security Assessment for every app on that storefront, including No when the feature is absent, disabled, or geoblocked. A Yes answer includes the approved filing number and registered filing name, an authorization or usage agreement when someone else's technology powers the AI feature, and, for a Security Assessment, a National Internet Security Management Service Platform screenshot showing pass plus the report with the company seal. Existing apps must be completed and verified by 31 January 2027 to remain available. The app can release in other regions while China mainland stays unavailable until verification succeeds ([Apple](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/)).
 

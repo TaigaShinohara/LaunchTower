@@ -66,8 +66,9 @@ def run_guard(guard, app_path, timeout):
             capture_output=True,
             text=True,
             timeout=timeout,
-            # The sweep applies its own waiver ledger to the full report, so the guard holds nothing back here.
-            env={k: v for k, v in {**os.environ, "APP_STORE_GUARD_OK": "0"}.items() if k not in ("LAUNCHTOWER_WAIVERS", "LAUNCHTOWER_WAIVER_APP", "STOREGATE_WAIVERS", "STOREGATE_WAIVER_APP")},
+            # The sweep applies its own waiver ledger to the full report, so the guard holds nothing back here,
+            # and never honours a waiver file inside the app.
+            env={k: v for k, v in {**os.environ, "APP_STORE_GUARD_OK": "0", "APP_STORE_GUARD_NO_WAIVERS": "1"}.items() if k not in ("LAUNCHTOWER_WAIVERS", "LAUNCHTOWER_WAIVER_APP", "STOREGATE_WAIVERS", "STOREGATE_WAIVER_APP")},
         )
         return done.returncode, done.stdout
     except subprocess.TimeoutExpired as exc:

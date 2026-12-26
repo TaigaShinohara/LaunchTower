@@ -59,6 +59,44 @@ All notable changes to this playbook are recorded here. The format follows Keep 
   - 未保存の入力があるシートを閉じるとき、また、ビルド・点検・ストアへの書き込みの途中で終了するときに、確かめます。一覧の読み直し中に押した操作を取りこぼしません。
   - 公開ページのサポートのアドレスは、その1回の実行にだけ渡し、保存しません。
 
+フォーク元（app-store-compliance 2.6.1 とその後の2件）の更新を取り込みました（2026年12月26日）。
+
+- 期日と規則
+  - 追跡する期日が 118 件から 121 件になりました。Apple の iOS 15 以上の必須化（2027年4月、`APPLE-MIN-DEPLOYMENT-TARGET-IOS15`）、コロラド州のチャットボット安全法（2027年1月1日、`US-CO-HB26-1263-CHATBOT-2027`）、フィリピンのプライバシー影響評価（`PH-NPC-PIA-2027`）です。フィリピンの決まりは `docs/GLOBAL-REGULATORY-2026.md` の 3.12 にあります。
+  - カリフォルニア州の年齢シグナル法（`US-CA-AB1043-AGE-SIGNAL-2027`）を、AB 1856（2026年9月10日成立）で改正された内容に直しました。施行日の2027年1月1日は変わりません。前の記載は「改正されていない」としていました。
+  - ニューヨーク州 SAFE for Kids 法で司法長官が訴えを起こせる最初の日を、2027年7月24日に直しました（施行日の2027年1月25日は変わりません）。
+  - 英国のサブスクリプション規則（`UK-DMCCA-SUBSCRIPTIONS-2027`）に、法律の該当章を同じ2027年1月1日に施行する命令（SI 2026/1365）と、その日以降に結んだ契約だけが対象であることを書きました。
+  - カリフォルニア州 SB 976 の規則は未確定で、修正案への意見募集が2027年1月6日までであること、ブラジルの年齢確認の指針が公表され、対応の期間が2027年3月17日までになったこと、韓国の Google Play で自社決済や外部リンクを出す手続きの名前（billing choice program）を書きました。
+  - 提出前チェックリストに、iOS の最低バージョンの項目（A-31）を足しました。全部で 141 項目です。
+  - この版で食い違った期日は、公式の資料を2026年12月26日に読み直して決めました。オーストラリアの子どものオンラインプライバシー規範は、これまでどおり1件（`AU-CHILDRENS-ONLINE-PRIVACY-CODE-2026`、遵守の日は2027年12月10日）で追跡します。
+- 却下パターン
+  - すべての却下パターンに、追加した日（`added`）と最後に内容を変えた日（`last_changed`）が付きました。新しい順の一覧が `docs/PATTERN-CHANGES.md` にあります。パターンを足したり直したりしたら `python3 scripts/pattern-dates.py --stamp` を実行します。日付が古いままだと CI が止まります。
+  - 決済の検出手順が、`StripedRow` のように Stripe で始まる別の語に反応しなくなりました。
+- 導入
+  - Google Antigravity に導入できます（`scripts/install.sh --tool antigravity`）。ガードは `~/.gemini/config/hooks/`、スキルは `~/.gemini/config/skills/launchtower/` に入り、`~/.gemini/config/hooks.json` にフックを1つ足します。ほかのフックはそのまま残します。
+- 点検の道具
+  - 日が公表されていない期日（`day_announced` が false）は、過ぎてから90日のあいだ警告にとどめます。
+  - 過ぎた期日のうち、対応先の文書が書いてあるものは、タイムラインの「要対応」から外れ、記録に対応先を出します。
+  - リリース監査とフリート点検は、アプリのフォルダに置いた免除ファイルを読みません。指摘はすべて報告に載ります。
+  - 引用の検査の試験は、手元のサーバーで動きます。Apple や Google のサイトの応答で落ちることがなくなりました（実サイトでの確認は `CITATION_LIVE=1`）。
+- ソースの点検（ガード）
+  - 報告の先頭に `Rule pack.` の行が出ます。版と、規則の出典を確かめた日の幅を言い、60日より古い出典の数を数えます。いちばん新しい出典も60日を過ぎていると `Rule pack STALE` と更新のしかたを出します（幅は `APP_STORE_GUARD_STALE_DAYS`）。
+  - コードから確かめられない点検（デモアカウント、稼働中のバックエンド、審査メモなど7つ）を、アプリのフォルダの `.app-review-readiness.json` に記録できます。`fail` と書いた点検は提出を止め、ファイルが無いときは見られなかった点検を並べます。雛形は `templates/app-review-readiness.json` です。
+  - 確かめ済みの誤検知を、1つの規則・1つのファイル・最長180日に限って免除できます（`compliance-waivers.txt`、対象は20の重大な規則）。Launch Tower では、ガードを始める環境に `APP_STORE_GUARD_WAIVERS=1` があるときだけこのファイルを読みます。フックでも、手で流すときでも同じです。納品の点検はこの変数を渡さないので、アプリ側のファイルで指摘が消えることはありません。雛形は `templates/compliance-waivers.example.txt` です。
+  - Google Antigravity のフックには、止めるときに終了コード0と拒否のJSONで答えます。
+  - `cap sync` のあとの Capacitor アプリを1つのアプリとして読みます。写しの中の枠組み自身のクッキー処理には `WEB-COOKIE-CONSENT` を出しません。
+  - サブスクリプションの利用規約リンクの検査（`APPLE-3.1.2-SUBSCRIPTION-TERMS-LINKS`）、廃止された ImageCreator の検査、React Native の `GoogleSignin` を読むソーシャルログインの検査が入りました。アダプティブ対応の向き固定（`GOOGLE-ADAPTIVE-TIER3-ORIENTATION-LOCK`）は、判定を変えない注記として出ます。
+  - 本番の文字列の検査（ステージングのホスト、仮の文言）は、テスト、CI やエディタの設定、E2E のフォルダ、ロックファイルを読みません。JavaScript と TypeScript は、どの引用符の文字列も読み、`__DEV__` の側だけにあるホストは数えません。CI やエディタのフォルダに置いた Swift や Kotlin などのアプリのソースは、これまでどおり読みます。
+  - 走査に使う一時ファイルは、実行ごとに作る自分だけのフォルダに置き、終わったら消します。`mktemp` や `mkdir` が PATH に無いフックの環境でも走査できます。ディスクがいっぱいで一覧が途中で切れたときは `NOT CHECKED.` で終わります。
+  - Launch Tower の判定は変えていません。フックは `NOT CHECKED.` と、だれも確かめていない高リスクで提出を止めます。リンクされたソースは読みます。
+  - 取り込みの途中で見つかった見落としを直しました。Groovy の8進数で書いた `targetSdk`（`043` は 35）を読みます。桁の多すぎる数で検査が無言で抜けることがなくなりました。`SUPPORTED_PLATFORMS` を変数で持つ、iOS にも出すアプリを macOS 専用と読みません。`_signIn` や `resignIn` をサインインとして数えます。
+  - Vite と webpack の設定ファイル（`vite.config.*`、`webpack.config.*`）は、本番の文字列の検査で読むようになりました。`define` や `DefinePlugin` に書いた値はアプリに入るためです。構文解析器があるとき、Vite の開発サーバーの設定だけにあるホストは数えません。`metro.config.js`、`proxy.conf.js`、`karma.conf.js`、`jest.config.js` などはこれまでどおり読みません。
+  - 用途文字列の値が `"""` で始まる Swift の複数行の文字列や、`''` で始まる YAML の文字列のとき、空の値と読まなくなりました。数MBある `project.pbxproj` の読み取りは、数分かかっていたものが数秒で終わります。
+  - Compose の `rememberPermissionState`、React Native の `PermissionsAndroid.request`、RxPermissions、TedPermission などで権限を求めるコードも、`ANDROID-RUNTIME-PERMISSIONS` の対象になりました。確かめるだけのコードは、これまでどおり対象外です。
+  - Android のカスタム URL スキームの指摘に行番号が付き、`AndroidManifest-release.xml` のような名前のマニフェストも読みます。位置情報・全ファイルアクセス・SMS の免除は、指摘と同じ読み方で残りのマニフェストを確かめます。
+- 文書
+  - `docs/WHAT-THE-SCAN-PROVES.md`（走査で分かることと人が確かめること）と `docs/FAQ.md`（フォーク元に寄せられた質問への答え）を足しました。
+
 ## 2.6.0 (2026-12-25)
 
 このリポジトリで最初に公開するリリースです（#233、#246）。Mac 用のディスクイメージが付きます。

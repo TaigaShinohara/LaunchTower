@@ -67,6 +67,15 @@ let url = "https://api.host.invalid/live"
         (self.root / "App.xcodeproj/project.pbxproj").write_text("// unresolved build settings")
         self.assertFalse(scanner.audit(self.root)["complete"])
 
+    def test_a_platform_list_that_is_not_literal_never_proves_macos_alone(self):
+        for settings in ('SDKROOT = macosx;\nSUPPORTED_PLATFORMS = "$(PLATS)";\nPLATS = "macosx iphoneos iphonesimulator";\n',
+                         'SDKROOT = macosx;\nSUPPORTED_PLATFORMS = "$(PLATS)";\n',
+                         'SDKROOT = macosx;\nSUPPORTED_PLATFORMS = (\n\tmacosx,\n\tiphoneos,\n);\n'):
+            (self.root / "App.xcodeproj/project.pbxproj").write_text(settings)
+            self.assertEqual(scanner.audit(self.root)["platform"], "mixed", settings)
+        (self.root / "App.xcodeproj/project.pbxproj").write_text('SDKROOT = macosx;\nSUPPORTED_PLATFORMS = macosx;\nIPHONEOS_DEPLOYMENT_TARGET = 12.0;\n')
+        self.assertEqual(scanner.audit(self.root)["platform"], "macos")
+
     def test_named_macos_release_of_a_mixed_project_is_complete(self):
         (self.root / "App.xcodeproj/project.pbxproj").unlink()
         (self.root / "App.xcodeproj/project.xcproj").write_text('{"targets": [{"build-settings": {"SDKROOT": "macosx",}}, {"build-settings": {"SDKROOT": "iphoneos",}},],}')
