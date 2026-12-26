@@ -224,6 +224,9 @@ def normalized(text):
 def compare_listing(metadata, locales, platform, values):
     """Compare what the store screen shows with the local listing. The screen's text is not kept."""
     local = public_listing(metadata, locales, platform)
+    if metadata and not Path(metadata).is_dir():
+        raise ValueError(f"掲載原稿のフォルダが見つかりません: {metadata}。フォルダを元の場所へ戻すか、"
+                         "いまの場所を版の設定に書いて登録し直してから照合してください。")
     if not local:
         raise ValueError("掲載原稿のフォルダを案件に登録してから照合してください。")
     if not isinstance(values, dict) or not values or values.keys() - set(locales):

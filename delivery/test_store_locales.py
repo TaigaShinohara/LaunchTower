@@ -22,6 +22,15 @@ class StoreLocalesTests(unittest.TestCase):
             self.assertEqual(kept, store_locales.canonical(typed, self.data), typed)
         self.assertIsNone(store_locales.canonical("xx-YY", self.data))
 
+    def test_a_code_without_a_region_is_one_language_only_when_the_stores_list_one(self):
+        for typed, kept in (("de", "de-DE"), ("nl", "nl-NL"), ("DE", "de-DE"), ("it", "it"), ("iw", "he")):
+            self.assertEqual(kept, store_locales.canonical(typed, self.data), typed)
+        for typed, near in (("fr", ["fr-CA", "fr-FR"]), ("es", ["es-419", "es-ES", "es-MX", "es-US"]), ("pt", ["pt-BR", "pt-PT"])):
+            self.assertIsNone(store_locales.canonical(typed, self.data), typed)
+            self.assertEqual(near, store_locales.candidates(typed, self.data))
+        self.assertEqual([], store_locales.candidates("fr-FR", self.data))
+        self.assertEqual([], store_locales.candidates("xx", self.data))
+
     def test_each_store_gets_its_own_code_or_none(self):
         for kept, apple, google in (("ja", "ja", "ja-JP"), ("en-US", "en-US", "en-US"), ("zh-Hans", "zh-Hans", "zh-CN"),
                                     ("fr-FR", "fr-FR", "fr-FR"), ("bn-BD", "bn-BD", "bn-BD"), ("es-MX", "es-MX", None),

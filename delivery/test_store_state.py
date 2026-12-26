@@ -295,6 +295,38 @@ class StoreStateTests(unittest.TestCase):
             record(row)
             self.assertEqual(read()["outcome"], "observed")
 
+    def test_play_saying_the_build_is_not_on_the_track_yet_is_kept_as_a_reading(self):
+        """An update that goes through the Play API has no release to show before it is sent. Replacing that answer
+        with "match it on the screen" left the release with one step that could not be done."""
+        from launchtower import save_readback, saved_readbacks
+        from stores import play_track_name
+        target = self.profile["targets"]["android"]
+        for track, custom in [("internal", {}), ("closed", {"play_track": "team-b"}), ("production", {})]:
+            release = self.release(track, **custom)
+            kind = "production_store" if track == "production" else "test_store"
+            absent = {"source": "play_api", "outcome": "observed", "version": "1.0.0", "state": "not_observed",
+                      "play_track": play_track_name(release), "other_builds": ["4"]}
+            def read():
+                return saved_readbacks(self.db, target, release)[kind]
+            save_readback(self.db, target, release, kind, "", absent)
+            self.assertEqual((read()["outcome"], read()["state"], read()["other_builds"]), ("observed", "not_observed", ["4"]))
+            # 別のトラックや別の版についての答えは、この版の読み取りにならない。
+            for change in ({"play_track": "other"}, {"version": "9.9.9"}, {"source": "console"}):
+                save_readback(self.db, target, release, kind, "", {**absent, **change})
+                self.assertEqual(read()["outcome"], "unconfirmed", change)
+            # 画面での照合に失敗した記録が前にあっても、その後の「まだない」という答えは残す。
+            with patch("play_screen.active_release", return_value={"url": CONSOLE, "track": "other", "build": "5",
+                                                                   "status": "Published"}), self.assertRaises(ValueError):
+                self.call("record-readback", release, surface=kind, device=None, version="1.0.0", build="5",
+                          source=CONSOLE, state="published")
+            self.assertEqual(read()["outcome"], "unconfirmed")
+            save_readback(self.db, target, release, kind, "", absent)
+            self.assertEqual((read()["outcome"], read()["state"]), ("observed", "not_observed"))
+            # ビルドがトラックに載ったあとは、これまでどおり画面での照合が要る。
+            save_readback(self.db, target, release, kind, "", {"source": "play_api", "outcome": "observed", "versionCode": "5",
+                                                              "version": "1.0.0", "play_track": play_track_name(release)})
+            self.assertEqual(read()["outcome"], "unconfirmed")
+
     def test_refuses_unknown_items_bad_sources_and_private_notes(self):
         release = self.release("closed")
         for kwargs in ({"item": "nonsense", "value": "complete"},

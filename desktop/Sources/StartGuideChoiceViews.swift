@@ -5,6 +5,8 @@ struct ChoiceBoxes: View {
     let title: String
     let choices: [StartGuideChoices.Choice]
     let exclusive: [String]
+    /// How many may be ticked. Once reached, the unticked boxes cannot be pressed until one is unticked.
+    var limit: Int? = nil
     @Binding var answer: String
     @State private var words = ""
 
@@ -22,6 +24,8 @@ struct ChoiceBoxes: View {
                         get: { picked.contains { $0.caseInsensitiveCompare(choice.value) == .orderedSame } },
                         set: { answer = StartGuideChoices.toggled(answer, value: choice.value, on: $0, exclusive: exclusive) }))
                     .toggleStyle(.checkbox)
+                    .disabled(limit.map { picked.count >= $0 } == true
+                              && !picked.contains { $0.caseInsensitiveCompare(choice.value) == .orderedSame })
                 }
             }
             if choices.count > 20 {
@@ -56,7 +60,7 @@ struct ProductRows: View {
                         }
                         .labelsHidden().frame(width: 220).accessibilityLabel("種類")
                         Button("この商品を消す", systemImage: "minus.circle") { rows.removeAll { $0.id == row.id } }
-                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                            .labelStyle(SquareIconLabel()).buttonStyle(.borderless).help("この商品を消す")
                     }
                     HStack {
                         TextField("通貨", text: $row.currency)
@@ -82,6 +86,51 @@ struct ProductRows: View {
     }
 }
 
+/// Common answers to tick, and a field for one that is not listed. What is saved stays the codes, in the order they were chosen.
+struct CandidateInput: View {
+    let title: String
+    let candidates: [StartGuideChoices.Choice]
+    let limit: Int?
+    let freeEntry: Bool
+    @Binding var answer: String
+    @State private var typing = false
+    @State private var other = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ChoiceBoxes(title: title, choices: candidates, exclusive: [], limit: limit, answer: $answer)
+            if freeEntry {
+                Toggle("その他（IDを書く）", isOn: $typing).toggleStyle(.checkbox)
+                if typing {
+                    TextField("\(title)のID", text: $other, prompt: Text("候補にないもののID"))
+                        .textFieldStyle(.roundedBorder).frame(maxWidth: 320).autocorrectionDisabled()
+                        .accessibilityLabel("\(title)、候補にないもののID")
+                    if let note = StartGuideChoices.typedCandidateNote(other, candidates: candidates) {
+                        Text(note).font(.caption).foregroundStyle(Color.warning).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            other = StartGuideChoices.others(answer, candidates: candidates).joined(separator: ", ")
+            typing = !other.isEmpty
+        }
+        .onChange(of: typing) { _, on in if !on { other = "" } }
+        .onChange(of: other) { _, typed in
+            let next = StartGuideChoices.withOthers(answer, typed: typed, candidates: candidates)
+            if next != StartGuideChoices.chosen(answer).joined(separator: ",") { answer = next }
+        }
+        .onChange(of: answer) { _, value in
+            // 入力を取り消したときなど、外から答えが変わったら欄も合わせる。
+            let kept = StartGuideChoices.others(value, candidates: candidates)
+            if kept != StartGuideChoices.others(other, candidates: candidates) {
+                other = kept.joined(separator: ", ")
+                if !kept.isEmpty { typing = true }
+            }
+        }
+    }
+}
+
 /// One question's answer field: boxes to tick, product rows, a menu or a text field, chosen from what the engine sent.
 struct QuestionInput: View {
     let question: StartGuideReport.Question
@@ -93,6 +142,10 @@ struct QuestionInput: View {
             ChoiceBoxes(title: question.title, choices: boxes, exclusive: question.exclusive ?? [], answer: $answer)
         } else if let builder = question.builder {
             ProductRows(builder: builder, answer: $answer)
+        } else if question.options.isEmpty, let candidates = question.candidates, !candidates.isEmpty {
+            CandidateInput(title: question.title,
+                           candidates: candidates.map { StartGuideChoices.Choice(value: $0.value, label: $0.label) },
+                           limit: question.candidatesLimit, freeEntry: question.freeEntry != false, answer: $answer)
         } else if question.options.isEmpty {
             TextField(question.title, text: $answer, prompt: Text(""))
                 .labelsHidden().textFieldStyle(.roundedBorder).accessibilityLabel(question.title)

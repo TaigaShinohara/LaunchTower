@@ -12,7 +12,9 @@ import re
 import subprocess
 
 from idrules import bundle_problem, id_rules
-from intake import APP_DECLARATIONS, CODE_LISTS, DATA_TYPE_LABELS, PENDING, code_list, declaration_questions, question
+from intake import (
+    APP_DECLARATIONS, CODE_LISTS, CONTROL_REFUSAL, DATA_TYPE_LABELS, PENDING, code_list, declaration_questions, has_control,
+    question)
 from leadtimes import lead_times
 import contacts
 import play_account
@@ -90,29 +92,31 @@ ROUNDS = (
         {**question("platforms", "対象ストア（複数可）", "ios, android, macos をカンマ区切りで。"
                     "ほかのストアと端末（Chrome ウェブストア、Steam など）は準備中で、まだ選べません", group="start"),
          "coming_soon": [{"value": code, "label": label, "group": group} for group, stores in COMING_SOON for code, label in stores]},
-        question("app_source", "使うアプリ", "既存のアプリか、テスト用の新規か",
-                 (("existing", "既存のアプリ"), ("new", "テスト用に新規"))),
         question("name", "アプリ名", "ストアに出す名前です。日本語でも構いません（2〜30文字。連絡先やURLは入力しない）。例　Simple Timer", group="start"))),
-    ("ids", "手続きのIDルールとID", (
-        question("bundle", "Bundle ID / パッケージ名", "手続きで入力するID。下のルールを読んでから決めます。例　com.example.timer", group="start"),
+    ("ids", "アプリのIDと、そのルール", (
+        question("bundle", "Bundle ID / パッケージ名", "ストアにアプリを作るときに入力するID。下のルールを読んでから決めます。例　com.example.timer", group="start"),
         {**question("package_name", "Androidのパッケージ名",
                     "Bundle IDと同じにするなら same と答えます。ストアごとに分けるなら、ここにAndroid用のIDを書きます"
                     "（Androidではハイフンが使えません）。上の欄はApple用のBundle IDになります", group="start"),
-         "both_stores": True, "default": SAME})),
+         "both_stores": True, "default": SAME,
+         # On the screen the field already holds `same`: say what leaving it does, without the word to type.
+         "choice_hint": "そのままなら、AndroidもAppleと同じIDになります。ストアごとに分けるときだけ、ここにAndroid用のIDを入れます"
+                        "（Androidではハイフンが使えません）。上の欄はApple用のBundle IDになります"})),
     ("basics", "ストアにアプリを作るときの基本値", (
         question("default_language", "既定の言語", "ストアでアプリを作るときに選ぶ言語です。App Store Connectではいつでも変更できます（公式）。"
                  "Google Playで変更できるかは未確認のため、変更できない前提で選びます", LANGUAGES),
         question("locales", "掲載する言語（複数可）", "掲載文と画像を用意する言語を、カンマ区切りで書きます。日本語は ja、英語（米国）は en-US。"
-                 "例　ja,en-US。既定の言語は先頭に入ります。Google Playでは ja を ja-JP として登録します。"
+                 "例　ja,en-US。既定の言語は先頭に入ります（既定の言語が「その他」のときは、先頭に書いた言語が既定になります）。"
+                 "Google Playでは ja を ja-JP として登録します。"
                  "それ以外の言語は、各ストアのコードをそのまま書きます", group="start"),
         only(question("sku", "SKU（App Store Connect）", "App Store Connectでアプリを作るときに入力する管理用のIDです。利用者には見えません。"
                       "追加後は変更できません（公式）。英数字・ハイフン・ピリオド・アンダースコアが使え、先頭は英数字にします。"
                       "迷ったらBundle IDと同じにします", group="start"), APPLE),
         only(question("app_type", "アプリかゲームか", "Play Consoleでアプリを作るときに選びます。後から変更できます（公式）",
                       (("app", "アプリ"), ("game", "ゲーム"))), ANDROID),
-        question("price_type", "無料か有料か", "有料や課金があると、本人が行う契約などが増えます。" + FREE_PAID,
+        question("price_type", "無料か有料か", "有料や課金があると、あなたが行う契約などが増えます。" + FREE_PAID,
                  (("free", "無料"), ("paid", "有料"))),
-        question("purchases", "アプリ内課金・サブスクリプション", "アプリ内で支払いがあるかを選びます。あれば、本人が行う手続きが増えます", YES_NO))),
+        question("purchases", "アプリ内課金・サブスクリプション", "アプリ内で支払いがあるかを選びます。あれば、あなたが行う手続きが増えます", YES_NO))),
     ("money", "価格と課金商品", (
         {**question("base_territory", "価格の基準の国",
                     "App Store Connectの3文字の地域ID。日本は JPN、米国は USA。他の国の価格はストアがこの価格から決めます", group="start"),
@@ -124,17 +128,17 @@ ROUNDS = (
         {**question("distribution", "配信する国・地域", regions.HINT, regions.CHOICES, group="start"), "default": regions.DEFAULT},
         {**question("distribution_countries", "配信する国", "2文字の地域コードをカンマ区切りで。例　JP,US", group="start"),
          "when": {"key": "distribution", "is": "specific"}})),
-    ("identity", "確認表の確定と題材", (
-        question("bundle_confirm", "下の確認表の値で確定しますか",
-                 "アプリ名・パッケージ名・既定の言語・アプリ/ゲーム・無料/有料の表を見て、はいを選びます。" + IRREVERSIBLE, YES_NO),
-        question("framework", "題材・フレームワーク", "ビルド方式を選びます", METHODS))),
+    ("identity", "IDの確定とアプリの作り方", (
+        question("bundle_confirm", "確認表の値で確定しますか",
+                 "確認表のアプリ名・ID・言語などの値を見て、はいを選びます。" + IRREVERSIBLE, YES_NO),
+        question("framework", "アプリの作り方", "アプリを何で作っているかを選びます。ビルドの方法が決まります", METHODS))),
     ("pages", "プライバシーポリシーとサポートページの置き場所", (
         question("pages_place", "ポリシーとサポートページの置き場所",
                  "Play ConsoleとApp Store Connectの掲載情報、Data safety・App Privacy、アプリ内のリンクに必要です。"
                  "URLとメールはここでは入力しません。選ばずに進めると、既定のGitHub Pagesになります。" + pages.WHEN, pages.PLACES, group="start"),
         {**question("pages_connect", "GitHubとのつなぎ方", pages.CONNECT_HINT, pages.CONNECT, group="start"),
          "when": {"key": "pages_place", "is": "github_pages"}},
-        {**question("pages_status", "もう公開していますか", "公開済みなら、その状態で進めます。URLが開くかは `pages-check` で確認できます",
+        {**question("pages_status", "もう公開していますか", "公開済みなら、その状態で進めます。URLが開くかは、あとで確かめられます",
                     pages.STATUS), "when": {"key": "pages_place", "not": "later"}})),
     ("contacts", "ストアの連絡先メール", (
         question("contact_public", "ストアに表示される連絡先のアドレス", contacts.PUBLIC_HINT + contacts.HINT, contacts.POLICIES, group="start"),
@@ -150,13 +154,14 @@ ROUNDS = (
                     listing_copy.TONES, group="start"), "when": {"key": "listing_copy", "is": "draft"}})),
     ("testers", "テストに入れる人", (
         question("tester_plan", "テストの人数方針", "内部テストなどに入れる人の範囲です。" + TESTER_HINT, TESTER_PLANS, group="start"),
-        {**question("tester_count", "テスターの人数（自分を含む）", "目安の人数を数字で。クローズドテストの最低人数は下の待機表示を参照",
+        {**question("tester_count", "テスターの人数（自分を含む）", "目安の人数を数字で。クローズドテストの最低人数は「待ち時間が入る可能性」の欄を参照",
                     group="start"), "when": {"key": "tester_plan", "not": "self"}},
         {**question("tester_emails", "テスターのメールアドレスの準備", TESTER_HINT, TESTER_EMAILS),
          "when": {"key": "tester_plan", "not": PENDING}})),
     ("release", "最初の版", (
         question("version", "最初の版", "例　1.0.0", group="start"),
-        question("build", "ビルド番号", "例　1", group="start"))),
+        question("build", "ビルド番号", "同じバージョンのビルドを見分ける番号です。Google Playは 2100000000 以下の整数、"
+                 "App Storeは数字とピリオド（3つまで）で書きます。例　1", group="start"))),
     ("accounts", "アカウントと端末", (
         only(question("apple_account", "Apple Developer Program", "加入済みか",
                       (("have", "加入済み"), ("none", "未加入"), ("na", "iOS/macOSは対象外"))), APPLE),
@@ -171,13 +176,18 @@ ROUNDS = (
     ("declare_access", "申告：アカウントと審査", (DECLARE["account_creation"], DECLARE["app_access"], DECLARE["rights"])),
     ("declare_export", "申告：暗号化", (only(DECLARE["encryption"], APPLE),)),
     ("apple_listing", "App Storeのカテゴリと著作権表示", (
-        only(question("apple_category", "App Storeのカテゴリ", "App Store Connect APIのカテゴリIDを、主・副の順にカンマ区切りで2つまで書きます"
-                      "（大文字の英字とアンダースコア。例　PRODUCTIVITY）。反映するときにAppleが返す一覧と比べ、一覧にないIDは送りません",
+        only(question("apple_category", "App Storeのカテゴリ", "主・副の順に2つまで、カンマ区切りで書きます。「仕事効率化」のような名前か、"
+                      "App Store ConnectのカテゴリID（大文字の英字とアンダースコア。例　PRODUCTIVITY）で書けます。"
+                      "名前で書けるのは候補にあるカテゴリだけで、ほかはIDで書きます。反映するときにAppleが返す一覧と比べ、一覧にないものは送りません",
                       group="start"), APPLE),
         only(question("copyright_holder", "著作権表示の権利者名", "App Storeに表示されます。年は反映するときに自動で付けます（例　2026 Example Inc. の"
                       "「Example Inc.」の部分）。連絡先やURLは入力しない", group="start"), APPLE))),
 )
 FIELDS = {item["key"]: item for _, _, items in ROUNDS for item in items}
+# 以前の質問「使うアプリ」。答えはどこにも使われないので、もう聞かない。保存済みの途中の回答と、古い手順が送る回答に
+# このキーが残っているため、受け取るだけにして保存しない（質問・推奨値・答え直しの一覧にも出さない）。
+NOT_ASKED = ("app_source",)
+FIELDS["app_source"] = question("app_source", "使うアプリ", "この質問は、もう聞きません", (("existing", "既存のアプリ"), ("new", "テスト用に新規")))
 
 
 def _locale_choices():
@@ -207,6 +217,7 @@ MULTI_CHOICES = {
     "regulated": ([{"value": code, "label": label} for code, label in CODE_LISTS["regulated"].items()],
                   "当てはまるものすべてに印を付けます。どれにも当てはまらなければ「どれもない」だけに印を付けます。"),
     "locales": (_locale_choices(), "掲載文と画像を用意する言語に印を付けます。既定の言語は、印がなくても先頭に入ります。"
+                "既定の言語が「その他」のときは、最初に印を付けた言語が既定になります。"
                 "選んだストアが扱わない言語は、保存するときに知らせます。"),
 }
 for _key, (_choices, _hint) in MULTI_CHOICES.items():
@@ -214,6 +225,17 @@ for _key, (_choices, _hint) in MULTI_CHOICES.items():
 # Filled in by the Mac app from the system's region list (ISO 3166 two-letter codes with their Japanese names).
 FIELDS["distribution_countries"].update(choices_from="regions", multi=True,
                                         choice_hint="配信する国に印を付けます。上の欄で名前を探せます。")
+# App Storeのカテゴリの候補。カテゴリのすべてではないので、画面は候補のほかにIDの入力欄を残す（`free_entry`）。
+# 答えは今までどおりIDのカンマ区切りで保存する。日本語の名前はLaunch Towerの付けた呼び名で、ストアの表示名の写しではない。
+CATEGORY_LABELS = {"BUSINESS": "ビジネス", "DEVELOPER_TOOLS": "開発ツール", "EDUCATION": "教育", "ENTERTAINMENT": "エンターテインメント",
+                   "FINANCE": "ファイナンス", "GAMES": "ゲーム", "GRAPHICS_AND_DESIGN": "グラフィック／デザイン",
+                   "HEALTH_AND_FITNESS": "ヘルスケア／フィットネス", "LIFESTYLE": "ライフスタイル", "MEDICAL": "メディカル",
+                   "MUSIC": "ミュージック", "NEWS": "ニュース", "PHOTO_AND_VIDEO": "写真／ビデオ", "PRODUCTIVITY": "仕事効率化",
+                   "REFERENCE": "辞書／辞典／その他", "SOCIAL_NETWORKING": "ソーシャルネットワーキング", "SPORTS": "スポーツ",
+                   "TRAVEL": "旅行", "UTILITIES": "ユーティリティ", "WEATHER": "天気"}
+FIELDS["apple_category"].update(
+    candidates=[{"value": code, "label": label} for code, label in CATEGORY_LABELS.items()], candidates_limit=2, free_entry=True,
+    candidates_hint="主と副の順に、2つまで選びます。候補にないカテゴリは「その他」を選び、App Store ConnectのカテゴリIDを書きます。")
 # The products are entered one row at a time on the screen; the app writes the same "ID 種類 通貨 金額 [期間]" text.
 FIELDS["products"].update(builder={
     "types": [{"value": code, "label": label} for code, label in products.TYPES.items()],
@@ -311,6 +333,9 @@ def listing_locales(chosen, values):
     for code in chosen:
         found = store_locales.canonical(code, data)
         if found is None:
+            if near := store_locales.candidates(code, data):
+                raise ValueError(f"{code} は、ストアの掲載言語の一覧では {'・'.join(near)} に分かれています。"
+                                 "掲載する言語を、この中から選んで書いてください。")
             raise ValueError(f"{code} は、App StoreとGoogle Playのどちらの掲載言語の一覧にもありません。"
                              "コードの綴りを確認してください（例　ja、en-US、fr-FR）。")
         for platform in dict.fromkeys(family(p) for p in platforms_of(values)):
@@ -326,8 +351,14 @@ def clean(key, value, values=None):
     values = values or {}
     if isinstance(value, list) and key == "platforms":
         value = ",".join(str(item) for item in value)
-    if not isinstance(value, str) or len(value) > (2000 if key == "products" else 300) or any(not c.isprintable() for c in value):
+    limit = 2000 if key == "products" else 300
+    if not isinstance(value, str):
         raise ValueError("回答の形式を確認してください。")
+    if len(value) > limit:
+        raise ValueError(f"{FIELDS[key]['title']}は{limit}文字以内で入力してください。")
+    # 空白は全角も通す（日本語入力の既定）。改行・タブなどの見えない文字だけを、理由を言って断る。
+    if has_control(value):
+        raise ValueError(f"{FIELDS[key]['title']}に、{CONTROL_REFUSAL}")
     value = value.strip()
     # The app folder is a path the person picked, not an answer about a person; every other answer is refused
     # when it looks like an address, a phone number, a URL or a secret, and the message never repeats it.
@@ -361,7 +392,7 @@ def clean(key, value, values=None):
         problem = bundle_problem(value, bundle_platforms(values))
         if problem or len(value) > 155:
             if problem and len(bundle_platforms(values)) > 1 and "android" in platforms_of(values):
-                problem += " ストアごとに分けるなら、この欄をApple用にして、package_name にAndroid用のIDを答えます。"
+                problem += f" ストアごとに分けるなら、この欄をApple用にして、「{FIELDS['package_name']['title']}」にAndroid用のIDを答えます。"
             raise ValueError(problem or "Bundle ID / パッケージ名は155字以内にしてください。")
     elif key == "package_name":
         if value.lower() == SAME:
@@ -370,9 +401,11 @@ def clean(key, value, values=None):
         if problem or len(value) > 155:
             raise ValueError(problem or "パッケージ名は155字以内にしてください。")
     elif key == "apple_category":
-        chosen = [part.upper() for part in re.split(r"[\s,、]+", value) if part]
+        names = {label: code for code, label in CATEGORY_LABELS.items()}
+        chosen = [names.get(part, part.upper()) for part in re.split(r"[\s,、]+", value) if part]
         if not 1 <= len(chosen) <= 2 or len(set(chosen)) != len(chosen) or any(not CATEGORY.match(part) for part in chosen):
-            raise ValueError("カテゴリは PRODUCTIVITY のようなIDを、主・副の順に2つまで、カンマ区切りで入力してください。")
+            raise ValueError("カテゴリは、主・副の順に2つまで、カンマ区切りで入力してください。候補の名前（例　仕事効率化）か、"
+                             "PRODUCTIVITY のようなIDで書きます。候補にない名前は使えないので、IDで書いてください。")
         value = ",".join(chosen)
     elif key == "copyright_holder":
         if len(value) > 100:
@@ -399,8 +432,8 @@ def clean(key, value, values=None):
         if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", value):
             raise ValueError("版は 1.0.0 のような数字とドットで入力してください。")
     elif key == "build":
-        if not re.fullmatch(r"[0-9]{1,9}", value):
-            raise ValueError("ビルド番号は数字で入力してください。")
+        if problem := build_problem(value, platforms_of(values)):
+            raise ValueError(problem)
     elif key == "tester_count":
         if not TESTER_COUNT.match(value) or not int(value):
             raise ValueError("テスターの人数は1から999の数字で入力してください（メールアドレスは入力しないでください）。")
@@ -410,6 +443,26 @@ def clean(key, value, values=None):
             raise ValueError("アプリのフォルダは、存在する絶対パスで指定してください。")
         value = str(path.resolve())
     return value
+
+
+# Google Play takes a versionCode up to this number (https://developer.android.com/studio/publish/versioning).
+PLAY_BUILD_LIMIT = 2100000000
+APPLE_BUILD = re.compile(r"[0-9]+(?:\.[0-9]+){0,2}\Z")
+
+
+def build_problem(value, platforms):
+    """Why a build number cannot be used for the chosen stores, or "". Google Play takes a whole number up to its limit;
+    the App Store takes up to three numbers joined by periods. One answer is used for every chosen store, so with both
+    it has to be a whole number. Before a store is chosen either form is taken, and `blocking_fields` checks the answer
+    again once the stores are known."""
+    if "android" in platforms:
+        if re.fullmatch(r"[0-9]{1,10}", value) and int(value) <= PLAY_BUILD_LIMIT:
+            return ""
+        both = "App StoreとGoogle Playで同じ番号を使うため、ピリオドは使えません。" if set(APPLE) & set(platforms) else ""
+        return f"ビルド番号は、{PLAY_BUILD_LIMIT} 以下の整数で入力してください（Google Playが受け付ける上限です）。{both}例　42"
+    if APPLE_BUILD.match(value):
+        return ""
+    return "ビルド番号は、数字とピリオドだけで入力してください（ピリオドで区切れるのは3つまで）。例　42、1.2.3"
 
 
 def answer_order(name):
@@ -429,9 +482,16 @@ def update(draft, answers):
             if values.get("repo") not in (None, PENDING):
                 values.clear()
             kept.pop("adopted", None)
+            kept.pop("adopted_defaults", None)
             kept.pop("reviewed", None)
+    if "adopted_defaults" in kept:
+        # An answer typed afterwards is the person's own, also when it is the same value as the default.
+        kept["adopted_defaults"] = {key: value for key, value in kept["adopted_defaults"].items() if key not in answers}
+    for key in NOT_ASKED:
+        values.pop(key, None)
     for key in sorted(answers, key=answer_order):
-        values[key] = clean(key, answers[key], values)
+        if key not in NOT_ASKED:
+            values[key] = clean(key, answers[key], values)
     if (draft.get("written_token") and values.get("repo") == draft.get("answers", {}).get("repo")
             and app_id(values) == app_id(draft["answers"])):
         kept["written_token"] = draft["written_token"]
@@ -441,53 +501,98 @@ def update(draft, answers):
 def choose_id(draft, value):
     """Set the internal ID by hand, when the one taken from the name is already another app's."""
     if not isinstance(value, str) or not INTERNAL_ID.match(value):
-        raise ValueError("内部IDは英小文字・数字・ハイフンで、先頭を英小文字か数字にして64文字以内で指定してください。")
+        raise ValueError("管理名は英小文字・数字・ハイフンで、先頭を英小文字か数字にして64文字以内で指定してください。")
     kept = {k: v for k, v in draft.items() if k not in ("written", "written_token", "registered")}
     return {**kept, "id": DRAFT_ID, "answers": {**draft.get("answers", {}), "app_id": value}}
 
 
 def accepted_language(code, values):
     """One language of the app may be unknown to a chosen store; the others are still recommended."""
+    return not language_problem(code, values)
+
+
+def language_problem(code, values):
     try:
         clean("locales", code, values)
-    except ValueError:
-        return False
-    return True
+    except ValueError as error:
+        return str(error)
+    return ""
 
 
 def proposal(draft):
     """The recommended answers still open for this draft: what the app folder shows, then Launch Tower's own defaults.
     Each value passed the same check as a typed answer, so one a chosen store refuses is left out."""
+    return _proposal(draft)[0]
+
+
+def proposal_dropped(draft):
+    """What the app folder shows that could not be recommended, each with the reason a typed answer would get: a build
+    number over the store's limit, a name that is too long, a language the stores list under several regions. Shown
+    beside the recommendations so a value that was read and left out is not lost silently; it is not part of what
+    `--adopt-proposal` compares."""
+    return _proposal(draft)[1]
+
+
+def _dropped(key, value, reason, evidence):
+    # 断った理由が個人情報らしさのときは、値そのものを繰り返さない。
+    shown = value if isinstance(value, str) and not privacy_text.kinds(value) and not has_control(value) else ""
+    return {"key": key, "title": FIELDS[key]["title"], "value": shown[:100], "reason": reason, "evidence": evidence[:3]}
+
+
+OWN_DEFAULT = "Launch Towerの既定"
+
+
+def _proposal(draft):
     values = dict(draft.get("answers", {}))
     repo = values.get("repo")
     if repo in (None, PENDING):
-        return []
+        return [], []
     found = repo_hints.find(repo)
     for key, value in (("distribution", regions.DEFAULT), ("pages_place", recommended_pages(FIELDS["pages_place"], values)["default"])):
         if key in found:
             continue
-        found[key] = {"value": value, "evidence": ["Launch Towerの既定"], "partial": False}
-    rows = []
+        found[key] = {"value": value, "evidence": [OWN_DEFAULT], "partial": False}
+    rows, dropped = [], []
     for key in sorted(found, key=answer_order):
-        if values.get(key, PENDING) != PENDING:
+        if values.get(key, PENDING) != PENDING or key in NOT_ASKED:
             continue
         candidate = found[key]["value"]
+        asked = not found[key]["partial"] and applies(FIELDS[key], values)
         try:
             if key == "locales":
-                candidate = ",".join(code for code in candidate.split(",") if accepted_language(code, values))
+                problems = {code: language_problem(code, values) for code in candidate.split(",")}
+                refused = [code for code, problem in problems.items() if problem]
+                if refused and asked:
+                    places = found[key]["evidence"] if len(found[key]["evidence"]) == len(problems) else []
+                    dropped.append(_dropped(key, "、".join(refused), "".join(problems[code] for code in refused),
+                                            [place for code, place in zip(problems, places) if code in refused]))
+                candidate = ",".join(code for code, problem in problems.items() if not problem)
             value = clean(key, candidate, values)
-        except ValueError:
+        except ValueError as error:
+            if asked:
+                dropped.append(_dropped(key, candidate, str(error), found[key]["evidence"]))
             continue
-        if value == PENDING or found[key]["partial"] or not applies(FIELDS[key], values):
+        if value == PENDING or not asked:
             continue
         values[key] = value
         rows.append({**FIELDS[key], "value": value, "label": label_of(key, value), "evidence": found[key]["evidence"][:3]})
     order = list(FIELDS)
-    return sorted(rows, key=lambda row: order.index(row["key"]))
+    return sorted(rows, key=lambda row: order.index(row["key"])), dropped
 
 
 class ProposalChanged(ValueError):
     """The recommendations shown to the person are no longer current."""
+    kind = "proposal_changed"
+
+
+class DraftChanged(ValueError):
+    """The saved answers are not the ones the screen showed: another window changed them."""
+    kind = "draft_changed"
+
+
+class FilesChanged(ValueError):
+    """The registration files are not the ones the screen showed."""
+    kind = "files_changed"
 
 
 def proposal_fingerprint(draft, rows):
@@ -511,7 +616,18 @@ def adopt(draft, answers=None, fingerprint=None):
     result = update(draft, merged) if merged else dict(draft)
     result["reviewed"] = result["answers"]["repo"]
     result["adopted"] = sorted(set(draft.get("adopted", [])) | set(accepted))
+    # The answers that are Launch Tower's own default and nothing the person or the folder said. Adding an app again
+    # does not put them over what the registered app already decided (`registration.carry_registered`).
+    result["adopted_defaults"] = {**result.get("adopted_defaults", {}),
+                                  **{row["key"]: row["value"] for row in rows
+                                     if row["evidence"] == [OWN_DEFAULT] and row["key"] not in given}}
     return result
+
+
+def defaulted(draft):
+    """The questions whose answer is still the default that was adopted, not one the person gave."""
+    answers = draft.get("answers", {})
+    return {key for key, value in (draft.get("adopted_defaults") or {}).items() if answers.get(key) == value}
 
 
 # 質問ごとに、画面で欄の下に出すIDルール（data/store-id-rules.json の field）。
@@ -584,10 +700,13 @@ def blocking_fields(values):
     if bundle != PENDING and bundle_problem(bundle, bundle_platforms(values)):
         missing["bundle"] = FIELDS["bundle"]["title"] + "（選んだストアのIDルールに合いません）"
     if bundle != PENDING and not app_id(values):
-        missing["name"] = "内部のID（アプリ名にもBundle IDの末尾にも英数字がありません）"
+        missing["name"] = "管理名（アプリ名にもBundle IDの末尾にも英数字がありません）"
+    # 既定の言語が「その他」なら、最初に選んだ掲載言語が既定になる。選ばれていないのに日本語を既定として登録しない。
+    if values.get("default_language") == "other" and values.get("locales", PENDING) == PENDING:
+        missing["locales"] = FIELDS["locales"]["title"] + "（既定の言語が「その他」のときは、言語を選んでください。最初に選んだ言語が既定になります）"
     # An answer checked against the stores chosen then is checked again: a store added later can refuse it
     # (an App Store name needs 2 characters; a language one store does not list).
-    for key in ("name", "locales"):
+    for key in ("name", "locales", "build"):
         value = values.get(key, PENDING)
         if value == PENDING or not applies(FIELDS[key], values):
             continue
@@ -606,7 +725,7 @@ def repair_questions(values, rules, needed):
     """Reopen only applicable answers. The folder has its own draft selector."""
     rows = []
     for key in dict.fromkeys([*needed, *FIELDS]):
-        if key == "repo" or key not in values or not applies(FIELDS[key], values):
+        if key == "repo" or key in NOT_ASKED or key not in values or not applies(FIELDS[key], values):
             continue
         value = values[key]
         rows.append({**with_rules(FIELDS[key], rules), "default": "" if value == PENDING else value})
@@ -619,6 +738,8 @@ EARLY_ROUNDS = ("repo", "platforms", "ids", "basics", "money", "regions")
 def label_of(key, value):
     if value in (None, PENDING):
         return "未定"
+    if key == "apple_category":
+        return "、".join(f"{CATEGORY_LABELS[code]}（{code}）" if code in CATEGORY_LABELS else code for code in value.split(","))
     for option in FIELDS[key]["options"]:
         if option["value"] == value:
             return option["label"]
@@ -637,7 +758,7 @@ def confirmation(values):
          "note": ("Google Playでは後から変更できます。" if play else "")
          + ("App Storeでは審査に提出するまで編集でき、その後は新しい版を作るときに変更できます（公式）。" if apple else ""),
          "source_url": APPLE_INFO if apple else PLAY_CREATE},
-        {"key": "app_id", "title": "内部のID（Launch Towerだけで使う。ストアには出ません）", "value": app_id(values) or "未定",
+        {"key": "app_id", "title": "管理名（Launch Towerだけで使う。ストアには出ません）", "value": app_id(values) or "未定",
          "change": "changeable", "note": "アプリ名に英数字があればそこから、なければBundle IDの末尾から作ります。", "source_url": ""},
     ]
     shared = values.get("bundle", PENDING)
@@ -794,7 +915,7 @@ def procedures(values):
         steps.append((BROWSER, "Play Console で Create app を実行する。入力する前に、確認表（アプリ名、パッケージ名、既定の言語、アプリかゲームか、無料か有料か）を本人に見せ、はいを得てから、表の値をそのまま入力する", PLAY_CREATE))
         steps.append((BROWSER, register_ids(values, "Play Console の開発者IDとアプリID（アプリを開いたURLの数字）"), PLAY_CREATE))
         if values.get("play_account") in ("personal", None, PENDING):
-            steps.append((PERSON, "個人アカウントの場合は、12人のテスターを集めてクローズドテストを始める（待機表示を参照）", PLAY_TESTING))
+            steps.append((PERSON, "個人アカウントの場合は、12人のテスターを集めてクローズドテストを始める（「待ち時間が入る可能性」の欄を参照）", PLAY_TESTING))
     if "android" in platforms and values.get("price_type") == "paid":
         steps.append((BROWSER, "Play Console の Monetize with Play > Products > App pricing で、アプリの価格を設定する。"
                       "入力する前に金額を本人に見せる（`play-script <ID>`）", PLAY_PRICES))
@@ -804,7 +925,7 @@ def procedures(values):
     plan = values.get("tester_plan")
     if plan in (testers.PLAN_SELF, testers.PLAN_OTHERS) and {"android", "ios"} & set(platforms):
         who = "自分のアカウントだけ" if plan == testers.PLAN_SELF else "自分と知人・協力者"
-        steps.append((PERSON, f"テスター（{who}）のメールアドレスを、ストア画面に入力する直前に、あなたから受け取る。"
+        steps.append((PERSON, f"テスター（{who}）のメールアドレスは、ストア画面に入力する直前に、あなたが伝える（AIに頼むときも、その場で渡す）。"
                       "アドレスはファイル・ログ・コミット・PRに書かず、Launch Towerにも保存しない", ""))
         if "android" in platforms:
             steps.append((BROWSER, "Play Console のテスト画面で、テスター用のメーリング リストを作る（名前は "
@@ -819,7 +940,7 @@ def procedures(values):
         if chosen_contacts["ready"] != "ready":
             for item in contacts.create_steps(chosen_contacts):
                 steps.append((PERSON, item["text"], ""))
-        steps.append((PERSON, "連絡先メールのアドレスを、ストア画面に入力する直前に、あなたから受け取る。"
+        steps.append((PERSON, "連絡先メールのアドレスは、ストア画面に入力する直前に、あなたが伝える（AIに頼むときも、その場で渡す）。"
                       "アドレスはファイル・ログ・コミット・PRに書かず、Launch Towerにも保存しない", ""))
         if "android" in platforms:
             steps.append((BROWSER, "Play Console のコンテンツのレーティング質問票に、受け取った連絡先を入力する（IARCとの連絡に使われる）。"
@@ -938,8 +1059,11 @@ SOURCE_MESSAGES = {
 }
 
 
-def notes(values, number, source="auto"):
+def notes(values, number, source="auto", quick=False):
+    """`quick`: the later rounds were not asked yet, so at the end (99) they are named in one line as what is answered
+    after the app is added. An answer that was given and left as later or undecided keeps its own note."""
     result = []
+    every = number == 99 and not quick
     repo = values.get("repo")
     if source == "auto":
         source = source_state(repo) if repo not in (None, PENDING) else None
@@ -955,16 +1079,19 @@ def notes(values, number, source="auto"):
         result.append("ガードで指摘されやすい点（暗号化の申告、R8、アプリ内のポリシーリンク、署名鍵の除外）は "
                       "`fix-plan --repo <フォルダ>` で、ファイルを変えずに修正案を確認できます。")
     result += testers.notes(values, waits(values))
-    if values.get("tester_plan") == PENDING or number == 99 and values.get("tester_plan") is None:
+    if values.get("tester_plan") == PENDING or every and values.get("tester_plan") is None:
         result.append("テスターが未定です。" + TESTER_HINT)
-    if "contact_public" in values or number == 99:
+    if "contact_public" in values or every:
         result += contacts.notes(values, app_id(values))
-    if "listing_copy" in values or number == 99:
+    if "listing_copy" in values or every:
         result += listing_copy.notes(values)
-    if "distribution" in values or number == 99:
+    if "distribution" in values or every:
         result += regions.notes(values, platforms_of(values))
-    if "data" in values or number == 99:
-        result += declaration_notes(values)
+    if "data" in values or every:
+        result += declaration_notes(values, asked_only=not every and number == 99)
+    if number == 99 and quick and (waiting := deferred(values)):
+        titles = list(dict.fromkeys("申告" if title.startswith("申告：") else title for title in waiting))
+        result.append("次の質問は、追加した後で答えます: " + "、".join(titles) + "。")
     if values.get("pages_place") in ("later", PENDING):
         result.append(pages.summary(values)["message"])
     if values.get("pages_place") == "github_pages":
@@ -980,9 +1107,10 @@ def notes(values, number, source="auto"):
     return result
 
 
-def declaration_notes(values):
+def declaration_notes(values, asked_only=False):
+    """`asked_only`: name only the declarations answered as undecided, not the ones that were not asked yet."""
     asked = [key for key in APP_DECLARATIONS if applies(FIELDS[key], values)]
-    open_items = [FIELDS[key]["title"] for key in asked if values.get(key, PENDING) == PENDING]
+    open_items = [FIELDS[key]["title"] for key in asked if values.get(key, None if asked_only else PENDING) == PENDING]
     result = []
     if open_items:
         result.append("申告が未定です: " + "、".join(open_items) + "。未定のままでも登録できますが、提出前の確認リストに残ります。")
@@ -1087,7 +1215,7 @@ def report(draft, screen=False):
               "source": source_state(repo) if not screen and repo not in (None, PENDING) else None, "your_tasks": your_tasks(values), **task_groups(values),
               "contacts": contacts.summary(values, app_id(values))
               if "contact_public" in values else None,
-              "undecided": [FIELDS[key]["title"] for key, value in values.items() if value == PENDING],
+              "undecided": [FIELDS[key]["title"] for key, value in values.items() if value == PENDING and key not in NOT_ASKED],
               "quick": quick, "deferred": deferred(values) if quick else []}
     if (number is None or ROUNDS[number][0] not in EARLY_ROUNDS) and values.get("name") not in (None, PENDING):
         rows = confirmation(values)
@@ -1097,20 +1225,24 @@ def report(draft, screen=False):
         # 下書きは根拠つきの参考。回答には自動で入れない。
         result["suggestions"] = found
         result["dependencies"] = dependencies.scan(repo)
-    rows = proposal(draft) if repo not in (None, PENDING) and draft.get("reviewed") != repo else []
+    rows, dropped = _proposal(draft) if repo not in (None, PENDING) and draft.get("reviewed") != repo else ([], [])
     if any("Launch Towerの既定" not in row["evidence"] for row in rows):
-        shown = {row["key"] for row in rows}
+        # このあと聞く質問は、推奨値（対象ストアを含む）をそのまま採用したものとして数える。短縮のときは、追加の前に聞く回だけ。
+        assumed = {**values, **{row["key"]: row["value"] for row in rows}}
         result.pop("confirmation", None)
         result.pop("confirmation_table", None)
+        if quick:
+            result["deferred"] = deferred(assumed)
         result.update(state="review", round=None, blockers=[], notes=notes(values, 1, result["source"]), proposal=rows,
-                      proposal_fingerprint=proposal_fingerprint(draft, rows),
-                      later=[item["title"] for _, _, items in ROUNDS for item in items
-                             if item["key"] not in shown and unanswered(item, values)],
+                      proposal_fingerprint=proposal_fingerprint(draft, rows), proposal_dropped=dropped,
+                      later=[item["title"] for key, _, items in ROUNDS if not (quick and key in LATER_ROUNDS)
+                             for item in items if unanswered(item, assumed)],
+                      later_note="推奨値をそのまま採用した場合の見込みです。対象ストアや回答を変えると、質問も変わります。",
                       next="推奨値と根拠を確認し、`start --adopt-proposal` で採用します。直す項目は `--answers-json` を一緒に指定します。")
     elif number is None:
         missing = blocking_fields(values)
         result.update(state="ready" if not missing else "incomplete", round=None, blockers=list(missing.values()), repair_required=list(missing),
-                      notes=notes(values, 99, result["source"]),
+                      notes=notes(values, 99, result["source"], quick),
                       next="`start --finish` で登録用ファイルを作り、内容を確認してから `start --register` で登録します。"
                       if not missing else "未定の項目に答えると登録用ファイルを作れます。")
     else:
@@ -1360,8 +1492,10 @@ def apply_ids(profile, values):
             raise ValueError(f"{platform}に登録できる項目は {', '.join(fields)} です。")
         target = updated["targets"][platform]
         for key, value in given.items():
-            if not isinstance(value, str) or len(value) > 400 or any(not c.isprintable() for c in value):
+            if not isinstance(value, str) or len(value) > 400:
                 raise ValueError("値の形式を確認してください。")
+            if has_control(value):
+                raise ValueError(f"{fields[key][1]}に、{CONTROL_REFUSAL}")
             value = value.strip()
             pattern = fields[key][0]
             if key == "bundletool":
@@ -1394,7 +1528,8 @@ LISTS = {"categories": "apple_category", "distribution_countries": "distribution
 OPEN_VALUES = {"public_pages": ("later", "undecided"), "public_pages_status": ("planned", "later", "undecided"),
                "public_pages_connect": ("later", "undecided"), "contact_public": (PENDING,), "contact_private": (PENDING,),
                "contact_ready": ("to_create", PENDING), "tester_plan": (PENDING,), "tester_emails": ("later", PENDING),
-               "listing_copy": ("later", PENDING)}
+               "listing_copy": ("later", PENDING), "distribution": (PENDING,), "tester_count": (PENDING,),
+               "listing_languages": (PENDING,), "listing_tone": (PENDING,)}
 
 
 def is_open(key, value):
@@ -1462,9 +1597,22 @@ def missing_report(profile, release):
                      "すでに保存した値は変わりません。" % profile["id"]) if questions else "足りない質問はありません。"}
 
 
+# 決めた後は「あとで答える質問」でも申告の訂正でも変わらない答え。画面と結果に、変わらないことを先に言う。
+DECIDED_NOTE = ("申告のほかに、一度決めた答え（テストに入れる人、連絡先、掲載文の書き手、配信する国・地域、ポリシーの置き場所など）は、"
+                "ここでは変えられません。未定・あとで、と答えた項目だけ、ここで答えられます。")
+
+
+def kept_words(profile, kept):
+    """What to say when an answer was sent for a question that is already decided: its title and the saved answer."""
+    saved = _saved_answers(profile)
+    return [{"key": key, "title": FIELDS[key]["title"], "saved": label_of(key, saved[key]) if key in saved else ""}
+            for key in kept if key in FIELDS]
+
+
 def declaration_editor(profile, release):
     """Saved declarations are edited separately from unanswered questions."""
     report = missing_report(profile, release)
+    report["decided_note"] = DECIDED_NOTE
     targets = profile["targets"]
     found = dependencies.scan(profile["repo"], "android" if "android" in targets else "ios")
     report["missing"] = declaration_evidence(report["missing"], profile["repo"], targets, found)

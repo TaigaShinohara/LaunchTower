@@ -10,6 +10,10 @@ import envnames
 
 LIFETIME = 15 * 60  # Apple rejects tokens that live longer than 20 minutes.
 KEY_PATH_ENV = "LAUNCHTOWER_ASC_KEY_PATH"
+# Where the credentials are looked for, said when none was found: a key set in a terminal does not reach an app that
+# was opened from Finder or the Dock.
+LAUNCH_ENV_NOTE = ("認証は、Launch Towerを起動したときの環境から読みます。"
+                   "MacアプリをFinderやDockから開いたときは、ターミナルで設定した環境変数は渡りません。")
 # The field names of the shared 1Password item, so `op run` can hand them over unchanged.
 ISSUER_ENV = "APP_STORE_CONNECT_ISSUER_ID"
 KEY_ID_ENV = "APP_STORE_CONNECT_API_KEY_ID"

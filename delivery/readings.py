@@ -136,7 +136,11 @@ def saved_conditions(db, target, release):
 
 
 def save_conditions(db, target, release, args):
-    values = validate_requirements(json.loads(args.values_json), release["platform"])
+    try:
+        given = json.loads(args.values_json)
+    except ValueError:
+        raise ValueError("値をJSONオブジェクトで指定してください。") from None
+    values = validate_requirements(given, release["platform"])
     source = console_source(args.source, target, app_required=bool(values.keys() - {"account", "agreements"}))
     app_scope = readback_scope(target)
     # The provider name is for Transporter. On the App Store the Apple ID alone names the app, as `store-ids` says.
@@ -242,7 +246,13 @@ def saved_readbacks(db, target, release, *, include_history=True):
             screen = max(screens, key=lambda row: row["id"], default=None)
             evidence = [latest] + ([json.loads(screen["data"])] if screen else [])
             current[kind] = latest
-            for fact in reversed(evidence):
+            # Play saying that the target build is not on the target track yet is a reading of its own: no release is
+            # there to match, and it is newer than any screen reading. Replacing it would hide the steps that put the
+            # build there (the API draft, the submission approval) behind a screen that cannot show the release.
+            absent = (latest.get("source") == "play_api" and latest.get("outcome") == "observed"
+                      and latest.get("state") == "not_observed" and latest.get("play_track") == play_track_name(release)
+                      and latest.get("version") == release["version"])
+            for fact in [] if absent else reversed(evidence):
                 if (fact.get("source") in {"play_screen", "play_api"} and fact.get("outcome") == "observed"
                         and fact.get("play_track") == play_track_name(release)
                         and fact.get("version") == release["version"]

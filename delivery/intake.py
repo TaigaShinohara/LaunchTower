@@ -2,13 +2,24 @@
 import hashlib
 import json
 import re
+import unicodedata
 
 import play_account
+import privacy_text
 from dependencies import foreground_service_types
 
 PENDING = "pending"
 WORLDWIDE = "worldwide"
 WORLDWIDE_LABEL = "全世界"
+
+
+CONTROL_REFUSAL = "改行・タブなどの見えない文字は使えません。取り除いてから、もう一度入力してください。"
+
+
+def has_control(value, allow=""):
+    """Whether the text holds a line break, a tab or another control or invisible character. A space of any width is
+    not one: a Japanese keyboard types the wide space (U+3000) by default, in a folder name as much as in an app name."""
+    return any(not (char.isprintable() or unicodedata.category(char) == "Zs" or char in allow) for char in value)
 
 
 def region_label(release):
@@ -125,7 +136,13 @@ def declaration_questions():
                            (("owned", "自作・権利保有"), ("licensed", "第三者の配信許諾取得済み"), *NA), "declarations"),
         "app_access": question("app_access", "審査での特別なアクセス", "例　ログイン不要。必要な場合は審査用の専用設定を参照",
                                (("required", "審査用アカウント・手順あり"), *NA), "declarations"),
-        "encryption": question("encryption", "暗号化・輸出申告の判断", "例　既存の輸出コンプライアンス根拠を参照",
+        # 選び方の文は、data/rejection-patterns.json の APPLE-EXPORT-COMPLIANCE-MISSING が記録しているAppleの公式ページ
+        # （https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations、
+        # 確認日 2026-12-24）の範囲に留める。法令の解釈は書かない。
+        "encryption": question("encryption", "暗号化・輸出申告の判断",
+                               "アプリが暗号化を使うか、使うなら輸出の申告が要るかを答えます。暗号化を使わない、または標準のHTTPS通信だけなら、"
+                               "ふつうは「非該当・免除」です。それ以外の暗号化を使うなら「申告する」を選びます（Appleに出す書類が要ります）。"
+                               "判断がつかなければ「未定」のままにして、Appleの公式ページで確かめます",
                                (("exempt", "非該当・免除の根拠あり"), ("declaration", "申告する根拠あり")), "declarations"),
     }
 
@@ -451,8 +468,11 @@ def save_answers(release, target, answers, timestamp):
                 release.pop("region_excludes", None)
             values[key] = value
             continue
-        if not options and (re.search(r"[@/]|\+\d|\d{2,}[- ]\d{2,}[- ]\d{3,}", value)
-                            or any(not char.isprintable() and char != "\n" for char in value)):
+        if not options and has_control(value, "\n"):
+            raise ValueError(CONTROL_REFUSAL)
+        # The phone shapes of `privacy_text` as well: they fold the full-width space, the no-break space and full-width
+        # digits, which the pattern here does not see.
+        if not options and (re.search(r"[@/]|\+\d|\d{2,}[- ]\d{2,}[- ]\d{3,}", value) or "phone" in privacy_text.kinds(value)):
             raise ValueError("開始時の確認リストには連絡先、URLや認証情報を入力しないでください。")
         if key in ("first", "purchases"):
             release[key] = value == "yes"
@@ -480,7 +500,16 @@ def save_answers(release, target, answers, timestamp):
         elif key == "publication":
             release[key] = value
         elif key == "test_plan":
-            release[key] = parse_plan(value)
+            plan, kept = parse_plan(value), release.get(key) or {}
+            # The same check as a result of this plan gets when it is recorded, so every operation that is registered
+            # here can be recorded. A name the plan already holds is not checked again.
+            for device, operations in plan.items():
+                if device not in kept:
+                    privacy_text.refuse(device, "端末名")
+                for operation in operations:
+                    if operation not in kept.get(device, ()):
+                        privacy_text.refuse(operation, "操作名")
+            release[key] = plan
             value = plan_text(release[key])
         values[key] = value
     release["intake"] = {

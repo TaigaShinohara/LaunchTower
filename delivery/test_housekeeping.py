@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import locale_check
+from intake import checklist
 import source_version
 from launchtower import database, execute, fetch, save_config
 from test_start import StartTests
@@ -52,6 +53,67 @@ class HousekeepingTests(StartTests):
             targets = fetch(db, "profiles", app)["targets"]
         self.assertEqual("others", targets["ios"]["tester_plan"])
         self.assertEqual("ja", targets["ios"]["default_language"])
+
+    # F03-04: 未定で保存した国・人数・下書きの言語と文体は、聞き直して答えを足す。
+    def test_an_undecided_country_answer_is_asked_again_and_the_answer_is_added(self):
+        app = self.registered(distribution="pending", tester_plan="others", tester_count="pending", listing_copy="draft",
+                              listing_languages="pending", listing_tone="pending")
+        ask = lambda **more: self.run_command("start", app=app, missing=True, finish=False, register=False, **more)["start_missing"]
+        keys = {item["key"] for item in ask(answers_json=None)["missing"]}
+        self.assertLessEqual({"distribution", "tester_count", "listing_languages", "listing_tone"}, keys)
+        done = ask(answers_json=json.dumps({"distribution": "easy", "tester_count": "12"}))
+        self.assertEqual([], done["kept_unchanged"])
+        self.assertLessEqual({"android.distribution", "ios.distribution", "android.tester_count"}, set(done["added"]))
+        self.assertNotIn("distribution", {item["key"] for item in done["missing"]})
+        with database(self.folder) as db:
+            self.assertEqual("easy", fetch(db, "profiles", app)["targets"]["android"]["distribution"])
+
+    # F03-05: 追加の後に答えた国は、配信地域が決まっていないバージョンへ入れる。決めたバージョンは変えない。
+    def test_countries_answered_after_adding_reach_the_versions_that_have_none(self):
+        app = self.registered(distribution="pending")
+        production, closed, ios = (f"{app}/{name}" for name in ("android/1.0.0/1/production", "android/1.0.0/1/closed", "ios/1.0.0/1/production"))
+        with database(self.folder) as db:
+            self.assertEqual(([], None), (fetch(db, "releases", production)["regions"], fetch(db, "releases", production).get("region_scope")))
+            execute(self.folder, db, argparse.Namespace(command="intake", id=ios, revision=None, answers_json=json.dumps({"regions": "JP"})))
+        done = self.run_command("start", app=app, missing=True, finish=False, register=False,
+                                answers_json=json.dumps({"distribution": "all"}))["start_missing"]
+        self.assertEqual([closed, production], done["regions_written"])
+        self.assertIn("変えていません", done["regions_note"])
+        with database(self.folder) as db:
+            self.assertEqual("worldwide", fetch(db, "releases", production)["region_scope"])
+            self.assertEqual("worldwide", fetch(db, "releases", closed)["region_scope"])
+            self.assertEqual((["JP"], None), (fetch(db, "releases", ios)["regions"], fetch(db, "releases", ios).get("region_scope")))
+            listed = fetch(db, "releases", production)
+            answers = {item["key"]: item for item in checklist(listed, fetch(db, "profiles", app)["targets"]["android"])["fields"]}
+        self.assertEqual(("全世界", "prefilled"), (answers["regions"]["value"], answers["regions"]["state"]))
+        again = self.run_command("start", app=app, missing=True, finish=False, register=False,
+                                 answers_json=json.dumps({"distribution": "easy"}))["start_missing"]
+        self.assertNotIn("regions_written", again)
+
+    def test_countries_answered_when_adding_are_the_same_as_the_ones_answered_after(self):
+        app = self.registered(distribution="pending")
+        self.run_command("start", app=app, missing=True, finish=False, register=False, answers_json=json.dumps({"distribution": "easy"}))
+        with database(self.folder) as db:
+            after = {row["id"]: {key: json.loads(row["data"]).get(key) for key in ("regions", "region_scope", "region_excludes")}
+                     for row in db.execute("SELECT id, data FROM releases")}
+        self.folder_reset()
+        self.registered(distribution="easy")
+        with database(self.folder) as db:
+            before = {row["id"]: {key: json.loads(row["data"]).get(key) for key in ("regions", "region_scope", "region_excludes")}
+                      for row in db.execute("SELECT id, data FROM releases")}
+        self.assertEqual(before, after)
+
+    # F03-07・F02-05: 決めた答えは変えない。変えなかったことと、ここでは変えられないことを言葉で返す。
+    def test_a_decided_answer_is_kept_and_the_result_says_so_in_words(self):
+        app = self.registered()
+        ask = lambda **more: self.run_command("start", app=app, missing=True, finish=False, register=False, **more)["start_missing"]
+        self.assertIn("ここでは変えられません", ask(answers_json=None)["decided_note"])
+        done = ask(answers_json=json.dumps({"tester_plan": "others", "copyright_holder": "Other Inc."}))
+        self.assertEqual(["copyright_holder", "tester_plan"], done["kept_unchanged"])
+        self.assertEqual([{"key": "copyright_holder", "title": "著作権表示の権利者名", "saved": "Example Inc."},
+                          {"key": "tester_plan", "title": "テストの人数方針", "saved": "A. 自分のアカウントだけ"}], done["kept_answers"])
+        self.assertIn("すでに決めた答えは変えていません", done["kept_note"])
+        self.assertNotIn("kept_note", ask(answers_json=json.dumps({"listing_copy": "self"})))
 
     def test_missing_adds_the_listing_languages_in_each_stores_codes(self):
         app = self.registered()

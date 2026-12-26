@@ -45,6 +45,7 @@ check "malformed data fails open" "No deadlines loaded|Error loading" "$T/out2.t
 # --brief is what the guard prints. one line per deadline, nothing for an absorbed one.
 DEADLINES_FILE="$T/deadlines.json" python3 scripts/deadline-checker.py --brief > "$T/brief.txt" 2>&1
 check "brief keeps the section header" "Regulatory Compliance Deadline Status" "$T/brief.txt"
+[ "$(sed -n 2p "$T/brief.txt" | grep -c '^Reference only\. .*not findings in this project.*do not change the verdict')" -eq 1 ] && echo "PASS brief says the list is not findings, right under the header" || { echo "FAIL brief says the list is not findings, right under the header"; fails=$((fails+1)); }
 check "brief shows the overdue entry on one line" "^\[CRITICAL\] OVERDUE [0-9]+ days\. EU\. Law B" "$T/brief.txt"
 ncheck "brief does not list absorbed entries" "Law A" "$T/brief.txt"
 check "brief counts what it left out" "1 passed deadline" "$T/brief.txt"

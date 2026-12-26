@@ -26,7 +26,7 @@ struct HandoffStep: Decodable, Identifiable, Sendable {
     let output: String?
 
     var ownerLabel: String {
-        ["ai": "AI", "operator": "あなたかAIエージェント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner] ?? ""
+        ["ai": "AI", "operator": "あなたかAIアシスタント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner] ?? ""
     }
 
     var stateLabel: String {
@@ -216,7 +216,7 @@ struct ResumePane: View {
                 Text(step.reason)
                 if let output = step.output, !output.isEmpty {
                     // 主役は日本語の要約。規則・直し方・規制の期限の原文は、必要な人だけ開く。
-                    DisclosureGroup("監査の出力（英語の原文）") {
+                    DisclosureGroup("点検の出力（英語の原文）") {
                         Text(output).font(.caption.monospaced()).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

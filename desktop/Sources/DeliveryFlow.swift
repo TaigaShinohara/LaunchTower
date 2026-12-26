@@ -30,7 +30,7 @@ enum DeliveryCheck: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .account: "アプリ登録・契約・提出権限"
+        case .account: "ストアのアプリ・契約・提出権限"
         case .source: "ソースと権限"
         case .privacy: "プライバシー申告"
         case .reviewAccess: "審査用アクセス"
@@ -278,6 +278,23 @@ struct DeliveryProject: Codable, Equatable, Identifiable {
         }
         scope = value
         scopeConfirmed = true
+    }
+
+    /// この条件で保存すると未確認に戻る記録（保存の前に予告する文）。なければ空。
+    /// 判定を写すとずれるので、写しに `setScope` を当てて、消えたものを数える。
+    func scopeChangeLosses(_ input: DeliveryScope) -> [String] {
+        var after = self
+        after.setScope(input)
+        var lines: [String] = []
+        if archive != nil && after.archive == nil { lines.append("アーカイブの点検結果") }
+        let lostChecks = checks.keys.filter { after.checks[$0] == nil }.count
+        if lostChecks > 0 { lines.append("確認結果 \(lostChecks)件") }
+        if rules != nil && after.rules == nil { lines.append("適用ルールの点検結果") }
+        let lostProof = ruleProof.keys.filter { after.ruleProof[$0] == nil }.count
+        if lostProof > 0 { lines.append("適用ルールの確認 \(lostProof)件") }
+        if !publications.isEmpty && after.publications.isEmpty { lines.append("公開の確認 \(publications.count)件") }
+        if phase != after.phase { lines.append("アップロードの記録（アップロード前に戻ります）") }
+        return lines
     }
 
     func draft(for locale: String) -> ListingDraft { locale == scope.locale ? listing : localeDrafts[locale] ?? ListingDraft() }

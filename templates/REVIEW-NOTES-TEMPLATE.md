@@ -7,6 +7,8 @@ Adopted from the open source app-store-preflight-skills project (MIT), credited 
 ## Before you fill it in
 
 - **Make an account only for the review.** Do not use your own account or a customer's. Give it a new password that you use nowhere else, and put sample data in it, not real people's data.
+- **Put the login in the store's own sign-in fields first, not in the notes.** App Store Connect has user name and password fields under App Review Information (Sign-in required), and Google Play has its sign-in details screen. Use them when you can, and write in section 3 only the steps. Write the user name and password into section 3 only when those fields cannot hold what the reviewer needs.
+- **With Launch Tower, never write the login or a contact into `review_information/notes.txt`.** Launch Tower sends that file to the store as it stands and keeps no password in any file. Type the login on App Store Connect, or hand it over for one run with `review-signin`.
 - **Do not put the filled-in copy where others can see it.** No public repository, issue or chat. If you use `metadata/review_information/`, keep the password out of Git, for example by adding that folder to `.gitignore`. If a password was ever committed, change it. Deleting the file leaves it in the history.
 - **Keep the login working until the review ends**, then change the password or close the account. [Apple](https://developer.apple.com/help/app-review/before-submitting-for-review/complete-review/) says a login that expires or changes before the review starts may be rejected. [Google Play](https://support.google.com/googleplay/android-developer/answer/15748846?hl=en) asks for reusable login details that need no one-time code.
 
@@ -39,8 +41,8 @@ Value it provides: <who it is for and why it helps>
 
 3. ACCESS INSTRUCTIONS AND TEST CREDENTIALS
 Steps to reach the core features: <numbered steps>
-Test account username: <demo_username>
-Test account password: <demo_password>
+Test account: <"entered in the sign-in fields of App Review Information", or "no account is needed">
+<Only when the sign-in fields cannot hold it, and never in a file Launch Tower sends: Test account username and password>
 Note: this account stays active and free of 2FA until <date at least two weeks out>.
 
 4. EXTERNAL SERVICES

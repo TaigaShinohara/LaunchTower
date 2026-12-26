@@ -109,12 +109,16 @@ def tree_digest(path):
     return result.hexdigest()
 
 
+# The folder is not under Git, or has no commit yet. Said in one place, so what reads it can tell this cause apart.
+NO_GIT = "Git管理下のソースを確認してください。"
+
+
 def git_source(repo):
     tree = run(["git", "rev-parse", "HEAD^{tree}"], repo)
     changes = run(["git", "--no-optional-locks", "status", "--porcelain=v1", "-z",
                    "--no-renames", "--untracked-files=all"], repo)
     if tree.returncode or changes.returncode:
-        raise ValueError("Git管理下のソースを確認してください。")
+        raise ValueError(NO_GIT)
     result = hashlib.sha256(tree.stdout)
     for entry in sorted(set(changes.stdout.split(b"\0")) - {b""}):
         path = repo / os.fsdecode(entry[3:])
@@ -168,7 +172,7 @@ def declaration_source(repo):
     Ignored files are left out, as git_source leaves them out."""
     listed = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], repo)
     if listed.returncode:
-        raise ValueError("Git管理下のソースを確認してください。")
+        raise ValueError(NO_GIT)
     result = hashlib.sha256()
     for name in sorted({os.fsdecode(entry) for entry in listed.stdout.split(b"\0") if entry}):
         if not declaration_file(name):

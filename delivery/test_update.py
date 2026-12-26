@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import launchtower
 import update as updating
 from launchtower import database, execute, fetch
 
@@ -182,6 +183,227 @@ class UpdateTests(unittest.TestCase):
                 self.record(item, note=note)
         with self.assertRaises(ValueError):
             self.record("store.unknown")
+
+    # P3-F / F10-12: the App Store asks for a higher version than the one on sale; Google Play orders by the build.
+    def test_an_older_version_is_refused_for_the_app_store_and_only_noted_for_google_play(self):
+        with self.assertRaises(ValueError) as refused:
+            self.adopt(version="0.9", published_version="1.0")
+        self.assertIn("公開中の版より新しい版", str(refused.exception))
+        self.assertEqual("sample-bar/ios/1.10/7/production", self.adopt(version="1.10", published_version="1.9")["id"])
+        self.assertNotIn("notes", self.adopt(version="1.10", published_version="1.9"))
+        self.assertEqual("sample-bar/ios/2.0-beta/7/production", self.adopt(version="2.0-beta", published_version="3.0")["id"])
+        (self.repo / "android").mkdir()
+        play = self.adopt(name="Play Bar", platform="android", version="1.0", published_version="2026.1", store_id=None,
+                          bundle="dev.storegatetest.play", metadata=None)
+        self.assertEqual("play-bar/android/1.0/7/production", play["id"])
+        self.assertTrue(any("2026.1 より小さい番号" in text for text in play["notes"]))
+
+    # F10-12: --reuse alone copied nothing and said nothing; a name that is not used is said.
+    def test_reuse_without_the_version_to_copy_from_is_refused_and_an_unused_name_is_said(self):
+        self.adopt()
+        with self.assertRaises(ValueError) as refused:
+            self.adopt(app="sample-bar", reuse=["regions"], version="1.2.0", build="8", published_version="1.1.0", metadata=None)
+        self.assertIn("--from-release", str(refused.exception))
+        again = self.adopt(app="sample-bar", name="Another Name")
+        self.assertTrue(any("「Sample Bar」" in text and "--name" in text for text in again["notes"]))
+
+    # P3-G / F10-04: a listing folder that is not there is refused at `update`, and named when it goes missing later.
+    def test_a_listing_folder_that_is_not_there_is_named(self):
+        with self.assertRaises(ValueError) as refused:
+            self.adopt(metadata=self.repo.parent / "no-such-listing")
+        self.assertIn("掲載原稿のフォルダが見つかりません", str(refused.exception))
+        self.assertIn("no-such-listing", str(refused.exception))
+        with database(self.folder) as db:
+            self.assertEqual([], list(db.execute("SELECT id FROM profiles")))
+        report = self.adopt()
+        gone = self.metadata.rename(self.metadata.with_name("metadata-moved"))
+        with self.assertRaises(ValueError) as refused:
+            self.record("store.listing_text", outcome=None, note=None, values={"ja": {"subtitle": "x", "description": "y"}})
+        self.assertIn(f"掲載原稿のフォルダが見つかりません: {self.metadata}", str(refused.exception))
+        resumed = self.run_command("resume", id=report["id"], phase=None, prepare=False, run=False, store=False,
+                                   device=None, device_id=None)["resume"]
+        step = next(item for item in resumed["steps"] if item["code"] == "metadata")
+        self.assertIn(str(self.metadata), step["reason"])
+        self.assertIn("元の場所へ戻す", step["resume_when"])
+        gone.rename(self.metadata)
+
+    # P3-A / P3-B / F10-09: an archived version is listed apart, named with the way back, and never updated out of sight.
+    def test_an_archived_version_is_listed_apart_and_update_and_resume_say_how_to_bring_it_back(self):
+        report = self.adopt()
+        self.assertNotIn("archived", self.run_command("list"))
+        put_away = self.run_command("archive", id=report["id"], app=False, restore=False, delete=False, confirm_delete=None)
+        self.assertIn(f"archive {report['id']} --restore", put_away["archive"]["note"])
+        listed = self.run_command("list")
+        self.assertEqual(([], [report["id"]]), (listed["releases"], listed["archived"]))
+        self.assertIn("--restore", listed["archived_note"])
+        with self.assertRaises(ValueError) as refused:
+            self.adopt(app="sample-bar")
+        self.assertIn(f"archive {report['id']} --restore", str(refused.exception))
+        with self.assertRaises(ValueError) as refused:
+            self.run_command("resume", id="sample-bar", phase=None, prepare=False, run=False, store=False,
+                             device=None, device_id=None)
+        self.assertIn("すべてアーカイブ済み", str(refused.exception))
+        self.assertIn("archive sample-bar --app --restore", str(refused.exception))
+        with self.assertRaises(ValueError) as refused:
+            self.run_command("status", id="sample-bar")
+        self.assertIn(report["id"] + "（アーカイブ済み）", str(refused.exception))
+
+    # F10-02: an ID that is not an app's says which one to give, and leaves no lock file behind.
+    def test_a_version_id_given_as_an_app_id_names_the_app_and_makes_no_lock_file(self):
+        report = self.adopt()
+        before = sorted(path.name for path in self.folder.rglob("*.lock"))
+        for command, fields in (("play-account", {"set": None}), ("store-ids", {"values_json": None}),
+                                ("move-app", {"repo": self.repo})):
+            with self.assertRaises(ValueError) as refused:
+                self.run_command(command, app=report["id"], **fields)
+            self.assertTrue(str(refused.exception).startswith("登録を確認してください。"), command)
+            self.assertIn("これは版のIDです。アプリIDを指定してください: sample-bar", str(refused.exception), command)
+        with self.assertRaises(ValueError) as refused:
+            self.run_command("play-account", app="../../outside", set=None)
+        self.assertIn("`list`", str(refused.exception))
+        self.assertEqual(before, sorted(path.name for path in self.folder.rglob("*.lock")))
+        self.assertFalse((self.folder.parent / "outside.lock").exists())
+
+    # P3-E: a moved app folder is named with what to do, and `move-app` changes only the places.
+    def test_a_moved_app_folder_is_named_and_move_app_points_the_app_at_the_new_place(self):
+        inside = self.repo / "listing"
+        inside.mkdir()
+        (inside / "description.txt").write_text("一行目\n")
+        self.commit("listing")
+        report = self.adopt(metadata=inside)
+        self.run_command("store-ids", app="sample-bar", values_json=json.dumps({"ios": {"team_id": "ABCDE12345"}}))
+        with self.assertRaises(ValueError) as refused:
+            self.run_command("move-app", app="sample-bar", repo=self.repo.parent / "elsewhere")
+        self.assertIn("フォルダが見つかりません", str(refused.exception))
+        other = self.repo.parent / "other"
+        other.mkdir()
+        with self.assertRaises(ValueError):
+            self.run_command("move-app", app="sample-bar", repo=other)  # not a Git folder: nothing could be audited
+        # R5-03: while the old folder is there the place is not saved at once: it is said, with a confirmation value.
+        with tempfile.TemporaryDirectory(dir=self.repo.parent) as copied:
+            copy = Path(copied).resolve() / "copy"
+            subprocess.run(["git", "clone", "-q", str(self.repo), str(copy)], check=True, capture_output=True)
+            shown = self.run_command("move-app", app="sample-bar", repo=copy)["moved"]
+            self.assertEqual(("confirm_required", str(self.repo), str(copy)), (shown["state"], shown["from"], shown["repo"]))
+            self.assertTrue(any("元のフォルダがまだあります" in line for line in shown["warnings"]), shown["warnings"])
+            with database(self.folder) as db:
+                self.assertEqual(str(self.repo), fetch(db, "profiles", "sample-bar")["repo"])
+        new = self.repo.rename(self.repo.parent / "app renamed")
+        row = next(item for item in self.run_command("list")["releases"] if item["id"] == report["id"])
+        self.assertIn(f"アプリのフォルダが見つかりません: {self.repo}", row["next"])
+        self.assertNotIn("Errno", row["next"])
+        resumed = self.run_command("resume", id=report["id"], phase=None, prepare=False, run=False, store=False,
+                                   device=None, device_id=None)["resume"]
+        source = next(item for item in resumed["steps"] if item["code"] == "source")
+        self.assertEqual("no_folder", source["cause"])
+        self.assertIn("move-app", source["resume_when"])
+        with self.assertRaises(ValueError) as refused:
+            self.adopt(app="sample-bar", version="1.2.0", build="8", published_version="1.1.0", metadata=None)
+        self.assertIn("アプリのフォルダが見つかりません", str(refused.exception))
+        # R5-03: nothing in a folder says which app it is, so the first run only shows what would change.
+        shown = self.run_command("move-app", app="sample-bar", repo=new)["moved"]
+        self.assertEqual(("confirm_required", [], [report["id"]]), (shown["state"], shown["warnings"], shown["releases"]))
+        self.assertIn("まだ保存していません", shown["next"])
+        with database(self.folder) as db:
+            self.assertEqual(str(self.repo), fetch(db, "profiles", "sample-bar")["repo"])
+        # A value that is not the one shown saves nothing and says so.
+        wrong = self.run_command("move-app", app="sample-bar", repo=new, confirm="0" * 64)["moved"]
+        self.assertEqual("confirm_required", wrong["state"])
+        self.assertIn("合いません", wrong["next"])
+        # Another app's Git folder, and a folder inside the right one, are told apart by what is missing or around them.
+        stranger = self.repo.parent / "another app"
+        stranger.mkdir()
+        (stranger / "main.dart").write_text("another\n")
+        for argv in (["init", "-q"], ["add", "-A"],
+                     ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "c"]):
+            subprocess.run(["git", "-C", str(stranger), *argv], check=True, capture_output=True)
+        mistaken = self.run_command("move-app", app="sample-bar", repo=stranger)["moved"]
+        self.assertTrue(any("新しいフォルダに無いもの" in line and str(stranger / "listing") in line
+                            for line in mistaken["warnings"]), mistaken["warnings"])
+        inner = self.run_command("move-app", app="sample-bar", repo=new / "listing")["moved"]
+        self.assertTrue(any("別のGitフォルダ" in line for line in inner["warnings"]), inner["warnings"])
+        # A place saved by mistake is put right with the same command, although the mistaken folder is still there.
+        self.assertEqual("moved", self.run_command("move-app", app="sample-bar", repo=stranger,
+                                                   confirm=mistaken["confirmation"])["moved"]["state"])
+        again = self.run_command("move-app", app="sample-bar", repo=new)["moved"]
+        self.assertEqual(("confirm_required", str(stranger)), (again["state"], again["from"]))
+        self.assertTrue(any("元のフォルダがまだあります" in line for line in again["warnings"]), again["warnings"])
+        self.assertNotEqual(shown["confirmation"], again["confirmation"])
+        moved = self.run_command("move-app", app="sample-bar", repo=new, confirm=again["confirmation"])["moved"]
+        self.assertEqual(("moved", str(stranger), str(new), [report["id"]]),
+                         (moved["state"], moved["from"], moved["repo"], moved["releases_updated"]))
+        with database(self.folder) as db:
+            profile, release = fetch(db, "profiles", "sample-bar"), fetch(db, "releases", report["id"])
+        self.assertEqual((str(new), "ABCDE12345"), (profile["repo"], profile["targets"]["ios"]["team_id"]))
+        self.assertEqual(str(new / "listing"), release["metadata"])
+        row = next(item for item in self.run_command("list")["releases"] if item["id"] == report["id"])
+        self.assertNotIn("アプリのフォルダが見つかりません", row.get("next") or "")
+        new.rename(self.repo)
+
+    # F10-05: a device or an operation is named, never a person.
+    def test_an_address_in_a_device_name_or_an_operation_is_refused_without_repeating_it(self):
+        report = self.adopt()
+        for surface, extra in (("device_store", {}), ("running_app", {})):
+            with self.assertRaises(ValueError) as refused:
+                self.run_command("record-readback", id=report["id"], surface=surface, device="tester@example.com の iPhone",
+                                 note="設定で見た", version="1.1.0", build="7", source=None, state=None)
+            self.assertIn("端末名", str(refused.exception))
+            self.assertNotIn("example.com", str(refused.exception))
+        with database(self.folder) as db:
+            profile = fetch(db, "profiles", "sample-bar")
+            for plan in ({"tester@example.com": ["起動"]}, {"iPhone 15": ["tester@example.com に送る"]}):
+                with self.assertRaises(ValueError) as refused:
+                    launchtower.release_from(self.folder / "x.json", profile, {
+                        "app": "sample-bar", "platform": "ios", "version": "1.3.0", "build": "9", "test_plan": plan})
+                self.assertNotIn("example.com", str(refused.exception))
+
+    # P3-D: what was typed is checked before anything is recorded, so a refused Play reading leaves the steps as they were.
+    def test_a_play_reading_refused_for_what_was_typed_leaves_no_failed_reading(self):
+        (self.repo / "android").mkdir()
+        play = self.adopt(name="Play Bar", platform="android", version="1.0", published_version="0.9", store_id=None,
+                          bundle="dev.storegatetest.play", metadata=None)
+        resume = lambda: self.run_command("resume", id=play["id"], phase=None, prepare=False, run=False, store=False,
+                                          device=None, device_id=None)["resume"]
+        before = resume()
+        with self.assertRaises(ValueError) as refused:
+            self.run_command("record-readback", id=play["id"], surface="production_store", device=None, note=None,
+                             version="1.0", build="7", state="draft",
+                             source="https://play.google.com/console/u/0/developers/1/app/2/app-dashboard")
+        self.assertIn("store-ids", str(refused.exception))
+        after = resume()
+        self.assertEqual([item["code"] for item in before["steps"]], [item["code"] for item in after["steps"]])
+        self.assertEqual(before["state"], after["state"])
+
+    # F10-03: a settings file that leaves out a required item names it.
+    def test_a_settings_file_names_the_required_item_it_leaves_out(self):
+        self.adopt()
+        source = self.folder / "hand.json"
+        for value, words in (({"id": "x", "name": "X", "targets": {}}, "repo"), ([1], "オブジェクト"),
+                             ({"id": "x", "name": "X", "repo": str(self.repo), "targets": {"ios": {"bundle": "dev.example.x"}}},
+                              "build_method")):
+            source.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as refused:
+                self.run_command("register", file=source)
+            self.assertIn(words, str(refused.exception))
+        for value, words in (({"app": "sample-bar", "version": "1.4.0", "build": "9"}, "platform"),
+                             ({"platform": "ios"}, "app"),
+                             ({"app": "sample-bar", "platform": "android", "version": "1.4.0", "build": "9"}, "対象にありません"),
+                             ({"app": "sample-bar", "platform": "ios", "version": "1.4.0", "build": "9", "metadata": 3}, "metadata")):
+            source.write_text(json.dumps(value))
+            with self.assertRaises(ValueError) as refused:
+                self.run_command("release", file=source)
+            self.assertIn(words, str(refused.exception))
+        with self.assertRaises(ValueError) as refused:
+            self.run_command("register", file=self.folder)
+        self.assertIn("フォルダではなく", str(refused.exception))
+
+    # F10-11: JSON that cannot be read is said in words, not as a parser error.
+    def test_store_conditions_that_are_not_json_are_refused_in_words(self):
+        report = self.adopt()
+        with self.assertRaises(ValueError) as refused:
+            self.run_command("record-store-conditions", id=report["id"], values_json="{not json",
+                             source="https://appstoreconnect.apple.com/apps/1234567890/distribution")
+        self.assertEqual("値をJSONオブジェクトで指定してください。", str(refused.exception))
 
     def test_next_version_is_new_and_copies_only_selected_fields(self):
         self.adopt()

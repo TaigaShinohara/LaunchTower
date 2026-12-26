@@ -61,7 +61,7 @@ App Store と Google Play に出す前の確認と、リジェクトされた後
 
 git・bash・Python 3 を使います。`git --version`、`bash --version`、`python3 --version` で、それぞれ版が表示されれば準備ができています。Windows の方は、先に [Git for Windows](https://gitforwindows.org/) を入れて、一緒に入る Git Bash で実行してください（[Windows の手順（英語）](FIRST-STEPS.md#on-windows)）。
 
-`/path/to/your/app` を、アプリのフォルダに置き換えます。
+`/path/to/your/app` を、アプリのフォルダに置き換えます。引用符（`"`）の中では `~` が使えないので、`/Users/...` から始まる場所をそのまま書きます。
 
 ```bash
 git clone https://github.com/TaigaShinohara/LaunchTower ~/repositories/LaunchTower
@@ -70,20 +70,21 @@ bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh "/path/to/yo
 
 `command not found` や `No such file or directory` と出たら、点検はまだ始まっていません。アプリの問題ではないので、[始まらないときの表（英語）](FIRST-STEPS.md#if-the-first-command-does-not-start)で直し方を確かめてください。途中に警告が並ぶのは正常です。[実行例（英語）](FIRST-STEPS.md#what-a-normal-run-looks-like)もあります。
 
-最後の行の読み方です。
+判定は、終わりのほうに出る、次のどれかの語で始まる行です。その下に、次にすることを書いた `Next.` の行が続くことがあります。判定の前に規制の期限の一覧（`== Regulatory Compliance Deadline Status ==`）が出ることがあります。これはどのアプリにも同じ参考の一覧で、そこに付く `[CRITICAL]` や `[HIGH]` はこのアプリへの指摘ではなく、判定を変えません。
 
 | 表示 | 意味 | 次にすること |
 |---|---|---|
 | `BLOCKED.` | 重大な指摘がある | `[CRITICAL]` の行を直して、もう一度実行する |
 | `REVIEW.` | 重大な指摘はないが、高い指摘が残っている。まだ提出しない | `[HIGH]` の行を直すか、自分のアプリに当てはまらないことを確かめる |
 | `CLEAR.` | ソースの点検で、重大な指摘も高い指摘も見つからなかった（critical も high もない）。審査に通るという意味ではない | チェックリストで、アカウントと掲載情報を確かめる |
-| `NOT CHECKED.` | 必要な点検を終えられなかった | 表示された理由を読み、アプリのフォルダを指定し直す |
+| `WEB ONLY.` | iOS・Android のプロジェクトが見つからず、ストア向けの点検は行っていない（Web 向けの点検だけ行った） | Xcode のプロジェクトか Android のアプリがあるフォルダを指定し直す |
+| `NOT CHECKED.` | 必要な点検を終えられなかった。または、iOS・Android のフォルダがまだ無い | 表示された理由と、その下の `Next.` の行に従う（例: Python 3 を入れる、`flutter create` や `npx expo prebuild` で iOS・Android のフォルダを作る、アプリのフォルダを指定し直す） |
 
 ### 手順4. 残りを進める
 
 チェックリストの残りを進めます。提出してよいかの基準は [Go/No-Go（英語）](GO-NO-GO.md)にあります。
 
-配信の準備を記録しながら進めたいときは、Mac か Linux で、`LaunchTower` のフォルダから `python3 delivery/launchtower.py start` を実行します（使わなくても構いません）。途中でやめても、同じコマンドで続きから始まります。登録が済んだアプリは、`python3 delivery/launchtower.py resume` で、今の状態と残りの作業が出ます。
+配信の準備を記録しながら進めたいときは、Mac か Linux で、`LaunchTower` のフォルダから `python3 delivery/launchtower.py start` を実行します（使わなくても構いません）。このコマンドは画面で質問を待ちません。次に答える質問を1行の JSON で返すので、`python3 delivery/launchtower.py start --answers-json '{"repo": "/path/to/your/app"}'` のように、答えを付けてもう一度実行します（最初の質問はアプリのフォルダです）。返事の `next` に、次に実行するコマンドが書いてあります。AI のコーディングツールに実行させて質問を読み上げてもらうか、同じ質問をフォームで出す Mac アプリを使うと楽です。途中でやめても、同じコマンドで、答えた内容を残したまま続きの質問が出ます。登録が済んだアプリは、`python3 delivery/launchtower.py resume` で、今の状態と残りの作業が出ます。
 
 ### ChatGPT などのチャットだけを使っている方
 

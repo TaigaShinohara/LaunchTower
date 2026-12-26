@@ -30,11 +30,131 @@ struct StartGuideChoicesChecks {
         expect(c.filtered(regions, by: "日本").contains { $0.value == "JP" }, "regions can be searched by name")
         expect(c.languageName("ja", fallback: "Japanese").hasPrefix("日本語"), "language shown in Japanese")
 
+        checkCandidates()
+        checkRules()
+        checkScreenWords()
+
         if failures > 0 {
             print("StartGuideChoicesChecks: \(failures) failure(s)")
             exit(1)
         }
         print("StartGuideChoicesChecks: ok")
+    }
+
+    /// 候補に印を付ける質問（App Storeのカテゴリ）。保存する値はIDのカンマ区切りのまま。
+    static func checkCandidates() {
+        let c = StartGuideChoices.self
+        let candidates = [c.Choice(value: "PRODUCTIVITY", label: "仕事効率化"), c.Choice(value: "UTILITIES", label: "ユーティリティ")]
+        expect(c.others("PRODUCTIVITY, BOOKS", candidates: candidates) == ["BOOKS"], "candidates: a code that is not listed is the other one")
+        expect(c.others("productivity", candidates: candidates).isEmpty, "candidates: a listed code is not an other, whatever its case")
+        expect(c.withOthers("PRODUCTIVITY", typed: "BOOKS", candidates: candidates) == "PRODUCTIVITY,BOOKS",
+               "candidates: ticked ones come first, then what was typed")
+        expect(c.withOthers("PRODUCTIVITY,BOOKS", typed: "", candidates: candidates) == "PRODUCTIVITY",
+               "candidates: clearing the field takes the typed code out and keeps the ticks")
+        expect(c.withOthers("PRODUCTIVITY", typed: "UTILITIES", candidates: candidates) == "PRODUCTIVITY",
+               "candidates: a listed code typed in the field is not added a second way")
+        expect(c.withOthers("", typed: "", candidates: candidates) == "", "candidates: nothing chosen stays empty")
+        // 並びには意味がある（App Storeのカテゴリは主・副の順）。開いただけ、欄を直しただけでは入れ替えない。
+        expect(c.withOthers("BOOKS,PRODUCTIVITY", typed: "BOOKS", candidates: candidates) == "BOOKS,PRODUCTIVITY",
+               "candidates: a typed code saved first stays first when the field is filled again")
+        expect(c.withOthers("BOOKS,PRODUCTIVITY", typed: "BOOK", candidates: candidates) == "BOOK,PRODUCTIVITY",
+               "candidates: editing the typed code keeps its place")
+        expect(c.withOthers("BOOKS,PRODUCTIVITY", typed: "BOOKS, MUSIC", candidates: candidates) == "BOOKS,PRODUCTIVITY,MUSIC",
+               "candidates: a second typed code goes to the end")
+        expect(c.withOthers("BOOKS,PRODUCTIVITY,MUSIC", typed: "MUSIC", candidates: candidates) == "MUSIC,PRODUCTIVITY",
+               "candidates: a removed typed code leaves, and the rest keep their order")
+        // 候補のIDを欄に書いても保存されない。そのことを欄の下で言う。
+        expect(c.typedCandidateNote("utilities, BOOKS", candidates: candidates)
+               == "「ユーティリティ」は候補にあります。この欄に書いても保存されません。上の候補に印を付けてください。",
+               "candidates: a listed code written in the field is answered under the field")
+        expect(c.typedCandidateNote("BOOKS", candidates: candidates) == nil && c.typedCandidateNote("", candidates: candidates) == nil,
+               "candidates: nothing is said when only unlisted codes are written")
+        expect(c.toggled("PRODUCTIVITY,BOOKS", value: "UTILITIES", on: true, exclusive: []) == "PRODUCTIVITY,BOOKS,UTILITIES",
+               "candidates: ticking a box keeps the typed code")
+    }
+
+    static func checkRules() {
+        let r = StartGuideRules.self
+        expect(!r.offersReload(errorKind: "input"), "error: a wrong input does not offer a reload")
+        expect(r.offersReload(errorKind: "draft_changed") && r.offersReload(errorKind: "proposal_changed")
+               && r.offersReload(errorKind: "files_changed"), "error: changed answers offer a reload")
+        expect(r.offersReload(errorKind: nil), "error: a failed launch or an old engine still offers a reload")
+        expect(r.keepsInput(shown: "a1", fresh: "a1"), "reload: the same saved answers keep what was typed")
+        expect(!r.keepsInput(shown: "a1", fresh: "b2") && !r.keepsInput(shown: nil, fresh: "b2") && !r.keepsInput(shown: nil, fresh: nil),
+               "reload: changed or unknown saved answers do not")
+        expect(r.discardArguments(id: "d1", confirmed: false) == ["--discard-draft", "d1"], "discard: the first call only shows")
+        expect(r.discardArguments(id: "d1", confirmed: true) == ["--discard-draft", "d1", "--confirm-discard", "d1"],
+               "discard: the confirmed call names the same answers")
+        expect(r.savedNote(added: ["ios.declarations.ads"], sent: ["ads": "no"], correcting: false) == "保存しました。", "saved: added")
+        let none = r.savedNote(added: [], sent: ["ads": "pending"], correcting: false)
+        expect(!none.hasPrefix("保存しました") && none.contains("未定"), "saved: nothing added is not called saved")
+        expect(!r.savedNote(added: nil, sent: ["tester_plan": "others"], correcting: false).hasPrefix("保存しました"),
+               "saved: a decided value that was kept is not called saved")
+        let part = r.savedNote(added: ["ios.categories"], sent: ["apple_category": "GAMES", "ads": "pending"], correcting: false)
+        expect(part.hasPrefix("保存しました。") && part.contains("未定"), "saved: a part saved names what stays open")
+        expect(r.savedNote(added: nil, sent: ["ads": "yes"], correcting: true) == "保存しました。", "saved: a correction has no added list")
+    }
+
+    /// 追加まわりの画面が、直した書き方に戻っていないこと（ソースの文字列で確かめる）。
+    static func checkScreenWords() {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources")
+        func read(_ name: String) -> String {
+            (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)) ?? ""
+        }
+        let guide = read("StartGuidePane.swift"), missing = read("MissingQuestionsPane.swift")
+        let ids = read("StoreIdsPane.swift"), intake = read("ReleaseIntakePane.swift")
+        let list = read("SharedDeliveryView.swift"), inputs = read("StartGuideChoiceViews.swift")
+
+        // 止まった画面に次の一手がある。
+        expect(guide.contains("case \"incomplete\" where !(report.repair ?? []).isEmpty:") && guide.contains("\"未定の項目に答える\") { correcting = true }"),
+               "guide: a stopped screen has its next step as the main button")
+        // 案内が指す名前は、実際のボタンの名前。
+        let editor = "共通の回答・申告を編集…", preflight = "始める前の確認…"
+        expect(list.contains("Button(\"\(editor)\")") && guide.contains("「\(editor)」") && !guide.contains("あとで答える質問に答える"),
+               "guide: the later questions are named by the button that opens them")
+        expect(list.contains("Button(\"\(preflight)\")") && ids.contains("「\(preflight)」") && !ids.contains("配信前の事前確認"),
+               "ids: the next place is named by its button")
+        // 言葉。
+        expect(!guide.contains("下書き\")") && guide.contains("Button(\"保存した回答を読み直す\")") && guide.contains("このMacの一覧に追加しました"),
+               "guide: saved answers and adding, not drafts and registering")
+        expect(list.contains("追加の途中") && !list.contains("登録の途中"), "list: an app being added is named the same way everywhere")
+        expect(!guide.contains("round.number") && !guide.contains("later.count)つ"), "guide: no round numbers that skip, no odd counter")
+        expect(guide.contains("TextField(\"管理名（内部ID）\"") && guide.contains("例 beta-2") && guide.contains("管理名が重なっています"),
+               "guide: the local name says what it takes and why the button is off")
+        // エラーの下の読み直し。
+        expect(guide.contains("StartGuideRules.offersReload(errorKind: errorKind)")
+               && guide.contains("StartGuideRules.keepsInput(shown: report?.draft_revision, fresh: value.draft_revision)")
+               && !guide.contains("別の画面で更新された可能性があります"), "guide: a reload keeps the input unless the saved answers changed")
+        // 追加するバージョンと、ソースとの食い違い。
+        expect(guide.contains("report.version_warnings") && guide.contains("追加するバージョン"), "guide: the version to add is shown before adding")
+        // 途中の回答を消す。確認の後だけ。
+        expect(guide.contains("StartGuideRules.discardArguments(id: item.id, confirmed: false)")
+               && guide.contains("StartGuideRules.discardArguments(id: ask.id, confirmed: true)")
+               && list.contains("discardDraft(ask.id, confirmed: true)") && list.contains("discardDraft(draft.id, confirmed: false)")
+               && list.contains("if !draft.active {"), "discard: set-aside answers are discarded only after the confirmation")
+        // 入力中に閉じるときの確認。
+        for (name, text) in [("missing", missing), ("ids", ids), ("intake", intake), ("guide", guide)] {
+            expect(text.contains("保存していない入力を破棄しますか？") && text.contains("編集中・未保存"),
+                   "\(name): closing with unsaved input asks first")
+        }
+        expect(intake.contains("if dirty { discard = true } else { close() }") && intake.contains("launchTowerCheckID(\"release-sheet-close\")"),
+               "intake: an unchanged sheet closes at once, and the check ID stays")
+        expect(ids.contains(".keyboardShortcut(.cancelAction).disabled(busy)"), "ids: the sheet cannot be closed while saving")
+        // 後回しの質問。
+        expect(missing.contains("StartGuideRules.savedNote(added: value.added, sent: sent, correcting: wasCorrecting)")
+               && !missing.contains("Text(\"保存しました。\")"), "missing: saved is said only when something was added")
+        expect(missing.contains(".keyboardShortcut(correcting ? nil : .defaultAction)"), "missing: Return saves additions only")
+        expect(missing.contains("決めた後はこの画面で変えられません"), "missing: what cannot be changed here is said")
+        expect(!guide.contains(".defaultAction") && !ids.contains(".defaultAction"), "guide and ids: Return does not confirm values that cannot be taken back")
+        // 候補と、商品を消すボタン。
+        expect(inputs.contains("CandidateInput(") && inputs.contains("その他（IDを書く）"), "inputs: candidates are ticked, with a field for the rest")
+        expect(inputs.contains("StartGuideChoices.typedCandidateNote(other, candidates: candidates)"),
+               "inputs: a listed code written in the free field is not dropped without a word")
+        expect(guide.components(separatedBy: "から答えます（シンプル表示では、先に「詳細」を押します）。").count == 3,
+               "guide: the way to the later questions starts from the screen the person is on after adding")
+        expect(inputs.contains("\"この商品を消す\", systemImage: \"minus.circle\"") && inputs.contains(".labelStyle(SquareIconLabel())")
+               && !inputs.contains(".labelStyle(.iconOnly)"), "inputs: the remove button has a full-size target")
     }
 
     static func expect(_ condition: Bool, _ message: String) {

@@ -56,9 +56,9 @@ git clone https://github.com/TaigaShinohara/LaunchTower ~/repositories/LaunchTow
 bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh "/path/to/your/app"
 ```
 
-Replace only `/path/to/your/app`, with the folder that holds your Xcode project or your Android app. Keep the quotes, they keep a folder name with a space in it whole. To get the path without typing it, drag the folder from Finder or your file manager into the terminal window. A small project scans in about a second, a large one can take up to a minute, and the guard prints the time it took. Findings print first, critical ones on top, each with the file and line that triggered it when there is one. The last lines tell you where you stand.
+Replace only `/path/to/your/app`, with the folder that holds your Xcode project or your Android app. Keep the quotes, they keep a folder name with a space in it whole. Inside the quotes write the whole path: `~` is not expanded there. To get the path without typing it, delete the quoted placeholder together with its quotes and drag the folder from Finder or your file manager into the terminal window (a dragged path already protects its spaces, so it goes without quotes). A small project scans in about a second, a large one can take up to a minute, and the guard prints the time it took. Findings print first, critical ones on top, each with the file and line that triggered it when there is one. A list of regulatory deadlines may print before the verdict: it is a reference for every app, its `[CRITICAL]` and `[HIGH]` marks are not findings in your project, and it does not change the verdict. The last lines tell you where you stand: the verdict is the line that starts with one of the words below, and a `Next.` line may follow it.
 
-| Last line starts with | It means | Do next |
+| The verdict line starts with | It means | Do next |
 |---|---|---|
 | `BLOCKED.` | A critical rejection risk was found | Fix each `[CRITICAL]` line using the `fix.` line under it, then run the same command again |
 | `REVIEW.` | No critical risk, but high risks remain. Not ready to submit | Fix each `[HIGH]` line, or confirm it does not apply to your app |

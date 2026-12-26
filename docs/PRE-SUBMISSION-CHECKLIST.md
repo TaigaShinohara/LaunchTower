@@ -59,7 +59,7 @@ That is 140 boxes in all. Most apps skip many of them.
 
 - Copy the file into your app's folder, and change `[ ]` to `[x]` as you go: `cp ~/repositories/LaunchTower/docs/PRE-SUBMISSION-CHECKLIST.md "/path/to/your/app/"`. Without a terminal, [open it on GitHub](https://github.com/TaigaShinohara/LaunchTower/blob/main/docs/PRE-SUBMISSION-CHECKLIST.md) and download it from there.
 - On a phone, write the numbers in a note, for example "done to S-17".
-- `python3 delivery/launchtower.py start` keeps its own answers and continues where you stopped. It tracks the release, not each box here.
+- `python3 delivery/launchtower.py start` keeps its own answers and continues where you stopped (it prints its questions as JSON and takes answers with `--answers-json`). It tracks the release, not each box here.
 
 Never write a password in the copy, the review account's included.
 

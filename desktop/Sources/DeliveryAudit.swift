@@ -121,6 +121,10 @@ enum DeliveryAudit {
     }
 
     static func checkSource(folder: String) async throws -> SourceReport {
+        // フォルダを開けないときは、何度押しても同じ結果になる。点検の前に確かめ、直す場所を伝える。
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: (folder as NSString).expandingTildeInPath, isDirectory: &isFolder),
+              isFolder.boolValue else { throw AuditError.missingFolder(folder) }
         var report = try await request(.source, input: ["folder": folder], as: SourceReport.self)
         guard report.findings.allSatisfy({ ["critical", "high", "medium", "low"].contains($0.severity) }) else { throw AuditError.invalidResponse }
         report.engineFingerprint = sourceEngineFingerprint
@@ -132,6 +136,12 @@ enum DeliveryAudit {
         guard latest.complete, !latest.blocked, latest.fingerprint == project.sourceReport?.fingerprint,
               latest.engineFingerprint == project.sourceReport?.engineFingerprint else { throw AuditError.sourceChanged }
         return latest
+    }
+
+    /// 失敗の原因が「ソースが点検時から変わった・確認が終わっていない」か。画面が、直す場所へのボタンを原因に合わせるために使う。
+    static func isSourceChange(_ error: Error) -> Bool {
+        if case AuditError.sourceChanged = error { return true }
+        return false
     }
 
     static func applicableRules(regions: [String], features: [String]) async throws -> [ApplicableRule] {
@@ -149,6 +159,7 @@ enum DeliveryAudit {
 
     private enum AuditError: LocalizedError {
         case missingResource, missingRuntime, invalidInput, invalidRegister, invalidResponse, timedOut, unavailable, sourceChanged
+        case missingFolder(String)
 
         var errorDescription: String? {
             switch self {
@@ -159,6 +170,7 @@ enum DeliveryAudit {
             case .invalidResponse: "点検ツールから結果を取得できませんでした。Launch Towerを入れ直してください。"
             case .timedOut: "点検が時間内に終わりませんでした。もう一度お試しください。"
             case .unavailable: "点検を実行できませんでした。もう一度お試しください。"
+            case .missingFolder(let folder): "プロジェクトのフォルダを開けません（\(folder)）。移動や改名をしたときは、アプリ一覧の「基本情報…」で場所を直してください。外付けディスクにあるときは、つないでからもう一度試してください。"
             case .sourceChanged: "ソースが点検時から変わったか、確認が終わっていません。「適用ルールと実機」でソース点検と確認をやり直してください。"
             }
         }
@@ -246,7 +258,10 @@ enum DeliveryAudit {
             case "INVALID_INPUT": throw AuditError.invalidInput
             case "INVALID_REGISTER": throw AuditError.invalidRegister
             case "AUDIT_ERROR": throw AuditError.unavailable
-            default: throw AuditError.invalidResponse
+            default:
+                // 開発ツールが入っていない Mac では /usr/bin/python3 が代理の実行ファイルで、点検を実行せずに終わる。
+                // 「入れ直してください」ではなく、ツールの入れ方を案内する。
+                throw developerToolsMissing() ? AuditError.missingRuntime : AuditError.invalidResponse
             }
         }
 
@@ -254,6 +269,19 @@ enum DeliveryAudit {
         guard let result = try stdout.read(upToCount: maxResponseBytes + 1), !result.isEmpty,
               result.count <= maxResponseBytes else { throw AuditError.invalidResponse }
         return result
+    }
+
+    /// Apple の開発ツールが入っていないと確かなときだけ true（確かめられなかったときは false）。
+    private static func developerToolsMissing() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+        process.arguments = ["-p"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationReason == .exit && process.terminationStatus != 0
     }
 
     private static func emptyFile(at url: URL) throws -> FileHandle {

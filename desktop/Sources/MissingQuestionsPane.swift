@@ -19,7 +19,7 @@ struct MissingQuestionsResponse: Decodable, Sendable {
     let error: String?
 }
 
-/// 未回答の追加と、影響する版を確認したうえでの共通申告の訂正を分ける。
+/// 未回答の追加と、影響するバージョンを確認したうえでの共通申告の訂正を分ける。
 @MainActor
 struct MissingQuestionsPane: View {
     let workspace: URL
@@ -29,7 +29,9 @@ struct MissingQuestionsPane: View {
     @State private var answers: [String: String] = [:]
     @State private var busy = false
     @State private var error: String?
-    @State private var saved = false
+    /// 保存の後に出す一文。何も足されなかったときは「保存しました」と言わない。
+    @State private var saved: String?
+    @State private var discard = false
     @State private var correcting = false
     @State private var preview: MissingQuestionsReport.Preview?
     @Environment(\.dismiss) private var dismiss
@@ -41,15 +43,17 @@ struct MissingQuestionsPane: View {
                 Text("あとで答える質問").tag(false)
                 Text("保存した申告の訂正").tag(true)
             }.pickerStyle(.segmented).disabled(busy || !given().isEmpty)
-            Text(correcting ? "訂正は表示されたストアに共通です。版別に保存した回答は維持します。今回だけの変更は「最初の質問の回答を編集」から行います。" :
-                  "回答した項目だけを追加します。保存済みの値は変わりません。URL・メールアドレス・鍵は入力しません。")
+            Text(correcting ? "ここで直せるのは申告だけです。テスター・連絡先・掲載文の書き手・ポリシーの置き場所は、決めた後はこの画面で変えられません。訂正は表示されたストアに共通です。バージョンごとに保存した回答は維持します。今回だけの変更は「最初の質問の回答を編集」から行います。" :
+                  "回答した項目だけを追加します。保存済みの値は変わりません。テスター・連絡先・掲載文の書き手・ポリシーの置き場所は、決めた後はこの画面で変えられません。URL・メールアドレス・鍵は入力しません。")
                 .font(.callout).foregroundStyle(Color.subtle)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let preview {
                         Text("訂正する申告").font(.headline)
                         ForEach(preview.changes, id: \.self) { Text($0) }
-                        Text("変更が及ぶ版と再確認").font(.headline)
+                        Text("変更が及ぶバージョンと再確認").font(.headline)
+                        // 見出しだけにしない。
+                        if preview.impacts.isEmpty { Text("変更が及ぶバージョンはありません。") }
                         ForEach(preview.impacts, id: \.self) { Text($0) }
                         Text("ストアへの送信はありません。")
                     } else if let report {
@@ -61,7 +65,7 @@ struct MissingQuestionsPane: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(question.title).font(.callout.bold())
                                 QuestionInput(question: question, answer: binding(question))
-                                Text(question.choiceHint ?? question.hint).font(.caption).foregroundStyle(Color.subtle)
+                                Text(question.shownHint).font(.caption).foregroundStyle(Color.subtle)
                             }
                             Divider()
                         }
@@ -73,33 +77,43 @@ struct MissingQuestionsPane: View {
                 .padding(12)
             }
             .disabled(busy)
-            if saved { Text("保存しました。").font(.callout) }
+            if let saved { Text(saved).font(.callout) }
             if let error {
                 Text(error).foregroundStyle(Color.danger).accessibilityLabel(error)
                 if DeveloperToolsInstallButton.applies(to: error) { DeveloperToolsInstallButton() }
             }
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("処理中") }
+                if !given().isEmpty { Text("編集中・未保存").font(.caption) }
                 Spacer()
-                Button("閉じる", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                Button("閉じる", role: .cancel) { if given().isEmpty { dismiss() } else { discard = true } }
+                    .keyboardShortcut(.cancelAction).disabled(busy)
                 if preview != nil {
                     Button("入力に戻る") { preview = nil }.disabled(busy)
                 } else if !given().isEmpty {
                     Button("入力を取り消す") { answers = [:] }.disabled(busy)
                 }
-                Button(correcting ? (preview == nil ? "影響する版を確認" : "共通申告を訂正") : "保存") { save() }
+                Button(correcting ? (preview == nil ? "影響するバージョンを確認" : "共通申告を訂正") : "保存") { save() }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
+                    // Return で進むのは、足すだけの「保存」に限る。訂正は影響を見てから押す。
+                    .keyboardShortcut(correcting ? nil : .defaultAction)
                     .disabled(busy || given().isEmpty)
             }
         }
         .padding(22)
-        .frame(width: 660, height: 560)
+        .frame(width: 660, height: 540)
+        .interactiveDismissDisabled(busy || !given().isEmpty)
+        .tracksUnsavedInput(!given().isEmpty)
+        .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discard) {
+            Button("破棄して閉じる", role: .destructive) { dismiss() }
+            Button("入力に戻る", role: .cancel) {}
+        }
         .task { run([]) }
     }
 
     private func binding(_ question: StartGuideReport.Question) -> Binding<String> {
         Binding(get: { answers[question.key] ?? (correcting ? question.defaultValue ?? "" : "") },
-                set: { answers[question.key] = $0; saved = false })
+                set: { answers[question.key] = $0; saved = nil })
     }
 
     private func given() -> [String: String] {
@@ -118,7 +132,9 @@ struct MissingQuestionsPane: View {
         guard !busy else { return }
         busy = true
         error = nil
-        saved = false
+        saved = nil
+        let sent = given()
+        let wasCorrecting = correcting
         let script = Bundle.main.resourceURL?
             .appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
         let folder = workspace.path
@@ -147,8 +163,9 @@ struct MissingQuestionsPane: View {
                 preview = value.preview
                 if !arguments.isEmpty && preview == nil {
                     answers = [:]
-                    saved = true
-                    finished()
+                    saved = StartGuideRules.savedNote(added: value.added, sent: sent, correcting: wasCorrecting)
+                    // 何も足されなかったときは、一覧を読み直さない。
+                    if wasCorrecting || value.added?.isEmpty == false { finished() }
                 }
             } catch {
                 self.error = LaunchTowerBridge.unknownOutcomeMessage(.unreadable, arguments: command)

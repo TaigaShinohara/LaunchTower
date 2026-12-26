@@ -56,7 +56,19 @@ struct OnboardingView: View {
             if let problem = store.problem {
                 VStack(alignment: .leading, spacing: 8) {
                     WorkNotice(text: problem)
-                    Button("進み具合を読み直す") { store.reload() }
+                    HStack {
+                        Button("進み具合を読み直す") { store.reload() }
+                        if store.loadFailed {
+                            Button("進み具合のファイルをFinderで表示") {
+                                NSWorkspace.shared.activateFileViewerSelecting([store.file])
+                            }
+                        }
+                    }
+                    if store.loadFailed {
+                        Text("読み直しても直らないときは、選択されたファイルだけを削除すると、案内の進み具合を最初から記録し直せます。同じフォルダのほかのファイルは、アプリのデータなので消さないでください。")
+                            .font(.callout).foregroundStyle(Color.subtle)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             footer.frame(minHeight: 48)
@@ -69,8 +81,10 @@ struct OnboardingView: View {
                         }.disabled(store.problem != nil)
                     }
                 }
-                Text("保存した所から一覧で再開できます。審査提出には別途承認が必要です。")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text("アプリの追加は途中で閉じても、一覧から続けられます。この案内では、ストアに何も送りません。あなたの承認なしに、審査に提出しません。")
+                    .font(.callout).foregroundStyle(Color.subtle)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 36)
@@ -113,11 +127,14 @@ struct OnboardingView: View {
 
     private var header: some View {
         HStack {
-            Button("戻る", systemImage: "chevron.left") { pending = nil; _ = store.back() }
+            Button("戻る", systemImage: "chevron.left") {
+                pending = nil
+                if store.problem != nil || !store.back() { store.browse(forward: false) }
+            }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.primary)
                 .keyboardShortcut(.leftArrow, modifiers: [])
-                .disabled(store.state.index == 0 || store.problem != nil)
+                .disabled(store.state.index == 0)
                 .opacity(store.state.index == 0 ? 0 : 1)
                 .accessibilityHidden(store.state.index == 0)
             Spacer()
@@ -154,7 +171,6 @@ struct OnboardingView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("次の作業「配信の設定」を開く")
                 .accessibilityHint("押すと、作業画面の見本が開きます。")
-                .disabled(store.problem != nil)
         } else {
             OnboardingArtwork(page: page, focus: store.state.focus).accessibilitySortPriority(1)
         }
@@ -162,10 +178,16 @@ struct OnboardingView: View {
 
     @ViewBuilder private var footer: some View {
         if page == .concern {
-            Button("この選択で次へ") {
-                if let choice = pending ?? store.state.focus, store.choose(choice) { pending = nil }
-            }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                .disabled(store.problem != nil || (pending == nil && store.state.focus == nil))
+            if store.problem != nil {
+                // 選択は保存できないので記録しない。選ばずに先を読める。
+                Button("選ばずに次へ") { pending = nil; store.browse(forward: true) }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(.launchTowerFill)
+            } else {
+                Button("この選択で次へ") {
+                    if let choice = pending ?? store.state.focus, store.choose(choice) { pending = nil }
+                }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(.launchTowerFill)
+                    .disabled(pending == nil && store.state.focus == nil)
+            }
         } else if page == .practice {
             Button("あとで試す") {
                 if store.finish(.deferred) { close(.projects) }
@@ -176,10 +198,11 @@ struct OnboardingView: View {
         } else if page != .concern {
             Button {
                 if !isLast {
-                    if store.advance(from: page) {
+                    if forward() {
                         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                     }
-                } else if store.finish(.completed) {
+                } else if store.problem != nil || store.finish(.completed) {
+                    // 保存できないときは、完了の記録だけ見送って追加へ進む。
                     NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
                     close(.createProject)
                 }
@@ -190,14 +213,23 @@ struct OnboardingView: View {
             .buttonStyle(.borderedProminent).tint(.launchTowerFill)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
-            .disabled(store.problem != nil)
         }
     }
 
+    /// 保存できるときは進み具合を記録して進む。保存できないときは、記録せず画面の中だけで進む（案内を読めなくしない）。
+    private func forward() -> Bool {
+        if store.problem == nil, store.advance(from: page) { return true }
+        return store.browse(forward: true)
+    }
+
     private func practice() {
-        guard store.practice() else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        _ = store.advance(from: .practice)
+        if store.problem == nil, store.practice() {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            _ = store.advance(from: .practice)
+        } else {
+            // 保存できないときは、試した記録を残さずに見本だけ開く。
+            store.browse(forward: true)
+        }
     }
 
     private func close(_ destination: OnboardingDestination) {

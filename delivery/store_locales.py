@@ -30,16 +30,33 @@ def store_of(family):
     return "google" if family == "android" else "apple"
 
 
-def canonical(code, data):
-    """The one form a typed code is kept in, or None when neither store lists it."""
-    code = SHORTCUTS.get(code.lower(), code)
+def _listed(code, data):
     found = {c.lower(): c for c in data["codes"]["google"]} | {c.lower(): c for c in data["codes"]["apple"]}
     code = found.get(code.lower())
-    if code is None:
-        return None
-    if code in data["codes"]["apple"]:
+    if code is None or code in data["codes"]["apple"]:
         return code
     return data["apple_of"].get(code, code)
+
+
+def candidates(code, data):
+    """The listed languages a code without a region (`fr`, as in `fr.lproj` or `values-fr`) could mean, in the kept
+    form. Empty for a code that has a region. Which of several is meant is the person's choice, never guessed here."""
+    if "-" in code or "_" in code:
+        return []
+    prefix = code.lower() + "-"
+    return sorted({_listed(c, data) for store in STORES for c in data["codes"][store] if c.lower().startswith(prefix)})
+
+
+def canonical(code, data):
+    """The one form a typed code is kept in, or None when neither store lists it. A code without a region that the
+    stores list under one region only (`de` is only `de-DE`) is taken as that language; one they list under several
+    (`fr` is `fr-FR` and `fr-CA`) is not."""
+    code = SHORTCUTS.get(code.lower(), code)
+    found = _listed(code, data)
+    if found is None:
+        near = candidates(code, data)
+        return near[0] if len(near) == 1 else None
+    return found
 
 
 def code_for(code, family, data):

@@ -204,7 +204,9 @@ class InProcessWorkerTests(unittest.TestCase):
             os.environ.pop("LAUNCHTOWER_WORKER_PROBE", None)
             os.chdir(before_folder)
             signal.signal(signal.SIGHUP, before_handler)
-        self.assertEqual(observed[1], (None, before_folder, before_handler))
+        # While it serves, the worker holds its own stop handler (F08-01): the second request sees the one the first saw.
+        self.assertEqual(observed[1], (None, before_folder, observed[0][2]))
+        self.assertEqual(signal.getsignal(signal.SIGHUP), before_handler)
         self.assertNotIn("LAUNCHTOWER_WORKER_PROBE", os.environ)
 
     def test_a_list_default_of_the_reused_parser_is_not_shared(self):
@@ -351,6 +353,78 @@ class ResidentWorkerProcessTests(unittest.TestCase):
         self.assertEqual(answer, {"error": launchtower.WORKER_STOPPED})
         self.assertEqual(remaining, b"")
         self.assertEqual(process.returncode, 0)
+
+    def stopped_child(self, folder, worker):
+        """Run a command that starts a long child the way a build is started, ask the engine to stop, and return the
+        answer, the exit code and whether the child is still alive."""
+        mark = Path(folder) / "child.pid"
+        helper = Path(folder) / "building_engine.py"
+        helper.write_text(
+            "import sys\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "import builds, launchtower\n"
+            "def build(args):\n"
+            f"    builds.run(['/bin/sh', '-c', 'echo $$ > {mark}; sleep 60'], timeout=90)\n"
+            "    return 0, {'finished': True}\n"
+            "launchtower.run_parsed = build\n"
+            "sys.exit(launchtower.main())\n")
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        process = subprocess.Popen(
+            [sys.executable, str(helper), "--workspace", str(folder), *(["worker"] if worker else ["list"])],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        try:
+            if worker:
+                self.read_line(process)
+                process.stdin.write(lines([{"args": ["list"]}]))
+                process.stdin.flush()
+            deadline = time.time() + 30
+            while not (mark.exists() and mark.read_text().strip()) and time.time() < deadline:
+                time.sleep(0.05)
+            child = int(mark.read_text())
+            process.send_signal(signal.SIGTERM)
+            time.sleep(0.3)
+            process.send_signal(signal.SIGTERM)  # the app asks twice; the second must not cut the clean-up short
+            answer = json.loads(self.read_line(process))
+            process.stdin.close()
+            process.stdin = None
+            code = process.wait(timeout=30)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.stdout.close()
+            process.stderr.close()
+        alive = True
+        for _ in range(100):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            time.sleep(0.05)
+        if alive:
+            os.kill(child, signal.SIGKILL)
+        return answer, code, alive
+
+    def test_a_stop_during_a_command_ends_what_the_command_started(self):
+        # F08-01: 中止 sent the terminate signal, the engine died at once, and the build it had started kept running.
+        with tempfile.TemporaryDirectory() as folder:
+            answer, code, alive = self.stopped_child(folder, worker=True)
+        self.assertEqual(answer, {"error": launchtower.WORKER_STOPPED})
+        self.assertEqual(code, 0)
+        self.assertFalse(alive, "the child the command started is still running")
+
+    def test_a_stop_during_a_one_shot_run_ends_what_it_started_and_still_answers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            answer, code, alive = self.stopped_child(folder, worker=False)
+        self.assertEqual(answer, {"error": launchtower.WORKER_STOPPED})
+        self.assertEqual(code, 128 + int(signal.SIGTERM))
+        self.assertFalse(alive, "the child the command started is still running")
+
+    def test_serving_leaves_the_signal_handlers_of_the_caller_as_they_were(self):
+        before = {number: signal.getsignal(number) for number in launchtower.STOP_SIGNALS}
+        with tempfile.TemporaryDirectory() as folder:
+            launchtower.serve_worker(Path(folder), io.BytesIO(b""), io.BytesIO())
+        self.assertEqual(before, {number: signal.getsignal(number) for number in launchtower.STOP_SIGNALS})
 
     def test_after_a_stop_answer_a_later_request_cannot_be_written(self):
         # The caller must be able to tell "not delivered" (safe to send elsewhere) from "delivered, never answered".

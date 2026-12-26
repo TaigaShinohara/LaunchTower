@@ -132,3 +132,138 @@ class DraftSessionTests(unittest.TestCase):
         restored = self.start(screen=True, resume_draft=saved["drafts"][0]["id"])
         self.assertEqual("simple-timer", restored["internal_id"])
         self.assertEqual("Simple Timer", restored["answers"]["name"])
+
+    # F02-02・F03-10
+    def test_a_folder_that_was_only_chosen_is_not_set_aside_when_another_is_chosen(self):
+        other = self.repo.parent / "other"
+        other.mkdir()
+        self.start({"repo": str(self.repo)}, screen=True)
+        for folder in (other, self.repo, other):
+            report = self.start({"repo": str(folder)}, screen=True)
+            self.assertEqual([], report["drafts"])
+            self.assertNotIn("resumed_note", report)
+        self.assertEqual([str(other.resolve())], [row["repo"] for row in self.listed()])
+
+    def test_going_back_to_a_folder_resumes_its_answers_instead_of_a_second_draft(self):
+        other = self.repo.parent / "other"
+        other.mkdir()
+        self.start({"repo": str(self.repo)}, screen=True)
+        self.start({"name": "Simple Timer"}, screen=True)
+        away = self.start({"repo": str(other)}, screen=True)
+        self.assertEqual(["Simple Timer"], [row["title"] for row in away["drafts"]])
+        self.assertEqual({"repo"}, set(away["answers"]))
+        back = self.start({"repo": str(self.repo)}, screen=True, revision=away["draft_revision"])
+        self.assertEqual("Simple Timer", back["answers"]["name"])
+        self.assertIn("Simple Timer", back["resumed_note"])
+        self.assertEqual([], back["drafts"], "the other folder was only chosen, and this one is in use again")
+        self.assertEqual([True], [row["active"] for row in self.listed()])
+        # 「新しく追加」で始めたときは、同じフォルダでも別のアプリとして始められる。
+        fresh = self.start(new_draft=True, screen=True)
+        again = self.start({"repo": str(self.repo)}, screen=True, revision=fresh["draft_revision"])
+        self.assertEqual({"repo"}, set(again["answers"]))
+        self.assertEqual(["Simple Timer"], [row["title"] for row in again["drafts"]])
+
+    def parsed(self, *argv):
+        import launchtower
+        return launchtower.run_parsed(launchtower.parse(["--workspace", str(self.folder), "start", *argv]))
+
+    def test_a_set_aside_draft_is_discarded_only_after_it_was_shown_and_confirmed(self):
+        self.answer_all()
+        self.start(finish=True)
+        self.start(register=True)
+        wrong = self.repo.parent / "Projects"
+        wrong.mkdir()
+        self.start({"repo": str(wrong)}, screen=True)
+        kept = self.repo.parent / "kept"
+        kept.mkdir()
+        self.start(new_draft=True, screen=True)
+        self.start({"repo": str(kept)}, screen=True)
+        current = self.start(new_draft=True, screen=True)
+        ids = {row["title"]: row["id"] for row in current["drafts"]}
+        self.assertEqual({"Projects", "kept"}, set(ids))
+        with database(self.folder) as db:
+            before = db.execute("SELECT id, data FROM settings ORDER BY id").fetchall()
+            profiles = db.execute("SELECT id, data FROM profiles ORDER BY id").fetchall()
+        # まず消す対象を見せるだけで、何も変えない。
+        shown = self.start(screen=True, discard_draft=ids["Projects"], revision=current["draft_revision"])
+        self.assertEqual(("confirm_required", ids["Projects"], "Projects", str(wrong.resolve())),
+                         tuple(shown["discard"][key] for key in ("state", "id", "title", "repo")))
+        self.assertIn("元に戻せません", shown["discard"]["message"])
+        with database(self.folder) as db:
+            self.assertEqual([tuple(row) for row in before],
+                             [tuple(row) for row in db.execute("SELECT id, data FROM settings ORDER BY id").fetchall()])
+        # 確かめの値が違う、古い画面から、ほかの操作と一緒、は断る。
+        with self.assertRaisesRegex(ValueError, "同じID"):
+            self.start(screen=True, discard_draft=ids["Projects"], confirm_discard=ids["kept"])
+        with self.assertRaisesRegex(ValueError, "同じID"):
+            self.start(screen=True, confirm_discard=ids["Projects"])
+        with self.assertRaisesRegex(ValueError, "再表示"):
+            self.start(screen=True, discard_draft=ids["Projects"], confirm_discard=ids["Projects"], revision="stale")
+        with self.assertRaisesRegex(ValueError, "一緒には使えません"):
+            self.start({"name": "X"}, screen=True, discard_draft=ids["Projects"], confirm_discard=ids["Projects"])
+        self.assertEqual({"Projects", "kept"}, {row["title"] for row in self.listed()})
+        done = self.start(screen=True, discard_draft=ids["Projects"], confirm_discard=ids["Projects"],
+                          revision=current["draft_revision"])
+        self.assertEqual(("discarded", "Projects"), (done["discard"]["state"], done["discard"]["title"]))
+        self.assertEqual(["kept"], [row["title"] for row in done["drafts"]])
+        self.assertEqual(["kept"], [row["title"] for row in self.listed()])
+        self.assertTrue(wrong.is_dir())
+        with database(self.folder) as db:
+            self.assertEqual([tuple(row) for row in profiles],
+                             [tuple(row) for row in db.execute("SELECT id, data FROM profiles ORDER BY id").fetchall()])
+        # 消した後のIDも、もともと無いIDも、同じ文で断る。残した回答は今までどおり再開できる。
+        for gone in (ids["Projects"], "", "missing"):
+            with self.assertRaisesRegex(ValueError, "選び直し"):
+                self.start(screen=True, discard_draft=gone, confirm_discard=gone)
+        self.assertEqual(str(kept.resolve()), self.start(screen=True, resume_draft=ids["kept"])["repo_path"])
+
+    def test_the_answers_in_use_and_written_files_are_not_discarded(self):
+        self.answer_all()
+        folder = Path(self.start(finish=True, screen=True)["folder"])
+        active = self.listed()
+        self.assertEqual([("", True)], [(row["id"], row["active"]) for row in active])
+        with self.assertRaisesRegex(ValueError, "選び直し"):
+            self.start(screen=True, discard_draft="", confirm_discard="")
+        moved = self.start(new_draft=True, screen=True)
+        identifier = moved["drafts"][0]["id"]
+        shown = self.start(screen=True, discard_draft=identifier)
+        self.assertEqual(str(folder), shown["discard"]["files"])
+        self.assertIn("設定ファイル", shown["discard"]["message"])
+        self.start(screen=True, discard_draft=identifier, confirm_discard=identifier)
+        self.assertTrue((folder / "profile.json").is_file(), "no file is deleted")
+        self.assertEqual([], self.listed())
+
+    def test_the_command_line_takes_the_two_discard_flags_and_says_the_kind_of_an_error(self):
+        self.start({"repo": str(self.repo)}, screen=True)
+        # フォルダを選んだだけの回答は控えないので、控えに残るよう1つ答えておく。
+        self.start({"name": "Simple Timer"}, screen=True)
+        other = self.repo.parent / "other"
+        other.mkdir()
+        self.start({"repo": str(other)}, screen=True)
+        code, shown = self.parsed("--screen")
+        identifier = shown["start"]["drafts"][0]["id"]
+        code, plan = self.parsed("--discard-draft", identifier)
+        self.assertEqual((0, "confirm_required"), (code, plan["start"]["discard"]["state"]))
+        code, done = self.parsed("--discard-draft", identifier, "--confirm-discard", identifier)
+        self.assertEqual((0, "discarded", []), (code, done["start"]["discard"]["state"], done["start"]["drafts"]))
+        # 入力の誤りと、画面が古いことを、応答の種別で見分けられる。
+        code, refused = self.parsed("--screen", "--answers-json", json.dumps({"platforms": "ios", "bundle": "bad_id"}))
+        self.assertEqual((1, "input"), (code, refused["error_kind"]))
+        self.assertIn("Bundle ID", refused["error"], "the message still says what to fix")
+        code, stale = self.parsed("--screen", "--revision", "stale", "--answers-json", json.dumps({"name": "Timer"}))
+        self.assertEqual((1, "draft_changed"), (code, stale["error_kind"]))
+        code, gone = self.parsed("--screen", "--resume-draft", identifier)
+        self.assertEqual((1, "draft_changed"), (code, gone["error_kind"]))
+        code, token = self.parsed("--adopt-proposal", "--proposal-token", "stale")
+        self.assertEqual((1, "proposal_changed"), (code, token["error_kind"]))
+        self.answer_all()
+        folder = Path(self.start(finish=True, screen=True)["folder"])
+        path = folder / "release-android-production.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "version": "2"}))
+        code, files = self.parsed("--register")
+        self.assertEqual((1, "files_changed"), (code, files["error_kind"]), files["error"])
+        # start 以外のコマンドの応答は変えない。
+        import launchtower
+        code, other_command = launchtower.run_parsed(launchtower.parse(["--workspace", str(self.folder), "status", "missing/ios/1/1/production"]))
+        self.assertEqual(1, code)
+        self.assertNotIn("error_kind", other_command)

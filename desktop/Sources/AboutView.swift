@@ -47,7 +47,7 @@ struct AboutView: View {
                 Text("今できること").font(.title2.bold())
                 Text("iOS・iPadOS、Android、macOS の配信準備を、このMacで管理します。照会や下書きの対応範囲はストアによって異なります。")
                 DisclosureGroup("使い方と再開方法") {
-                    Text("一覧の「アプリを追加」からフォルダを選びます。登録前は同じ入口で下書きを再開し、登録後は一覧で版を選びます。「その他」から案内を見直せます。")
+                    Text("一覧の「アプリを追加」からフォルダを選びます。追加の途中で閉じても、同じ入口で続きから始められます。追加した後は、一覧でバージョンを選びます。「その他」から案内を見返せます。")
                 }
                 Menu("対話の章へ移動") {
                     ForEach(Array(Self.lines.enumerated()), id: \.offset) { index, line in

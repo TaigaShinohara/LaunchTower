@@ -41,12 +41,16 @@ struct ReleaseAliases {
     subscript(id: String) -> String? { values[id] }
 
     /// 空にすると別名を外す。保存できなければ表示も変えない。
+    /// 保存の直前にファイルを読み直し、この1件だけを変える（ほかのウインドウで付けた別名を消さない）。
     mutating func set(_ alias: String, for id: String) -> Bool {
         var next = values
+        if let data = try? Data(contentsOf: url) {
+            // 読めないファイルは上書きしない。
+            guard let saved = try? JSONDecoder().decode([String: String].self, from: data) else { return false }
+            next = saved
+        }
         let trimmed = alias.trimmingCharacters(in: .whitespacesAndNewlines)
         next[id] = trimmed.isEmpty ? nil : trimmed
-        // 読めないファイルは上書きしない。
-        if let data = try? Data(contentsOf: url), (try? JSONDecoder().decode([String: String].self, from: data)) == nil { return false }
         guard let data = try? JSONEncoder().encode(next), (try? data.write(to: url, options: .atomic)) != nil else { return false }
         values = next
         return true
@@ -109,6 +113,56 @@ enum ReleaseListArrangement {
     private static func compare(_ a: Int, _ b: Int) -> ComparisonResult {
         a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
     }
+
+    /// 確認日順。確認日の近い行を先にし、確認日のない行は隠さずに、元の順のまま後ろに残す。
+    static func byCheckDate(_ keys: [ReleaseListKey], dates: [String: Date]) -> [ReleaseListKey] {
+        keys.enumerated().sorted { left, right in
+            let a = dates[left.element.id] ?? .distantFuture, b = dates[right.element.id] ?? .distantFuture
+            return a == b ? left.offset < right.offset : a < b
+        }.map(\.element)
+    }
+}
+
+/// Play Console で読んだ配信対象国だけを保存する欄。押せないときの理由を1行で返す（押せるとき、まだ空のときは nil）。
+enum ConsoleRegionsInput {
+    static let source = #"^https://play\.google\.com/console/(u/[0-9]+/)?developers/[0-9]+/app/[0-9]+(/[A-Za-z0-9_./-]*)?$"#
+    static let regions = #"^[A-Za-z]{2}([,、 ]+[A-Za-z]{2})*$"#
+
+    static func ready(note: String, selected: Bool, source: String, regions: String) -> Bool {
+        note.isEmpty && !selected && source.range(of: Self.source, options: .regularExpression) != nil
+            && regions.range(of: Self.regions, options: .regularExpression) != nil
+    }
+
+    static func problem(note: String, selected: Bool, source: String, regions: String) -> String? {
+        // このボタンはメモと地域の選択を保存せずに閉じる。書いたものを黙って捨てないように、先に空にしてもらう。
+        if !note.isEmpty || selected {
+            return "この保存では、下のメモと地域の選択は記録しません。メモを消し、地域の選択を外すと保存できます。"
+        }
+        if !source.isEmpty, source.range(of: Self.source, options: .regularExpression) == nil {
+            return "URLは、Play Console の対象アプリのページを「?」より前まで入れてください。"
+        }
+        if !regions.isEmpty, regions.range(of: Self.regions, options: .regularExpression) == nil {
+            return "国コードは英字2文字ずつ、カンマか空白で区切って入れてください。"
+        }
+        return nil
+    }
+}
+
+/// 点検やビルドが終わったときの通知。題は結果で分け、本文は対象のアプリ名とバージョンだけにする。
+/// 指摘や止まった理由の本文は通知に入れない（画面を開いて読む）。
+enum RunNotice {
+    /// 失敗を先に見る。次があなたの作業のときだけ「あなたの番」と言う。
+    static func title(command: String, failed: Bool, mine: Bool) -> String {
+        if failed { return "途中で止まりました" }
+        if mine { return "あなたの番です" }
+        return command == "build" ? "ビルドが終わりました" : "点検とビルドが終わりました"
+    }
+
+    static func body(app: String?, version: String?, build: String?) -> String {
+        guard let app, !app.isEmpty else { return "Launch Tower で結果を確かめてください。" }
+        guard let version, !version.isEmpty else { return app }
+        return app + "　" + version + (build.map { "（ビルド \($0)）" } ?? "")
+    }
 }
 
 /// 自分で並べた順。この Mac の表示だけに使う。
@@ -120,6 +174,15 @@ struct ReleaseOrder {
         self.url = url
         if let data = try? Data(contentsOf: url),
            let saved = try? JSONDecoder().decode([String].self, from: data) { ids = saved }
+    }
+
+    /// ほかのウインドウが保存した並びを読み直す。手元と違っていれば入れ替えて true を返す。
+    /// 古い並びのまま動かすと、ほかのウインドウの並べ替えを上書きするので、保存の直前に呼ぶ。
+    mutating func refresh() -> Bool {
+        guard let data = try? Data(contentsOf: url),
+              let saved = try? JSONDecoder().decode([String].self, from: data), saved != ids else { return false }
+        ids = saved
+        return true
     }
 
     /// 保存できなければ表示も変えない。読めないファイルは上書きしない。

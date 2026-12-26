@@ -20,6 +20,7 @@ struct BridgeAndThumbnailChecks {
         try checkWorkerKilledWhileIdle(fakes, root)
         try checkStopAnswerThenNextRequest(fakes, root)
         try checkNoHandshakeFallsBackToOneShot(fakes, root)
+        try checkMissingToolsAreALaunchFailure(fakes, root)
         try checkClosedInputDoesNotKillTheApp(fakes, root)
         try checkEmptyOneShotAnswer(fakes, root)
         try checkErrorOutputIsShown(fakes, root)
@@ -29,6 +30,7 @@ struct BridgeAndThumbnailChecks {
         try checkCancelReportsUnknown(fakes, root)
         try checkOneShotTimeLimitAndCancel(fakes, root)
         try checkProgress(fakes, root)
+        try checkOneRunEnvironment(fakes, root)
         checkLimitsAndStoreWrites()
         checkLauncherAndEnvironment()
         try checkRealEngine(root)
@@ -72,7 +74,11 @@ struct BridgeAndThumbnailChecks {
             if rest == ["trace"]:
                 print("ModuleNotFoundError: No module named 'x'", file=sys.stderr)
             sys.exit(3)
-        print(json.dumps({"ok": True, "mode": "oneshot", "args": rest}, ensure_ascii=False))
+        if rest == ["leak"]:
+            print("bad address " + os.environ.get("LAUNCHTOWER_PAGES_CONTACT_EMAIL", ""), file=sys.stderr)
+            sys.exit(4)
+        print(json.dumps({"ok": True, "mode": "oneshot", "args": rest,
+                          "seen": os.environ.get("LAUNCHTOWER_FAKE_ONCE")}, ensure_ascii=False))
         sys.exit(0)
     if mode in ("silent", "empty"):
         time.sleep(0 if mode == "empty" else 30)
@@ -174,6 +180,17 @@ struct BridgeAndThumbnailChecks {
         expect(quick["ok"] as? Bool == true, "parallel: quick call answered")
         expect(elapsed < 1.4, "parallel: a long call does not hold up another (\(elapsed) s)")
         group.wait()
+        // 実行中の作業は、終了の確認のために数える。読むだけの呼び出しは数えず、終われば必ず外す。
+        expect(bridge.runningWork() == LaunchTowerBridge.RunningWork(), "running: nothing is left after the calls (\(bridge.runningWork()))")
+        let work = DispatchGroup()
+        for arguments in [["build", "x", "--fake-sleep", "1.5"], ["submit", "x", "--fake-sleep", "1.5"], ["list", "--fake-sleep", "1.5"]] {
+            DispatchQueue.global().async(group: work) { _ = try? bridge.call(script: script, workspace: path, arguments: arguments) }
+        }
+        Thread.sleep(forTimeInterval: 0.5)
+        expect(bridge.runningWork() == LaunchTowerBridge.RunningWork(count: 2, writesToStore: true),
+               "running: a build and a store write are counted, a list is not (\(bridge.runningWork()))")
+        work.wait()
+        expect(bridge.runningWork().count == 0, "running: finished calls are removed (\(bridge.runningWork()))")
         let calls = DispatchGroup()
         for index in 0..<4 {
             DispatchQueue.global().async(group: calls) {
@@ -182,7 +199,7 @@ struct BridgeAndThumbnailChecks {
         }
         calls.wait()
         expect(bridge.snapshot().idle <= 2, "parallel: at most two workers wait (\(bridge.snapshot()))")
-        expect(runs(workspace).count == 6, "parallel: each request ran once")
+        expect(runs(workspace).count == 9, "parallel: each request ran once")
     }
 
     static func checkCrashAfterReceiptIsNotRunAgain(_ fakes: Fakes, _ root: URL) throws {
@@ -241,6 +258,29 @@ struct BridgeAndThumbnailChecks {
             expect(snapshot.spawned == 1 && snapshot.oneShots == 2, "handshake \(script): no second worker (\(snapshot))")
             expect(runs(workspace) == [["oneshot", ["a"]], ["oneshot", ["b"]]], "handshake \(script): each request ran once")
         }
+    }
+
+    /// 合図が来ず、開発ツールが入っていないと確かめられたときは、単発で実行せず「起動できなかった」として投げる
+    /// （呼び出し側が入れ方の案内とボタンを出す）。確かめるコマンドを実行できないときは、今までどおり単発で実行する。
+    static func checkMissingToolsAreALaunchFailure(_ fakes: Fakes, _ root: URL) throws {
+        let workspace = try temporaryFolder("tools", in: root)
+        var settings = LaunchTowerBridge.Settings()
+        settings.handshakeTimeout = 1
+        settings.toolsProbe = ["/usr/bin/false"]
+        let missing = LaunchTowerBridge(settings: settings)
+        defer { missing.shutdownAll() }
+        for _ in 0..<2 {
+            var threw = false
+            do { _ = try missing.call(script: fakes.silent, workspace: workspace.path, arguments: ["a"]) } catch { threw = true }
+            expect(threw, "tools: a missing toolchain is a launch failure, not an unknown outcome")
+        }
+        expect(missing.snapshot().oneShots == 0 && runs(workspace).isEmpty, "tools: nothing ran (\(missing.snapshot()))")
+
+        settings.toolsProbe = ["/nonexistent/launchtower-probe"]
+        let unknown = LaunchTowerBridge(settings: settings)
+        defer { unknown.shutdownAll() }
+        let answer = try object(unknown.call(script: fakes.silent, workspace: workspace.path, arguments: ["b"]))
+        expect(answer["mode"] as? String == "oneshot", "tools: an unreadable probe changes nothing (\(answer))")
     }
 
     static func checkClosedInputDoesNotKillTheApp(_ fakes: Fakes, _ root: URL) throws {
@@ -302,6 +342,32 @@ struct BridgeAndThumbnailChecks {
         expect(masked.contains("/Users/me/app.py line 3"), "errors: the place of the failure is kept (\(masked))")
         let long = Errors.note(from: (1...50).map { "line \($0)" }.joined(separator: "\n"), environment: [:])
         expect(long.contains("line 50") && !long.contains("line 40"), "errors: only the last lines are shown (\(long))")
+    }
+
+    /// その1回だけ渡す値は、単発の起動の環境にだけ入る。常駐ワーカーには渡らず、次の呼び出しにも残らず、失敗の表示でも伏せる。
+    static func checkOneRunEnvironment(_ fakes: Fakes, _ root: URL) throws {
+        let workspace = try temporaryFolder("once", in: root)
+        let bridge = LaunchTowerBridge()
+        defer { bridge.shutdownAll() }
+        let first = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["page"],
+                                           oneRunEnvironment: ["LAUNCHTOWER_FAKE_ONCE": "only-this-run"]))
+        expect(first["mode"] as? String == "oneshot" && first["seen"] as? String == "only-this-run",
+               "once: the value reaches a one-shot run (\(first))")
+        expect(bridge.snapshot().spawned == 0 && bridge.snapshot().oneShots == 1, "once: no worker is used (\(bridge.snapshot()))")
+        let next = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["page"]))
+        expect(next["mode"] == nil && next["seen"] == nil && bridge.snapshot().spawned == 1,
+               "once: the next call uses a worker and does not see the value (\(next))")
+        let again = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["page"],
+                                           oneRunEnvironment: ["LAUNCHTOWER_FAKE_ONCE": "second"]))
+        expect(again["seen"] as? String == "second" && bridge.snapshot().oneShots == 2, "once: each run carries its own value")
+        expect(bridge.runningWork().count == 0, "once: nothing stays counted as running")
+        let recorded = (try? String(contentsOf: workspace.appendingPathComponent("runs.log"), encoding: .utf8)) ?? ""
+        expect(!recorded.contains("only-this-run"), "once: the value is not among the arguments")
+        // 失敗の表示に、渡した値を出さない。
+        let failed = try object(bridge.call(script: fakes.good, workspace: workspace.path, arguments: ["leak"],
+                                            oneRunEnvironment: ["LAUNCHTOWER_PAGES_CONTACT_EMAIL": "not-an-address-9431"]))
+        let message = failed["error"] as? String ?? ""
+        expect(message.contains("bad address") && !message.contains("not-an-address-9431"), "once: the value is masked in a failure (\(message))")
     }
 
     static func checkLargeAndUnusualAnswers(_ fakes: Fakes, _ root: URL) throws {
@@ -460,8 +526,17 @@ struct BridgeAndThumbnailChecks {
             expect(LaunchTowerBridge.writesToStore(command), "store writes: \(command)")
         }
         for command in [["list"], ["status", "x"], ["store-status", "x"], ["data-safety", "x"], ["prepare", "x"],
-                        ["resume", "x", "--phase", "test", "--store"], ["verify-publication", "x"], ["start", "--screen"], ["go", "x"]] {
+                        ["resume", "x", "--phase", "test", "--store"], ["verify-publication", "x"], ["start", "--screen"], ["go", "x"],
+                        ["submit", "x", "--withdraw-approval"], ["publish", "x", "--withdraw-approval"]] {
             expect(!LaunchTowerBridge.writesToStore(command), "not a store write: \(command)")
+        }
+        for command in [["build", "x"], ["go", "x"], ["prepare", "x"], ["resume", "x", "--phase", "test", "--prepare"],
+                        ["submit", "x", "--use-approval"], ["draft", "x"], ["capture", "x"]] {
+            expect(LaunchTowerBridge.continuesAfterQuit(command), "keeps running after quit: \(command)")
+        }
+        for command in [["list"], ["status", "x"], ["store-status", "x"], ["resume", "x", "--phase", "test", "--store"],
+                        ["start", "--screen"], ["approval-packet", "x"]] {
+            expect(!LaunchTowerBridge.continuesAfterQuit(command), "a read does not ask before quitting: \(command)")
         }
         let store = LaunchTowerBridge.unknownOutcomeMessage(.unreadable, arguments: ["upload-build", "x"])
         expect(store.contains("読み取れません") && store.contains("結果不明") && store.contains("照会") && !store.contains("実行し直して"),

@@ -778,9 +778,10 @@ class DeliveryTests(unittest.TestCase):
         self.assertIsNone(apple.review_submission_state(remote))
 
     def test_first_apple_production_listing_audit_requires_review_notes(self):
-        with self.workspace() as (_, db):
+        with self.workspace() as (folder, db):
             apple = {"platform": "ios"}
-            base = {"id": "fixture", "metadata": "/listing", "track": "production"}
+            # The folder has to be there: a listing folder that is missing is reported without running the audit.
+            base = {"id": "fixture", "metadata": str(folder), "track": "production"}
             cases = ((apple, {**base, "first": True}, True), (apple, {**base, "first": False}, False),
                      (apple, {**base, "first": True, "track": "test"}, False),
                      ({"platform": "android"}, {**base, "first": True}, False))

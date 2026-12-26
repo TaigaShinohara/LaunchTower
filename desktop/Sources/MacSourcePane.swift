@@ -8,7 +8,7 @@ struct MacSourcePane: View {
 
     var body: some View {
         WorkCard(title: "Macソース点検") {
-            WorkDetails(title: "検査対象と範囲") {
+            WorkDetails(title: "点検の対象と範囲") {
                 Text(project.folder).textSelection(.enabled)
                 Text("SDK設定、用途説明、HTTP接続先、ポリシー参照、Privacy Manifestの静的点検です。署名資格・実機・ストア申告は「手動確認」で確認します。")
                     .foregroundStyle(Color.subtle)
@@ -40,7 +40,7 @@ struct MacSourcePane: View {
             if project.phase.editable {
                 Button(project.sourceReport == nil ? "Macソース点検を実行" : "Macソースを再点検") { inspect() }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(running || store.saveProblem != nil)
-                if running { ProgressView("ソースを検査中…") }
+                if running { ProgressView("ソースを点検中…") }
             }
         }
     }

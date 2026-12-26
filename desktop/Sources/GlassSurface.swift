@@ -111,6 +111,50 @@ struct SquareIconLabel: LabelStyle {
     }
 }
 
+/// 入力欄の上に、欄の名前を小さく置く。プレースホルダは入力すると消えるので、入れた後も何の欄かが見える。
+/// 読み上げは欄そのものの名前で足りるので、見出しは重ねて読ませない。
+struct TitledField<Field: View>: View {
+    let title: String
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(Color.subtle).accessibilityHidden(true)
+            field
+        }
+    }
+}
+
+/// 保存していない入力がある画面を数える。アプリの終了の前に、入力が消えることを確かめるために使う。
+/// 入力の中身は持たない（あるかどうかだけ）。
+@MainActor
+enum UnsavedInput {
+    private static var holders = Set<UUID>()
+
+    static var exists: Bool { !holders.isEmpty }
+
+    static func set(_ id: UUID, dirty: Bool) {
+        if dirty { holders.insert(id) } else { holders.remove(id) }
+    }
+}
+
+private struct UnsavedInputTracking: ViewModifier {
+    let dirty: Bool
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { UnsavedInput.set(id, dirty: dirty) }
+            .onChange(of: dirty) { _, now in UnsavedInput.set(id, dirty: now) }
+            .onDisappear { UnsavedInput.set(id, dirty: false) }
+    }
+}
+
+extension View {
+    /// 入力の画面に付ける。`dirty` の間は、終了の前に確認が出る。画面を閉じると外れる。
+    func tracksUnsavedInput(_ dirty: Bool) -> some View { modifier(UnsavedInputTracking(dirty: dirty)) }
+}
+
 /// ボタンの並び。幅が足りなければ縦に並べ、文字を省略しない。
 struct FittingRow<Content: View>: View {
     @ViewBuilder var content: Content

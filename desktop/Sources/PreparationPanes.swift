@@ -264,8 +264,8 @@ struct ListingPane: View {
 
     private var notesCard: some View {
         WorkCard(title: "審査メモ") {
-            Text("目的と主要操作の手順を記入します。パスワードはApp Store Connectへ直接入力してください。")
-                .foregroundStyle(Color.subtle)
+            Text("目的と主要操作の手順を記入します。パスワードはApp Store Connectへ直接入力してください。見本にあるテスト用アカウントのユーザ名とパスワードの欄も、ここには書きません。")
+                .foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: notes)
                 .font(.body)
                 .frame(minHeight: 82)
@@ -330,10 +330,10 @@ struct ListingPane: View {
 
     private var actions: some View {
         HStack {
-            Button(report == nil ? "掲載情報を検査" : "掲載情報を再検査") { inspect() }
+            Button(report == nil ? "掲載情報を点検" : "掲載情報を再点検") { inspect() }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                 .disabled(savingAudit || !project.phase.editable)
-            if savingAudit { ProgressView().controlSize(.small).accessibilityLabel("掲載情報を検査中") }
+            if savingAudit { ProgressView().controlSize(.small).accessibilityLabel("掲載情報を点検中") }
         }
     }
 
@@ -343,7 +343,7 @@ struct ListingPane: View {
             WorkNotice(text: report.blocked ? "提出前に直す指摘があります。" : "掲載文の静的点検に重大な指摘はありません。",
                        symbol: report.blocked ? "exclamationmark.triangle" : "checkmark.circle",
                        shade: report.blocked ? .orange : .green)
-            WorkDetails(title: "検査範囲と日時") {
+            WorkDetails(title: "点検の範囲と日時") {
                 Text("URLが開けるか・画像・実際の掲載内容は「ストアの画面と比べる」で確認します。")
                 Text(report.checkedAt.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption).foregroundStyle(Color.subtle)
@@ -360,7 +360,7 @@ struct ListingPane: View {
                 }
             }
         } else if issue == nil && !savingAudit {
-            Text("この言語の原稿は未検査です。")
+            Text("この言語の原稿は、まだ点検していません。")
                 .font(.callout).foregroundStyle(Color.subtle)
         }
     }

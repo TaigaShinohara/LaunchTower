@@ -42,6 +42,22 @@ class PrivacyTextTest(unittest.TestCase):
         for part in ("person", "example", "1234"):
             self.assertNotIn(part, message)
 
+    def test_the_refusal_says_what_shape_is_refused_and_how_to_write_it(self):
+        for sample, kind, hint in (("QA pass: 全画面を確認", "secret", "文で書く"), ("注文番号 0312-345-678", "phone", "電話番号に見える"),
+                                   ("サポートURL https://example.com/support を確認", "url", "画面の名前"),
+                                   ("person@example.com", "email", "アドレスの形")):
+            with self.subTest(sample=sample):
+                found = privacy_text.kinds(sample)
+                self.assertIn(kind, found)
+                message = privacy_text.refusal(found, "メモ")
+                self.assertIn(hint, message)
+                self.assertIn("書き直す", message)
+                # Fixed sentences only: nothing of what was typed comes back.
+                for part in ("全画面", "0312", "345-678", "example.com", "person", "注文番号 0"):
+                    self.assertNotIn(part, message)
+        # The examples in the sentence are written so that the sentence itself would pass.
+        self.assertEqual((), privacy_text.kinds("パスワードの入力欄を直した"))
+
     def test_long_runs_take_linear_time(self):
         n = 200_000
         for text in ("a" * n, "a." * (n // 2), "0" * n, "a@" * (n // 2), "a at " * (n // 5), "www." * (n // 4),

@@ -175,7 +175,7 @@ class Client:
         else:
             raise StoreError("案件に紐づくストア認証を既存の認証ランナーから渡すか、"
                              f"{appleauth.KEY_ID_ENV}・{appleauth.ISSUER_ENV}・{appleauth.KEY_CONTENT_ENV} を環境変数で渡すか、"
-                             f"APIキー(AuthKey_<キーID>.p8)を {appleauth.KEY_PATH_ENV} で指定してください。")
+                             f"APIキー(AuthKey_<キーID>.p8)を {appleauth.KEY_PATH_ENV} で指定してください。" + appleauth.LAUNCH_ENV_NOTE)
 
     @property
     def token(self):
@@ -371,10 +371,14 @@ def apple_storefront(app, bundle, platform, region):
     return {"region": region, "state": "observed", "version": version, "url": row["trackViewUrl"]}
 
 
+# What to do when a store ID is not registered: the command that lists the missing ones and where each is read.
+STORE_IDS_NEXT = "ストア側のIDを登録すると進めます（`store-ids <アプリID>` が、足りないIDと確かめる場所を表示します）。"
+
+
 class Apple:
     def __init__(self, target):
         if not target.get("store_id"):
-            raise StoreError("App Store ConnectのアプリIDを登録してください。")
+            raise StoreError("App Store ConnectのアプリIDを登録してください。" + STORE_IDS_NEXT)
         self.target = target
         self.client = Client("https://api.appstoreconnect.apple.com", target)
         self.app = target["store_id"]
@@ -1116,7 +1120,8 @@ class Google:
 
     def __init__(self, target):
         if target.get("store_id") != target["bundle"] or not target.get("provider"):
-            raise StoreError("Play Consoleのアカウントとアプリの登録を照合してください。")
+            raise StoreError("Play Consoleのアカウントとアプリの登録を照合してください。Play Console の開発者IDなどが未登録か、"
+                             "登録したアプリのIDと合っていません。" + STORE_IDS_NEXT)
         self.client = Client("https://androidpublisher.googleapis.com", target)
         self.app = target["bundle"]
 

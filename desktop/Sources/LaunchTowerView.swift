@@ -23,6 +23,14 @@ struct Flight: Decodable, Sendable {
             title.split(separator: "（", maxSplits: 1).first.map(String.init) ?? title
         }
 
+        /// 括弧の中の、ふつうの言葉の補足（「機体（ビルド）」なら「ビルド」）。狭い幅では系統名の下の行に出す。
+        var plainNote: String {
+            let parts = title.split(separator: "（", maxSplits: 1)
+            guard parts.count == 2 else { return "" }
+            let note = String(parts[1])
+            return note.hasSuffix("）") ? String(note.dropLast()) : note
+        }
+
         var symbol: String {
             ["complete": "checkmark.circle.fill", "partial": "circle.lefthalf.filled", "pending": "circle.dashed",
              "blocked": "exclamationmark.triangle.fill"][status] ?? "minus"
@@ -71,6 +79,8 @@ struct LaunchTowerView: View {
     let flight: Flight
     let key: String
     let workspace: URL
+    /// 打ち上げ成功の見出しと理由を出さない。同じ文を題名が言っている画面（シンプル表示）で使う。
+    var wordless = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var onPad = false
 
@@ -80,23 +90,32 @@ struct LaunchTowerView: View {
                 .frame(width: 150, height: 200)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Label(flight.headline, systemImage: flight.symbol)
-                    .font(.title3.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                if flight.state == "launched" {
+                let silent = wordless && flight.state == "launched"
+                if !silent {
+                    Label(flight.headline, systemImage: flight.symbol)
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if flight.state == "launched", !silent {
                     // 公開後は現在の確認状況を系統の一覧で並べず、公開時の事実と分けて伝える。
                     Text(flight.reason).font(.callout).foregroundStyle(Color.subtle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(flight.state == "launched" ? [] : flight.systems.filter { $0.statusLabel != "対象外" }) { system in
-                    HStack(spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: system.symbol)
                             .foregroundStyle(system.status == "blocked" ? Color.warning : Color.subtle)
                             .frame(width: 18)
-                        // 幅が足りないときは補足ごと省き、「機体／（ビルド）」のような途中の折り返しを出さない。
+                        // 幅が足りないときは、ふつうの言葉の補足を下の行へ移す。消さない。「機体／（ビルド）」のような途中の折り返しも出さない。
                         ViewThatFits(in: .horizontal) {
                             Text(system.title)
-                            Text(system.shortTitle).lineLimit(1)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(system.shortTitle).lineLimit(1)
+                                if !system.plainNote.isEmpty {
+                                    Text(system.plainNote).font(.caption).foregroundStyle(Color.subtle)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
                         }
                         .help(system.title)
                         .accessibilityLabel(system.title)

@@ -5,10 +5,11 @@ from pathlib import Path
 
 from assets import PLAY_COUNTS, SLOTS
 from builds import digest
-from intake import APP_DECLARATIONS, CODE_LISTS, code_list, declaration_questions, identity as intake_identity
+from intake import (
+    APP_DECLARATIONS, CODE_LISTS, CONTROL_REFUSAL, code_list, declaration_questions, has_control, identity as intake_identity)
 from lazy import LazyModule
 from ledger import (
-    absolute, encoded, fields_only, fingerprint, manifest_path, read_json, save_config, saved_setting, token)
+    absolute, encoded, fields_needed, fields_only, fingerprint, manifest_path, read_json, save_config, saved_setting, token)
 from readings import link_filled_ids
 
 build_settings = LazyModule("build_settings")
@@ -40,19 +41,27 @@ def valid_declaration(item, value):
     return value in {option["value"] for option in item["options"]} - {"pending"}
 
 
+NOT_AN_OBJECT = "設定は、JSONのオブジェクト（{ から } まで）で書いてください。"
+
+
 def profile_from(source, profile=None):
     if profile is None:
         profile = read_json(source)
+    if not isinstance(profile, dict):
+        raise ValueError(NOT_AN_OBJECT)
     fields_only(profile, "id name repo targets")
+    fields_needed(profile, "id name repo targets", "アプリの設定")
     token(profile["id"])
     if not isinstance(profile["name"], str) or not profile["name"].strip():
         raise ValueError("アプリ名を入力してください。")
     profile["repo"] = absolute(source.parent, profile["repo"])
     if not profile["repo"] or not Path(profile["repo"]).is_dir():
         raise ValueError("リポジトリの場所を確認してください。")
-    if not profile["targets"] or profile["targets"].keys() - STORES.keys():
+    if not isinstance(profile["targets"], dict) or not profile["targets"] or profile["targets"].keys() - STORES.keys():
         raise ValueError("ストアの対象を登録してください。")
     for platform, target in profile["targets"].items():
+        if isinstance(target, dict):
+            fields_needed(target, "bundle build_method", f"アプリの設定の targets.{platform} ")
         fields_only(target, "bundle store_id provider auth_env team_id signer_sha256 build_method build_command preflight qa_command capture_command project workspace scheme archive export_options export_path gradle_task bundletool java_home required_entries slots locales placement_groups play_staging issuer_id transporter_key_id privacy_manifest_sources qa_required play_console_developer_id play_console_app_id default_language app_type price_type public_pages public_pages_status public_pages_connect tester_plan tester_count tester_emails contact_public contact_private contact_ready listing_copy listing_languages listing_tone distribution distribution_countries declarations sku categories copyright_holder base_territory products play_account")
         problem = bundle_problem(target["bundle"], [platform])
         if problem:
@@ -115,8 +124,10 @@ def profile_from(source, profile=None):
                 or any(not isinstance(item, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", item) for item in categories)):
             raise ValueError("カテゴリは PRODUCTIVITY のようなIDを、主・副の順に2つまで指定してください。")
         holder = target.get("copyright_holder", "")
-        if not isinstance(holder, str) or len(holder) > 100 or any(not c.isprintable() for c in holder):
+        if not isinstance(holder, str) or len(holder) > 100:
             raise ValueError("著作権表示の権利者名は100文字以内で指定してください。")
+        if has_control(holder):
+            raise ValueError(f"著作権表示の権利者名に、{CONTROL_REFUSAL}")
         locales = target.get("locales", ["ja"])
         if not isinstance(locales, list) or not locales or len(set(locales)) != len(locales):
             raise ValueError("掲載言語を確認してください。")
@@ -201,6 +212,60 @@ def another_app(existing, profile, *, strict=True):
     return (other_folder or other_bundle) if strict else (other_folder and other_bundle)
 
 
+# 一緒に答える質問の組。先頭の質問を今回答えていないときだけ、組ごと保存済みの値を残す。
+CARRY_GROUPS = (("tester_plan", "tester_count", "tester_emails"), ("listing_copy", "listing_languages", "listing_tone"),
+                ("contact_public", "contact_private", "contact_ready"), ("distribution", "distribution_countries"),
+                ("public_pages", "public_pages_status", "public_pages_connect"))
+# 追加の前に必ず聞く質問から決まる項目。今回の回答に無いのは「無い」と答えたからなので、引き継がない。
+NOT_CARRIED = ("platform", "ids_filled", "products", "base_territory")
+# ビルドの方式ごとの設定。方式を変えた回答には、前の方式の設定を付けない。
+BUILD_KEYS = ("build_command", "preflight", "project", "workspace", "scheme", "archive", "export_options", "export_path", "gradle_task")
+
+
+# 追加の質問のキー → その答えが入る組の先頭。Launch Towerの既定を採用しただけの答えは、決めてあった値に勝たない。
+DEFAULTED_GROUPS = {"distribution": "distribution", "pages_place": "public_pages"}
+
+
+def carry_registered(saved, profile, defaulted=()):
+    """The profile `start` built from its answers, with what was added to the same app after it was registered: store IDs,
+    build settings, the account kind, and the answers and declarations given later. An answer given this time wins; only
+    what these answers do not hold is taken from the saved profile. An answer that is only Launch Tower's own default
+    (`defaulted`, the question keys) is not one given this time. Returns the profile and what was kept
+    (`platform.key`). `register` itself replaces a profile as written: it is also how a profile is edited."""
+    merged, kept = json.loads(json.dumps(profile)), []
+    grouped = {key for group in CARRY_GROUPS for key in group}
+    not_given = {DEFAULTED_GROUPS[key] for key in defaulted if key in DEFAULTED_GROUPS}
+    for platform, target in merged["targets"].items():
+        old = saved.get("targets", {}).get(platform)
+        if not isinstance(old, dict) or old.get("bundle") != target.get("bundle"):
+            continue
+        for group in CARRY_GROUPS:
+            if ((guide.is_open(group[0], target.get(group[0])) or group[0] in not_given)
+                    and not guide.is_open(group[0], old.get(group[0]))):
+                for key in group:
+                    target.pop(key, None)
+                    if key in old:
+                        target[key] = old[key]
+                        kept.append(f"{platform}.{key}")
+        same_method = old.get("build_method") == target.get("build_method")
+        for key, value in old.items():
+            if (key in target or key in grouped or key in NOT_CARRIED or key == "declarations"
+                    or key in BUILD_KEYS and not same_method):
+                continue
+            target[key] = value
+            kept.append(f"{platform}.{key}")
+        declared = {**old.get("declarations", {}), **target.get("declarations", {})}
+        if declared.get("data") in ("local", "user_directed"):
+            # 送らないと答えた今回の回答に、前の「送るデータの種類」を付けない。
+            for key in ("data_types", "tracking"):
+                if key not in target.get("declarations", {}):
+                    declared.pop(key, None)
+        kept += [f"{platform}.declarations.{key}" for key in declared if key not in target.get("declarations", {})]
+        if declared:
+            target["declarations"] = declared
+    return merged, kept
+
+
 def internal_id_taken(db, folder, app, profile):
     """Who already uses this internal ID, when it is not this app: a registered app, or the files another app's
     `start --finish` wrote and never registered (only a different folder counts there: the same folder is this
@@ -258,8 +323,8 @@ def start_files(folder, draft):
 def check_start_files(folder, draft, confirmation):
     files, review = start_files(folder, draft)
     if review.get("file_token") != confirmation:
-        raise ValueError("設定ファイルが変わりました。start で差分を再表示し、ファイルを確認後に "
-                         "--confirm-files <file_token> を付けてください。")
+        raise guide.FilesChanged("設定ファイルが変わりました。start で差分を再表示し、ファイルを確認後に "
+                                 "--confirm-files <file_token> を付けてください。")
     return files
 
 
@@ -285,8 +350,8 @@ def open_start_drafts(db):
 
 def refuse_taken_id(db, folder, app, profile):
     if taken := internal_id_taken(db, folder, app, profile):
-        raise ValueError(f"内部ID「{app}」は、{taken}が使っています。上書きしないよう止めました。"
-                         "`start --id <別のID>` で別の内部IDを選んでから、もう一度実行してください（内部IDはストアには出ません。go でも --id が使えます）。")
+        raise ValueError(f"管理名「{app}」は、{taken}が使っています。上書きしないよう止めました。"
+                         "`start --id <別の管理名>` で別の管理名を選んでから、もう一度実行してください（管理名はストアには出ません。go でも --id が使えます）。")
 
 
 def save_targets(folder, db, app, profile, updated):
@@ -311,8 +376,10 @@ def settings_by_hand(profile, values):
         if not isinstance(given, dict) or not given or given.keys() - set(allowed):
             raise ValueError(f"{platform}に指定できる項目は {', '.join(allowed)} です。IDや証明書は store-ids で登録します。")
         for key, value in given.items():
-            if not isinstance(value, str) or not value.strip() or len(value) > 400 or not value.isprintable():
+            if not isinstance(value, str) or not value.strip() or len(value) > 400:
                 raise ValueError("値の形式を確認してください。")
+            if has_control(value):
+                raise ValueError(f"{key} に、{CONTROL_REFUSAL}")
             if key == "gradle_task" and not build_settings.TASK.match(value):
                 raise ValueError("gradle_task は :app:bundleRelease のような、AABを作るタスクを指定してください。")
             if key in ("project", "workspace", "export_options") and not Path(absolute(profile["repo"], value)).exists():

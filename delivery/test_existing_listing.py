@@ -108,6 +108,43 @@ class ListingTests(Case):
         self.assertNotIn("ja/keywords.txt", filled)  # no such file in this listing
         self.assertEqual({}, self.fill())
 
+    def test_review_notes_with_a_contact_or_a_sign_in_are_not_copied_and_the_reason_is_said(self):
+        for body in ("Contact: reviewer@example.com", "Call +81 90-1234-5678 if it fails.", "Demo user: demo\nPassword: abc12345"):
+            with self.subTest(body=body):
+                self.write("store/review.md", f"# 下書き\n\n## App Review Information\n\n{body}\n")
+                trace, held = [], []
+                done = existing_listing.fill(self.repo, "ios", ["ja", "en-US"], self.listing, trace, held)
+                self.assertNotIn("review_information/notes.txt", [row["file"] for row in done])
+                self.assertEqual("", self.text("review_information/notes.txt"))
+                (row,) = held
+                self.assertEqual(("review_information/notes.txt", "store/review.md"), (row["file"], row["from"]))
+                (line,) = [line for line in trace if "写さず保留" in line]
+                self.assertIn(row["kinds"], line)
+                # The reason names the kind and the place, never the value.
+                for value in ("reviewer@example.com", "90-1234-5678", "abc12345"):
+                    self.assertNotIn(value, line + str(held))
+
+    def test_review_notes_with_only_a_url_are_copied_as_before(self):
+        self.write("store/review.md", "# 下書き\n\n## App Review Information\n\nOpen https://example.com/demo and tap Start.\n")
+        held = []
+        done = existing_listing.fill(self.repo, "ios", ["ja", "en-US"], self.listing, None, held)
+        self.assertIn("review_information/notes.txt", [row["file"] for row in done])
+        self.assertEqual("Open https://example.com/demo and tap Start.", self.text("review_information/notes.txt"))
+        self.assertEqual([], held)
+
+    def test_one_held_section_holds_the_whole_file_and_a_filled_file_is_not_reported(self):
+        self.write("store/review.md", "# 下書き\n\n## App Review Information\n\nOpen the app.\n")
+        self.write("docs/submit.md", "# 手控え\n\n## App Review Information\n\nPassword: abc12345\n")
+        held = []
+        self.assertNotIn("review_information/notes.txt", [row["file"] for row in existing_listing.fill(
+            self.repo, "ios", ["ja", "en-US"], self.listing, None, held)])
+        self.assertEqual(1, len(held))
+        (self.listing / "review_information/notes.txt").write_text("Mine")
+        held = []
+        existing_listing.fill(self.repo, "ios", ["ja", "en-US"], self.listing, None, held)
+        self.assertEqual([], held)
+        self.assertEqual("Mine", self.text("review_information/notes.txt"))
+
     def test_two_places_that_disagree_fill_nothing(self):
         self.write("fastlane/metadata/ja/name.txt", "A")
         self.assertEqual("A", existing_listing.find(self.repo, "ios", ["ja"])["ja/name.txt"][0])

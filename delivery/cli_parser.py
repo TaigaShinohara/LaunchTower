@@ -61,6 +61,9 @@ def build_parser():
     sessions = first.add_mutually_exclusive_group()
     sessions.add_argument("--new-draft", action="store_true", help="今の回答を残して別のアプリを始める")
     sessions.add_argument("--resume-draft", help="保存した下書きのIDを指定して再開する")
+    sessions.add_argument("--discard-draft", help="別に残してある途中の回答のID（start の drafts の id）を指定して消す。まず消す対象を表示するだけで、"
+                          "--confirm-discard に同じIDを渡したときに消す。使用中の回答と追加済みのアプリは対象外。ファイルは消さない")
+    first.add_argument("--confirm-discard", help="--discard-draft で表示した対象を消す。同じIDを渡す。元に戻せない")
     first.add_argument("--revision", help="画面を表示した時の draft_revision")
     first.add_argument("--proposal-token", help="確認した推奨値の proposal_fingerprint")
     first.add_argument("--confirm-files", help="手編集を確認した時の file_token")
@@ -78,7 +81,7 @@ def build_parser():
     first.add_argument("--screen", action="store_true", help="画面の表示に使う項目だけを返す（手順・環境確認などを省いて速くする）")
     first.add_argument("--finish", action="store_true", help="回答から登録用の設定ファイルを作る（登録はしない）")
     first.add_argument("--register", action="store_true", help="確認した設定ファイルをこの端末の案件として登録する（ストアには何も送らない）")
-    first.add_argument("--id", dest="app_id", help="内部IDを指定する。名前から作ったIDを別のアプリがすでに使っているときに使う（ストアには出ない）")
+    first.add_argument("--id", dest="app_id", help="管理名（内部ID）を指定する。名前から作った管理名を別のアプリがすでに使っているときに使う（ストアには出ない）")
     chrome = commands.add_parser("chrome-trial", help="Chrome ウェブストア初回登録のローカル試運転（送信なし）")
     chrome.add_argument("repo", type=Path)
     chrome.add_argument("archive", type=Path)
@@ -103,9 +106,9 @@ def build_parser():
     going.add_argument("target", help="アプリのフォルダ、または登録済みのアプリID")
     going.add_argument("--accept", help="本人が見て了承した確認票の確認値（confirmation）")
     going.add_argument("--answers-json", help="確認票の質問への答えと、推奨値から直す項目をJSONで指定する")
-    going.add_argument("--id", dest="app_id", help="内部IDを指定する（ストアには出ない）")
+    going.add_argument("--id", dest="app_id", help="管理名（内部ID）を指定する（ストアには出ない）")
     going.add_argument("--no-build", action="store_true", help="ローカルビルドをしない")
-    going.add_argument("--wait", type=int, choices=range(0, 121), metavar="分", help="別のビルドやメモリ不足が収まるのを待つ上限（0〜120分、既定は10分）。過ぎたら理由を示して先へ進む")
+    going.add_argument("--wait", type=int, metavar="分", help="別のビルドやメモリ不足が収まるのを待つ上限（0〜120分、既定は10分）。過ぎたら理由を示して先へ進む")
     going.add_argument("--to-store", action="store_true", help=GO_STORE_HELP)
     going.add_argument("--draft-only", action="store_true", help="--to-store と併用し、承認済みでも審査に提出しない")
     going.add_argument("--only-release", help="確認した一覧のうち再点検する1版。提出には使用不可")
@@ -237,6 +240,11 @@ def build_parser():
     langs.add_argument("--platform", choices=("android", "ios", "macos"), help="この対象だけを変える。省略すると、そのアプリの全対象")
     langs.add_argument("--add", action="append", default=[], metavar="言語", help="足す言語（ja・en-US・ja-JP など、どちらのストアの書き方でもよい）。複数回指定可")
     langs.add_argument("--remove", action="append", default=[], metavar="言語", help="外す言語。複数回指定可。先頭（既定の言語）は外せない")
+    moved = commands.add_parser("move-app", help="アプリのフォルダを移動・改名したあと、登録済みのアプリに新しい場所を教える（登録した内容と記録は残る）。"
+                                "--confirm なしでは保存せず、変わる内容と確認値（confirmation）を返す")
+    moved.add_argument("app", help="アプリID（プロファイルのid）")
+    moved.add_argument("--repo", type=Path, required=True, help="アプリのフォルダのいまの場所")
+    moved.add_argument("--confirm", metavar="確認値", help="--confirm なしの実行が返した確認値。本人が場所を確かめた後にだけ渡す")
     kind = commands.add_parser("play-account", help="Google Playの開発者アカウントの種類（個人・組織）を登録済みアプリに足し、組織限定の申告との突き合わせを表示する")
     kind.add_argument("app", help="アプリID（プロファイルのid）")
     kind.add_argument("--set", choices=("none", "organization", "personal"), help="種類を保存する。省略すると現在の登録と判定だけ表示")
@@ -359,23 +367,43 @@ def build_parser():
     standing_choice = standing_parser.add_mutually_exclusive_group()
     standing_choice.add_argument("--grant", metavar="CONFIRMATION", help="表示した文面と条件を本人が承認したあとに、その確認値で有効にする")
     standing_choice.add_argument("--revoke", action="store_true", help="事前承認を取り消す")
+    words = {
+        "check": "対象の版のソースと掲載原稿を点検して、状態を返す（ストアには何も送らない）",
+        "build": "対象の版の署名済みのビルドを作る",
+        "prepare": "点検して状態を返す。IDを省くと、進行中のすべての版を点検する",
+        "status": "対象の版の状態と次の一手を返す（読み取りだけ）",
+        "store-status": "ストアに照会して、対象の版の状態を読む（書き込まない）",
+        "submit": "審査に提出する。引数なしでは送信せず、内容と確認値（confirmation）を返す。送信には、この版への本人の承認が要る",
+        "publish": "審査を通過した版を公開する。引数なしでは公開せず、内容と確認値（confirmation）を返す。公開には、この版への本人の承認が要る",
+        "verify-publication": "公開されたことをストアの公開情報で確かめて記録する",
+        "attest": "本人やエージェントが確かめた項目の結果を、根拠と一緒に記録する",
+        "qa": "登録済みのQAコマンドを、対象の版のビルドで実行して記録する",
+        "capture": "登録済みの撮影コマンドを実行する",
+        "review-draft": "App Store Connect の審査用の下書きに対象の版を入れる（審査には提出しない）",
+        "draft": "掲載の下書きをストアに保存し、読み戻して確かめる（審査には提出しない）",
+        "upload-build": "書き出したビルドを App Store Connect に送り、対象の版に結び付いたことを確かめる",
+    }
     for name in ("check", "build", "prepare", "status", "store-status", "submit", "publish", "verify-publication",
                  "attest", "qa", "capture", "review-draft", "draft", "upload-build"):
-        command = commands.add_parser(name)
-        command.add_argument("id", nargs="?" if name == "prepare" else None)
+        command = commands.add_parser(name, help=words[name], description=words[name])
+        command.add_argument("id", nargs="?" if name == "prepare" else None, help="版のID（`list` で確かめられる）")
         if name in ("submit", "publish"):
             permission = command.add_mutually_exclusive_group()
-            permission.add_argument("--approve")
+            permission.add_argument("--approve", metavar="CONFIRMATION",
+                                    help="引数なしの実行が返した確認値（confirmation）。本人がその内容を見て承認した後にだけ渡す")
             permission.add_argument("--save-approval", help="確認済みの操作を保存する。ストアには送信しない")
             permission.add_argument("--use-approval", action="store_true", help="同じ影響範囲の保存済み承認で実行する")
+            permission.add_argument("--withdraw-approval", action="store_true",
+                                    help="保存した承認を取り消す。ストアには送信しない（すでに送った操作は取り消されない）")
         if name == "draft":
             command.add_argument("--discard-edit", action="store_true",
                                  help="Google Playの未確定の編集を捨てるだけ（commitしていないので公開中の内容は変わらない）")
         if name == "attest":
             command.add_argument("check", choices=[*MANUAL, "publication", "declaration_plan"])
-            command.add_argument("--outcome", default="pass", choices=("pass", "blocked"))
-            command.add_argument("--note", required=True)
-            command.add_argument("--region", action="append")
+            command.add_argument("--outcome", default="pass", choices=("pass", "blocked"),
+                                 help="確かめた結果。省くと pass（問題なし）。問題があれば blocked")
+            command.add_argument("--note", required=True, help="確かめた方法と根拠。連絡先や認証情報は書かない")
+            command.add_argument("--region", action="append", help="公開を確かめた国（二文字の地域コード。複数可）")
             command.add_argument("--region-state", choices=("confirmed", "waiting", "unavailable"),
                                  help="公開確認で指定した国の入手状況。反映待ち、確認不能も記録できます")
     return parser

@@ -64,7 +64,7 @@ struct Journey: Decodable, Sendable {
     }
 
     static func ownerLabel(_ owner: String?) -> String {
-        ["ai": "AI", "operator": "あなたかAIエージェント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner ?? ""] ?? ""
+        ["ai": "AI", "operator": "あなたかAIアシスタント", "tester": "テスター", "owner": "あなた", "store": "ストア"][owner ?? ""] ?? ""
     }
 
     func place(_ stage: Stage) -> String {
@@ -110,6 +110,7 @@ struct JourneyActivity: Equatable {
             let action = command == "submit" ? "審査への提出" : "本番公開"
             if arguments.contains("--approve") || arguments.contains("--use-approval") { return action }
             if arguments.contains("--save-approval") { return "承認の保存" }
+            if arguments.contains("--withdraw-approval") { return "承認の取り消し" }
             return command == "submit" ? "審査に提出する内容の確認" : "本番公開の内容確認"
         }
         if ["resume", "preflight"].contains(command), arguments.contains("--store") { return "ストアの読み取り照会" }
@@ -206,7 +207,7 @@ struct JourneyRail: View {
 
     private func row(_ stage: Journey.Stage, in journey: Journey) -> some View {
         let here = stage.key == journey.current
-        // 完了した段階は目立たせない。今いる段階が完了表示でも、そこは通常の濃さにする。
+        // 完了した段階は補足色で弱める（透明度では弱めない。読める濃さを保つ）。今いる段階が完了表示でも、そこは通常の濃さにする。
         let finished = stage.state == "done" && !here && !stage.flagged
         return HStack(spacing: 8) {
             Image(systemName: stage.flagged ? "exclamationmark.circle" : stage.symbol)
@@ -228,8 +229,6 @@ struct JourneyRail: View {
             }
             Spacer(minLength: 0)
         }
-        // 完了した段階は、文字も記号もまとめて薄くする。
-        .opacity(finished ? 0.4 : 1)
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
         .background(stage.key == clicked ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))

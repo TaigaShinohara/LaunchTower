@@ -282,7 +282,10 @@ class ResubmissionTests(unittest.TestCase):
             execute(self.folder, self.db, argparse.Namespace(command="review-draft", id=self.release["id"]))
         self.record(guideline="2.1", fixed="直した。")
         with patch("stores.Apple", return_value=self.apple), patch("launchtower.snapshot", return_value=({"checks": []}, {"storefront": "s"})):
-            self.assertEqual({"draft": "s1"}, execute(self.folder, self.db, argparse.Namespace(command="review-draft", id=self.release["id"])))
+            added = execute(self.folder, self.db, argparse.Namespace(command="review-draft", id=self.release["id"]))
+            self.assertEqual("s1", added["draft"])
+            # The answer also says in a sentence that nothing was submitted.
+            self.assertIn("審査への提出はしていません", added["message"])
 
     def test_a_rebuilt_version_uses_the_notes_of_the_rejected_build(self):
         self.returned()

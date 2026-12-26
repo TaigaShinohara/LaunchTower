@@ -55,6 +55,9 @@ final class LaunchTowerBridge: @unchecked Sendable {
         var timeLimitOverride: TimeInterval?
         /// 応答を待つ間に「中止」を確かめる間隔。
         var cancelPollInterval: TimeInterval = 0.2
+        /// 起動の合図が来なかったときに、Apple の開発ツールがあるかを確かめるコマンド。終了コードが 0 以外なら「入っていない」。
+        /// 空にすると確かめない。
+        var toolsProbe = ["/usr/bin/xcode-select", "-p"]
     }
 
     struct Snapshot: Equatable, Sendable {
@@ -107,6 +110,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
     /// 表示だけだが、承認の有無を取り違えないよう、どちらも書き込みとして扱う。
     static func writesToStore(_ arguments: [String]) -> Bool {
         let command = arguments.first ?? ""
+        // 保存した承認の取り消しは、台帳だけを変える。ストアには何も送らない。
+        if ["submit", "publish"].contains(command), arguments.contains("--withdraw-approval") { return false }
         if ["submit", "publish", "upload-build", "draft", "review-draft", "review-signin", "review-contact"].contains(command) {
             return true
         }
@@ -114,6 +119,29 @@ final class LaunchTowerBridge: @unchecked Sendable {
         if command == "resume" { return arguments.contains("--run") }
         if command == "go" { return arguments.contains("--to-store") }
         return false
+    }
+
+    /// アプリを終了しても裏で最後まで続く、本人が始めた作業（ビルド・点検・撮影・ストアへの送信など）。
+    /// 一覧や状況を読むだけの呼び出しは含めない（終了の確認を、読み取りのたびに出さない）。
+    static func continuesAfterQuit(_ arguments: [String]) -> Bool {
+        if writesToStore(arguments) { return true }
+        let command = arguments.first ?? ""
+        if command == "resume" { return arguments.contains("--prepare") }
+        return ["build", "qa", "capture", "go", "prepare", "check"].contains(command)
+    }
+
+    /// 終了の前に知らせる、実行中の作業。
+    struct RunningWork: Equatable, Sendable {
+        var count = 0
+        var writesToStore = false
+    }
+
+    /// いま実行中の作業（`continuesAfterQuit` に当たる呼び出し）。なければ count は 0。
+    func runningWork() -> RunningWork {
+        lock.lock()
+        defer { lock.unlock() }
+        let work = inFlight.values.filter(Self.continuesAfterQuit)
+        return RunningWork(count: work.count, writesToStore: work.contains(where: Self.writesToStore))
     }
 
     /// 結果が分からないときの言葉。ストアに書くコマンドでは「結果不明」とし、やり直しではなく照会を勧める。
@@ -134,8 +162,9 @@ final class LaunchTowerBridge: @unchecked Sendable {
     }
 
     private static func unknownAnswer(_ reason: UnknownReason, _ arguments: [String], _ limit: TimeInterval,
-                                      errors: ErrorOutput) -> Data {
-        errorAnswer(unknownOutcomeMessage(reason, arguments: arguments, limit: limit) + errors.note(), outcome: "unknown")
+                                      errors: ErrorOutput, extra: [String: String] = [:]) -> Data {
+        errorAnswer(unknownOutcomeMessage(reason, arguments: arguments, limit: limit) + errors.note(extra: extra),
+                    outcome: "unknown")
     }
 
     private struct Key: Hashable {
@@ -149,6 +178,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
         case timedOut
         case tooLarge
         case cancelled
+        case toolsMissing
     }
 
     private let settings: Settings
@@ -157,6 +187,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
     private var oneShotUntil: [Key: Date] = [:]
     private var generation = 0
     private var counts = Snapshot()
+    /// 実行中の呼び出しと、その引数。応答を返すときに必ず外す。
+    private var inFlight: [UUID: [String]] = [:]
     private var observer: NSObjectProtocol?
 
     init(settings: Settings = Settings()) {
@@ -175,12 +207,26 @@ final class LaunchTowerBridge: @unchecked Sendable {
     /// `launchtower.py --workspace <workspace> <arguments>` の応答（JSON 1つ）を返す。
     /// 応答が途切れたとき、上限時間を過ぎたとき、`control` で中止したときは、`error` と `"outcome": "unknown"` を持つ
     /// JSON を返す。単発の起動が何も返さなかったときも同じ（原因は分からないので、挙げない）。
-    /// 例外を投げるのは、配信エンジンを起動できなかったとき（処理は実行されていない）だけ。
+    /// 例外を投げるのは、配信エンジンを起動できなかったとき（処理は実行されていない）だけ。起動の合図が来ず、
+    /// Apple の開発ツールが入っていないと確かめられたときも、ここに入る。
     /// `onProgress` を渡すと、長い処理のどの部分が始まったかを、応答の前に受け取る（工程の名前と、対象のバージョン）。
     /// 知らせが来るのは常駐ワーカーで実行したときだけで、来なくても応答は変わらない。呼び出したスレッドで呼ばれる。
+    /// `oneRunEnvironment` は、この1回だけ配信エンジンに渡す値（公開ページに載せる連絡先など、引数やファイルに書かないもの）。
+    /// 渡したときは常駐ワーカーを使わず、単発で起動する（ワーカーの環境に残さない）。値は保存せず、実行中の一覧にも
+    /// 入れず、失敗の表示でも伏せる。
     func call(script: String, workspace: String, arguments: [String], control: LaunchTowerCallControl? = nil,
+              oneRunEnvironment: [String: String] = [:],
               onProgress: ((_ stage: String, _ release: String?) -> Void)? = nil) throws -> Data {
         let key = Key(script: script, workspace: workspace)
+        let ticket = UUID()
+        lock.lock()
+        inFlight[ticket] = arguments
+        lock.unlock()
+        defer {
+            lock.lock()
+            inFlight[ticket] = nil
+            lock.unlock()
+        }
         var body: [String: Any] = ["args": arguments]
         if onProgress != nil { body["progress"] = true }
         var request = try JSONSerialization.data(withJSONObject: body)
@@ -189,6 +235,9 @@ final class LaunchTowerBridge: @unchecked Sendable {
         let deadline = Date().addingTimeInterval(limit)
         if control?.isCancelled == true {
             return Self.errorAnswer("処理を中止しました。まだ何も実行していません。")
+        }
+        if !oneRunEnvironment.isEmpty {
+            return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control, extra: oneRunEnvironment)
         }
         if usesOneShot(key) {
             return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control)
@@ -199,6 +248,10 @@ final class LaunchTowerBridge: @unchecked Sendable {
             do {
                 worker = try checkout(key)
             } catch {
+                // 合図が来なかった時点では、要求を何も渡していない。開発ツールが入っていない Mac では /usr/bin/python3 が
+                // 代理の実行ファイルで、何も実行せずに終わる。単発で同じことを繰り返さず、起動できなかったと伝える
+                // （呼び出し側が、入れ方の案内とボタンを出す）。
+                if developerToolsMissing() { throw Failure.toolsMissing }
                 startOneShotPeriod(key)
                 return try runOneShot(key, arguments, deadline: deadline, limit: limit, control: control)
             }
@@ -328,6 +381,21 @@ final class LaunchTowerBridge: @unchecked Sendable {
         if removed { worker.retire(grace: settings.exitGrace) }
     }
 
+    /// Apple の開発ツール（Xcode かコマンドライン・デベロッパ・ツール）が入っていないと確かなときだけ true。
+    /// 確かめられなかったときは false（入っていないとは言わない）。
+    private func developerToolsMissing() -> Bool {
+        guard let tool = settings.toolsProbe.first else { return false }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = Array(settings.toolsProbe.dropFirst())
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        return process.terminationReason == .exit && process.terminationStatus != 0
+    }
+
     private func usesOneShot(_ key: Key) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -374,7 +442,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
         }
 
         /// 失敗の言葉の後ろに付ける文。標準エラーに何も出ていなければ空。
-        func note() -> String {
+        /// `extra` は、その呼び出しだけに渡した値。アプリ自身の環境と同じように伏せる。
+        func note(extra: [String: String] = [:]) -> String {
             guard descriptor >= 0 else { return "" }
             var info = stat()
             guard fstat(descriptor, &info) == 0, info.st_size > 0 else { return "" }
@@ -383,7 +452,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
             let count = pread(descriptor, &bytes, length, off_t(Int(info.st_size) - length))
             guard count > 0 else { return "" }
             return Self.note(from: String(decoding: bytes[0..<count], as: UTF8.self),
-                             environment: ProcessInfo.processInfo.environment)
+                             environment: ProcessInfo.processInfo.environment.merging(extra) { _, new in new })
         }
 
         static func note(from text: String, environment: [String: String]) -> String {
@@ -431,12 +500,12 @@ final class LaunchTowerBridge: @unchecked Sendable {
     /// 1回だけ起動して応答を読む。標準入力は空にする（入力を読むコマンドがアプリの入力を待たないように）。
     /// 上限時間を過ぎたときと中止したときは、処理を止めて結果不明を返す。
     private func runOneShot(_ key: Key, _ arguments: [String], deadline: Date, limit: TimeInterval,
-                            control: LaunchTowerCallControl?) throws -> Data {
+                            control: LaunchTowerCallControl?, extra: [String: String] = [:]) throws -> Data {
         lock.lock()
         counts.oneShots += 1
         lock.unlock()
         let process = Process()
-        process.environment = Self.environment()
+        process.environment = Self.environment().merging(extra) { _, new in new }
         process.executableURL = URL(fileURLWithPath: settings.launcher[0])
         process.arguments = Array(settings.launcher.dropFirst()) + [key.script, "--workspace", key.workspace] + arguments
         let output = Pipe()
@@ -470,14 +539,14 @@ final class LaunchTowerBridge: @unchecked Sendable {
                 _ = kill(process.processIdentifier, SIGKILL)
                 _ = exited.wait(timeout: .now() + 5)
             }
-            return Self.unknownAnswer(stopped, arguments, limit, errors: errors)
+            return Self.unknownAnswer(stopped, arguments, limit, errors: errors, extra: extra)
         }
         _ = exited.wait(timeout: .now() + 30)
         try? reader.close()
         let result = box.data
         if result.allSatisfy({ [0x20, 0x09, 0x0A, 0x0D].contains($0) }) {
             let status = process.isRunning ? "不明" : String(process.terminationStatus)
-            return Self.errorAnswer(Self.unknownOutcomeMessage(.unreadable, arguments: arguments) + "（終了コード \(status)）" + errors.note(),
+            return Self.errorAnswer(Self.unknownOutcomeMessage(.unreadable, arguments: arguments) + "（終了コード \(status)）" + errors.note(extra: extra),
                                     outcome: "unknown")
         }
         return result

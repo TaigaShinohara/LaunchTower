@@ -98,3 +98,65 @@ enum StartGuideChoices {
         .joined(separator: "; ")
     }
 }
+
+extension StartGuideChoices {
+    /// The typed codes that are not among the candidates, in the order they were written.
+    static func others(_ answer: String, candidates: [Choice]) -> [String] {
+        chosen(answer).filter { code in !candidates.contains { $0.value.caseInsensitiveCompare(code) == .orderedSame } }
+    }
+
+    /// The answer after the free field changed. The order of `answer` is kept, because the order has a meaning (the
+    /// first App Store category is the primary one): each code typed before is replaced in its place by what is typed
+    /// now, and anything new goes to the end. A candidate typed in the free field is left out: it is chosen with its box.
+    static func withOthers(_ answer: String, typed: String, candidates: [Choice]) -> String {
+        var fresh = others(typed, candidates: candidates)
+        var result: [String] = []
+        for code in chosen(answer) {
+            if candidates.contains(where: { $0.value.caseInsensitiveCompare(code) == .orderedSame }) {
+                result.append(code)
+            } else if !fresh.isEmpty {
+                result.append(fresh.removeFirst())
+            }
+        }
+        return (result + fresh).joined(separator: ",")
+    }
+
+    /// The candidates whose code was written in the free field. Such a code is not saved from there, so the screen says
+    /// to tick the box instead.
+    static func typedCandidates(_ typed: String, candidates: [Choice]) -> [Choice] {
+        chosen(typed).compactMap { code in candidates.first { $0.value.caseInsensitiveCompare(code) == .orderedSame } }
+    }
+
+    /// The line under the free field when a listed code was written there. Nil when there is nothing to say.
+    static func typedCandidateNote(_ typed: String, candidates: [Choice]) -> String? {
+        let listed = typedCandidates(typed, candidates: candidates)
+        guard !listed.isEmpty else { return nil }
+        return listed.map { "「\($0.label)」" }.joined(separator: "") + "は候補にあります。この欄に書いても保存されません。上の候補に印を付けてください。"
+    }
+}
+
+/// Small decisions of the screens that add an app. They hold no screen state, so they can be checked alone.
+enum StartGuideRules {
+    /// Whether the reload button is offered under an error. A wrong input is fixed in the field that is still on the
+    /// screen, so reloading has nothing to add there. A failed launch or an unreadable answer has no kind and keeps it.
+    static func offersReload(errorKind: String?) -> Bool { errorKind != "input" }
+
+    /// Whether what was typed can stay after a reload: the saved answers are the ones the screen was showing.
+    static func keepsInput(shown: String?, fresh: String?) -> Bool { shown != nil && shown == fresh }
+
+    /// The arguments that show what would be discarded, and, once the person has confirmed, discard it.
+    static func discardArguments(id: String, confirmed: Bool) -> [String] {
+        ["--discard-draft", id] + (confirmed ? ["--confirm-discard", id] : [])
+    }
+
+    /// What is said after the later questions were sent. Nothing is called saved when nothing was added.
+    static func savedNote(added: [String]?, sent: [String: String], correcting: Bool) -> String {
+        if correcting { return "保存しました。" }
+        let open = sent.values.contains("pending")
+        guard let added, !added.isEmpty else {
+            return open ? "保存した項目はありません。「未定」のままの質問は、決まったときにここで答えます。"
+                        : "保存した項目はありません。保存済みの値は変わっていません。"
+        }
+        return open ? "保存しました。「未定」のままの質問は、決まったときにここで答えます。" : "保存しました。"
+    }
+}

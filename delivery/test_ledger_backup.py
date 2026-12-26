@@ -109,6 +109,20 @@ class LedgerBackupTests(unittest.TestCase):
         _, listed = launchtower.run_parsed(launchtower.parse(["--workspace", str(self.folder), "list"]))
         self.assertNotIn("ledger_warning", listed)
 
+    # P3-I: what a restore replaced is listed apart, and a wrong confirmation is said.
+    def test_the_replaced_ledger_is_listed_apart_and_a_wrong_confirmation_is_said(self):
+        made = ledger_backup.create(self.folder)
+        self.assertNotIn("replaced", ledger_backup.describe(self.folder))
+        plan = ledger_backup.restore(self.folder, made.name, "another-name", holders_of=nobody)
+        self.assertEqual(plan["state"], "confirm_required")
+        self.assertIn("何も変えていません", plan["message"])
+        self.assertNotIn("何も変えていません", ledger_backup.restore(self.folder, made.name, holders_of=nobody)["message"])
+        ledger_backup.restore(self.folder, made.name, made.name, holders_of=nobody)
+        listed = ledger_backup.describe(self.folder)
+        self.assertEqual(1, len(listed["replaced"]))
+        self.assertTrue(listed["replaced"][0].startswith("replaced-"))
+        self.assertNotIn(listed["replaced"][0], [item["name"] for item in listed["backups"]])
+
     def test_restore_changes_nothing_without_the_confirmation(self):
         made = ledger_backup.create(self.folder)
         self.save("second")

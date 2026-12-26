@@ -39,6 +39,10 @@ def console_source(value, target, *, app_required=False):
             raise ValueError("対象アプリとアカウントに一致するPlay ConsoleのURLを指定してください。")
     else:
         app = re.match(r"^/apps/([0-9]+)(?:/|$)", url.path)
+        if app and not store_id:
+            # The URL is right; what is missing is the ID to compare it with (F10-10).
+            raise ValueError("App Store のアプリID（Apple ID）が未登録です。`store-ids <app id> --values-json` でプロファイルに登録してから、"
+                             "もう一度記録してください。")
         if (app_required and not app) or (app and app[1] != store_id):
             raise ValueError("対象のApp Store ConnectアプリIDと一致する管理画面URLを指定してください。")
     return value

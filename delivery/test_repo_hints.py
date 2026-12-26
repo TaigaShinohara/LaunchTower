@@ -73,7 +73,7 @@ class FindTests(unittest.TestCase):
         flutter_app(self.repo)
         found = self.values()
         self.assertEqual(
-            {"platforms": "android,ios", "app_source": "existing", "framework": "flutter", "name": "Simple Timer",
+            {"platforms": "android,ios", "framework": "flutter", "name": "Simple Timer",
              "bundle": "com.example.simpleTimer", "sku": "com.example.simpleTimer", "package_name": "com.example.simple_timer",
              "version": "1.2.0", "build": "7", "locales": "ja,en", "default_language": "ja", "ads": "yes",
              "data": "transmitted", "data_types": "identifiers,usage"},
@@ -119,6 +119,33 @@ class FindTests(unittest.TestCase):
         self.assertNotIn("version", repo_hints.find(app))
 
 
+class TestTargetTests(unittest.TestCase):
+    """F03-03: an app whose own ID ends in "test" is the app, not a test target."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name)
+
+    def project(self, *ids):
+        write(self.repo, "App.xcodeproj/project.pbxproj", "SDKROOT = iphoneos;\n" + "".join(
+            f"PRODUCT_BUNDLE_IDENTIFIER = {value};\n" for value in ids) + 'INFOPLIST_KEY_CFBundleDisplayName = "Photo Contest";\n')
+        return {key: item["value"] for key, item in repo_hints.find(self.repo).items()}
+
+    def test_an_app_id_ending_in_test_is_recommended_and_not_its_extension(self):
+        found = self.project("com.example.photocontest", "com.example.photocontest.widget")
+        self.assertEqual(("com.example.photocontest", "com.example.photocontest"), (found["bundle"], found["sku"]))
+
+    def test_an_app_id_ending_in_test_alone_is_recommended(self):
+        self.assertEqual("com.example.speedtest", self.project("com.example.speedtest")["bundle"])
+
+    def test_the_test_targets_xcode_names_are_left_out(self):
+        for ids in (("com.example.App", "com.example.AppTests", "com.example.AppUITests"),
+                    ("com.example.app", "com.example.app.tests", "com.example.app-uitests"),
+                    ("com.example.latest", "com.example.latestTests")):
+            self.assertEqual(ids[0], self.project(*ids)["bundle"], ids)
+
+
 class ProposalTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -148,6 +175,36 @@ class ProposalTests(unittest.TestCase):
         self.assertNotIn("data_types", rows)
         self.assertIn("無料か有料か", report["later"])
         self.assertEqual({"repo"}, set(self.start()["answers"]))
+
+    def test_what_is_asked_next_is_counted_for_the_recommended_stores_and_the_short_way(self):
+        import start as guide
+        root = self.repo.parent
+        for name, quick in (("mac-full", False), ("mac-quick", True)):
+            repo = root / name
+            mac_app(repo)
+            self.folder = root / ("workspace-" + name)
+            report = self.start({"repo": str(repo)}, screen=True, **({"quick": True} if quick else {"full": True}))
+            self.assertEqual(("review", "macos"), (report["state"], next(row["value"] for row in report["proposal"] if row["key"] == "platforms")))
+            later = report["later"]
+            for play_only in ("Google Playの開発者アカウント", "アプリかゲームか", "Androidのパッケージ名"):
+                self.assertNotIn(play_only, later)
+            self.assertIn("無料か有料か", later)
+            self.assertIn("採用した場合", report["later_note"])
+            if quick:
+                # 短縮では、追加の前に聞く回だけ。後回しの回は deferred に、選んだストアの分だけ出る。
+                self.assertNotIn(guide.FIELDS["data"]["title"], later)
+                self.assertNotIn(guide.FIELDS["tester_plan"]["title"], later)
+                self.assertIn("App Storeのカテゴリと著作権表示", report["deferred"])
+                asked = []
+                state = self.start(screen=True, adopt_proposal=True, proposal_token=report["proposal_fingerprint"])
+                while state["state"] == "in_progress":
+                    keys = [item["key"] for item in state["round"]["questions"]]
+                    asked += [guide.FIELDS[key]["title"] for key in keys]
+                    state = self.start({key: "pending" for key in keys}, screen=True)
+                self.assertEqual(sorted(later), sorted(asked), "the list is exactly what is then asked")
+            else:
+                self.assertIn(guide.FIELDS["data"]["title"], later)
+                self.assertEqual([], report["deferred"])
 
     def test_the_screen_report_leaves_out_what_the_app_does_not_show(self):
         report = self.start({"repo": str(self.repo)}, screen=True)
@@ -185,6 +242,32 @@ class ProposalTests(unittest.TestCase):
         saved = self.start(accept_defaults=True)
         self.assertNotIn("data_types", saved["answers"])
         self.assertIn("data_types", [q["key"] for q in saved["round"]["questions"]])
+
+    # F03-02・F03-08: 読めたのに推奨できなかった値は、理由つきで見せる。採用の照合には入れない。
+    def test_a_value_that_was_read_and_cannot_be_recommended_is_shown_with_the_reason(self):
+        write(self.repo, "pubspec.yaml", "name: simple_timer\nversion: 1.2.0+2100000001\ndependencies:\n  flutter:\n    sdk: flutter\n")
+        for code in ("fr", "de"):
+            write(self.repo, f"lib/l10n/app_{code}.arb", "{}")
+        report = self.start({"repo": str(self.repo)})
+        rows = {row["key"]: row for row in report["proposal"]}
+        self.assertNotIn("build", rows)
+        self.assertEqual("ja,en-US,de-DE", rows["locales"]["value"])
+        dropped = {row["key"]: row for row in report["proposal_dropped"]}
+        self.assertEqual(("ビルド番号", "2100000001"), (dropped["build"]["title"], dropped["build"]["value"]))
+        self.assertIn("2100000000 以下の整数", dropped["build"]["reason"])
+        self.assertEqual("fr", dropped["locales"]["value"])
+        self.assertIn("fr-CA・fr-FR", dropped["locales"]["reason"])
+        self.assertEqual(["lib/l10n/app_fr.arb"], dropped["locales"]["evidence"])
+        self.assertEqual(report["proposal_fingerprint"],
+                         __import__("start").proposal_fingerprint({"answers": report["answers"]}, report["proposal"]))
+        adopted = self.start(adopt_proposal=True, proposal_token=report["proposal_fingerprint"])
+        self.assertNotIn("build", adopted["answers"])
+
+    def test_a_ten_digit_version_code_is_recommended(self):
+        write(self.repo, "pubspec.yaml", "name: simple_timer\nversion: 1.2.0+2026122401\ndependencies:\n  flutter:\n    sdk: flutter\n")
+        report = self.start({"repo": str(self.repo)})
+        self.assertEqual("2026122401", {row["key"]: row["value"] for row in report["proposal"]}["build"])
+        self.assertEqual([], report["proposal_dropped"])
 
     def test_another_folder_drops_what_was_taken_from_the_first(self):
         self.start({"repo": str(self.repo)})

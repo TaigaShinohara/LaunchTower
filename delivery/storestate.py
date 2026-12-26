@@ -47,6 +47,27 @@ RELEASE_STATES = {
             "published": "READY_FOR_SALE", "rejected": "REJECTED"},
 }
 RELEASE_STATES["macos"] = RELEASE_STATES["ios"]
+# 版の状態を理由文で言うときの言葉（API の定数を画面に出さない）。ストアの画面の表示を写したものではなく、意味を言ったもの。
+STATE_WORDS = {
+    "registration_required": "版が未作成", "not_observed": "対象ビルドが見つからない",
+    "PREPARE_FOR_SUBMISSION": "提出準備中", "READY_FOR_REVIEW": "審査に未送信", "WAITING_FOR_REVIEW": "審査待ち",
+    "IN_REVIEW": "審査中", "PENDING_APPLE_RELEASE": "承認済み・Appleの公開待ち",
+    "PROCESSING_FOR_DISTRIBUTION": "承認済み・配信の処理中", "PENDING_DEVELOPER_RELEASE": "承認済み・あなたの公開待ち",
+    "READY_FOR_DISTRIBUTION": "配信中", "READY_FOR_SALE": "配信中", "REJECTED": "却下", "METADATA_REJECTED": "掲載内容が却下",
+    "DEVELOPER_REJECTED": "審査から取り下げ済み", "INVALID_BINARY": "ビルドが無効",
+    "PROCESSING": "ビルドの処理中", "IN_EXPORT_COMPLIANCE_REVIEW": "輸出コンプライアンスの審査中",
+    "MISSING_EXPORT_COMPLIANCE": "輸出コンプライアンスの回答待ち",
+    "RELEASE_LIFECYCLE_STATE_DRAFT": "下書き", "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW": "審査に未送信",
+    "RELEASE_LIFECYCLE_STATE_IN_REVIEW": "審査中", "RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED": "承認済み・未公開",
+    "RELEASE_LIFECYCLE_STATE_PUBLISHED": "公開中", "RELEASE_LIFECYCLE_STATE_NOT_APPROVED": "承認されなかった",
+}
+
+
+def state_words(value):
+    """A store's version state in plain words. A value this table does not know keeps its own name in brackets."""
+    if not value:
+        return "状態を読めていない"
+    return STATE_WORDS.get(value) or f"ほかの状態（{value}）"
 
 
 def canonical(item):

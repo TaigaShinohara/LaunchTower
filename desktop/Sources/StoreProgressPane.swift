@@ -11,6 +11,8 @@ struct StoreProgressPane: View {
     @State private var verifiedFingerprint: String?
     @State private var verifyingArchive = false
     @State private var archiveIssue: String?
+    /// 再確認の失敗が、ソースの変更によるものか（直す場所のボタンを分ける）。
+    @State private var sourceIssue = false
     @State private var region = ""
     @State private var publicVersion = ""
     @State private var publicURL = ""
@@ -110,7 +112,12 @@ struct StoreProgressPane: View {
                     .disabled(verifyingArchive)
                 if verifyingArchive { ProgressView().controlSize(.small) }
                 if archiveIssue != nil {
-                    Button("配布用ビルドへ戻る") { show(.archive) }
+                    // 直す場所は原因で決まる。ソースの変更は「適用ルールと実機」、アーカイブの変更は「配布用ビルド」。
+                    if sourceIssue {
+                        Button("\(DeliveryStep.checks.title)へ移動") { show(.checks) }
+                    } else {
+                        Button("配布用ビルドへ戻る") { show(.archive) }
+                    }
                 }
             }
         }
@@ -120,6 +127,7 @@ struct StoreProgressPane: View {
         guard let evidence = project.archive else { return }
         verifyingArchive = true
         archiveIssue = nil
+        sourceIssue = false
         Task {
             defer { verifyingArchive = false }
             do {
@@ -132,6 +140,7 @@ struct StoreProgressPane: View {
                 }
                 verifiedFingerprint = latest.fingerprint
             } catch {
+                sourceIssue = DeliveryAudit.isSourceChange(error)
                 archiveIssue = error.localizedDescription
             }
         }
@@ -202,14 +211,17 @@ struct StoreProgressPane: View {
                 Text("地域を選ぶ").tag("")
                 ForEach(project.scope.regionCodes, id: \.self) { code in Text(code).tag(code) }
             }
-            TextField("商品ページに表示されたバージョン", text: $publicVersion)
-            TextField("App Storeの商品ページURL", text: $publicURL)
+            TitledField(title: "商品ページに表示されたバージョン") { TextField("商品ページに表示されたバージョン", text: $publicVersion) }
+            TitledField(title: "App Storeの商品ページURL") { TextField("App Storeの商品ページURL", text: $publicURL) }
             if let publicIssue { WorkNotice(text: publicIssue) }
             Button("この地域の公開を記録") { recordPublication() }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                 .disabled(region.isEmpty || publicVersion.isBlank || publicURL.isBlank)
         case .published:
             Label("対象のバージョンが全地域で公開されていることを記録しました。", systemImage: "checkmark.circle.fill")
+            // この画面は提出時の記録として残る。次のバージョンの入口をここに書く（この案件のままでは始められない）。
+            Text("次のバージョンは、アプリ一覧の「アプリを追加」から、新しく追加して始めます。")
+                .foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
         default:
             Text("審査の承認後、公開方法に応じた手順をここに表示します。")
             Button("アップロードと審査を表示") { show(.review) }
@@ -282,10 +294,10 @@ private struct ObservationSheet: View {
                 .foregroundStyle(Color.subtle)
                 .fixedSize(horizontal: false, vertical: true)
             Group {
-                TextField("確認したApple ID", text: $appID)
-                TextField("確認したバージョン", text: $version)
-                TextField("確認したビルド番号", text: $build)
-                TextField("確認した画面と状態", text: $note, axis: .vertical)
+                TitledField(title: "Apple ID") { TextField("確認したApple ID", text: $appID) }
+                TitledField(title: "バージョン") { TextField("確認したバージョン", text: $version) }
+                TitledField(title: "ビルド番号") { TextField("確認したビルド番号", text: $build) }
+                TitledField(title: "確認した画面と状態") { TextField("確認した画面と状態", text: $note, axis: .vertical) }
             }
             .disabled(store.saveProblem != nil || checking)
             if checking { ProgressView("提出対象のアーカイブを確認中…") }

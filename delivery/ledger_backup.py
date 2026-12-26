@@ -195,7 +195,12 @@ def warning(folder):
 def describe(folder):
     return {"folder": str(Path(folder) / FOLDER), "backups": [
         {"name": path.name, "at": moment(path).isoformat(), "bytes": path.stat().st_size} for path in backups(folder)],
-        **({"warning": found} if (found := warning(folder)) else {})}
+        **({"warning": found} if (found := warning(folder)) else {}),
+        # What a restore replaced is kept beside the backups. It is listed apart (it is not a backup this command
+        # restores, and may be the damaged ledger itself), so that a restore made by mistake can be found again.
+        **({"replaced": kept, "replaced_note": "復元で置き換えた台帳の写しです。このコマンドでは戻せません。戻すときは、"
+            "Launch Towerを終了してから、写しの中の delivery.sqlite3 を保存先へ手で戻します。"}
+           if (kept := sorted(path.name for path in (Path(folder) / FOLDER).glob("replaced-*") if path.is_dir())) else {})}
 
 
 def restore(folder, name, confirm=None, *, holders_of=None):
@@ -209,7 +214,8 @@ def restore(folder, name, confirm=None, *, holders_of=None):
     ledger = folder / LEDGER
     if confirm != name:
         return {"state": "confirm_required", "name": name, "at": moment(chosen).isoformat(),
-                "message": "台帳をこの控えの時点へ戻します。その後の記録は一覧から消えます（今の台帳は別に写して残します）。"
+                "message": ("--confirm の値が控えの名前と違うため、何も変えていません。" if confirm else "")
+                           + "台帳をこの控えの時点へ戻します。その後の記録は一覧から消えます（今の台帳は別に写して残します）。"
                            "ストアの状態は変わらないので、戻した後に照会し直してください。"
                            "戻すなら、Launch Towerを終了し、同じ名前を --confirm に渡してください。"}
     if holders_of is None:

@@ -209,6 +209,14 @@ OUT="$(printf '' | bash "$GUARD" /tmp 2>&1)"; RC=$?
 # 9b fail-open. Hook mode with an empty payload must not fall back to scanning the working directory
 D="$(mk_ios_bad)"; OUT="$(cd "$D" && printf '' | bash "$GUARD" 2>&1)"; RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "Empty hook payload exits 0 without scanning cwd" || bad "Empty hook payload scanned cwd (rc=$RC)"
+# P4-06. A closed standard input is an empty payload too: the run ends at once instead of waiting on its own pipe.
+(cd "$D" && bash "$GUARD" <&- >"$D/closed.out" 2>&1; echo $? >"$D/closed.rc") & CLOSED=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$D/closed.rc" ] && break; sleep 1; done
+if [ -s "$D/closed.rc" ]; then
+  [ "$(cat "$D/closed.rc")" -eq 0 ] && [ ! -s "$D/closed.out" ] && ok "p4-06 a closed standard input exits 0 without waiting" || bad "p4-06 a closed standard input exits 0 without waiting (rc=$(cat "$D/closed.rc"))"
+else
+  kill "$CLOSED" 2>/dev/null; pkill -P "$CLOSED" 2>/dev/null; bad "p4-06 a closed standard input exits 0 without waiting (still running after 10 seconds)"
+fi
 rm -rf "$D"
 
 # 10 precision. The four known false-positive scenarios must NOT fire (no false alarms).
@@ -1807,13 +1815,54 @@ rm -rf "$D"
 ERR="$(bash "$GUARD" /no/such/dir/here 2>&1)"; RC=$?
 [ "$RC" -eq 1 ] && grep -q "not a directory" <<<"$ERR" && ok "836-path a missing project path exits 1 with a reason" || bad "836-path a missing project path exits 1 with a reason (rc=$RC)"
 
+# P4-02. Inside quotes ~ and a backslash before a space are not expanded, and a space at the end counts. The path is
+# still refused with exit 1; when the form that was meant is a folder, it is shown.
+D="$(mktemp -d)"; mkdir -p "$D/space dir app" "$D/home/app"
+ERR="$(bash "$GUARD" "$D/space\\ dir\\ app" 2>&1)"; RC=$?
+[ "$RC" -eq 1 ] && grep -q "not a directory" <<<"$ERR" && grep -qF "Write it this way: \"$D/space dir app\"" <<<"$ERR" && ok "p4-02a a backslash before a space is refused and the meant path is shown" || bad "p4-02a a backslash before a space is refused and the meant path is shown (rc=$RC)"
+ERR="$(HOME="$D/home" bash "$GUARD" "~/app" 2>&1)"; RC=$?
+[ "$RC" -eq 1 ] && grep -qF "Write it this way: \"$D/home/app\"" <<<"$ERR" && ok "p4-02b a quoted ~ is refused and the meant path is shown" || bad "p4-02b a quoted ~ is refused and the meant path is shown (rc=$RC)"
+ERR="$(bash "$GUARD" "$D/space dir app " 2>&1)"; RC=$?
+[ "$RC" -eq 1 ] && grep -qF "Write it this way: \"$D/space dir app\"" <<<"$ERR" && ok "p4-02c a space at the end is refused and the meant path is shown" || bad "p4-02c a space at the end is refused and the meant path is shown (rc=$RC)"
+ERR="$(bash "$GUARD" "$D/nothing\\ here" 2>&1)"; RC=$?
+[ "$RC" -eq 1 ] && ! grep -q "Write it this way" <<<"$ERR" && ok "p4-02d no other form is offered when none is a folder" || bad "p4-02d no other form is offered when none is a folder (rc=$RC)"
+# P4-07. An option before the path (or --help) gets the usage line, and nothing is read.
+ERR="$(bash "$GUARD" --help 2>&1)"; RC=$?
+[ "$RC" -eq 1 ] && grep -q "use <project dir>" <<<"$ERR" && ! grep -q "is not a directory" <<<"$ERR" && ok "p4-07a --help gets the usage line" || bad "p4-07a --help gets the usage line (rc=$RC)"
+ERR="$(bash "$GUARD" --platform ios "$D/home/app" 2>&1)"; RC=$?
+[ "$RC" -eq 1 ] && grep -q "The project folder comes first" <<<"$ERR" && ok "p4-07b an option before the path gets the usage line" || bad "p4-07b an option before the path gets the usage line (rc=$RC)"
+rm -rf "$D"
+
 # Without python3 the deadline list is skipped with a note, never a command-not-found error.
 D="$(mk_ios_bad)"; SHIM="$(mktemp -d)"
 for b in bash cat grep sed awk find xargs tr head tail mktemp wc sort uniq cut dirname basename date rm ls env printf cmp mkdir plutil xmllint file od comm tee sleep expr touch; do p="$(command -v "$b" 2>/dev/null)"; [ -n "$p" ] && ln -s "$p" "$SHIM/$b"; done
 OUT="$(PATH="$SHIM" bash "$GUARD" "$D" 2>&1)"; RC=$?
 grep -q "python3: command not found" <<<"$OUT" && bad "836-nopy no raw python3 error without python3" || ok "836-nopy no raw python3 error without python3"
 grep -q "python3 not found" <<<"$OUT" && [ "$RC" -eq 2 ] && ok "836-nopy2 the skipped deadline list is named and the scan still blocks" || bad "836-nopy2 the skipped deadline list is named and the scan still blocks (rc=$RC)"
+rm -rf "$D"
+# R7-02. A block with checks that did not run for want of python3 still has one "Next." line; installing Python is a
+# note to the same run.
+D="$(mk_ios_bad)"; printf '%s' "$PLIST_EMPTY" > "$D/App/PrivacyInfo.xcprivacy"
+OUT="$(PATH="$SHIM" bash "$GUARD" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 2 ] && [ "$(grep -c '^Next\.' <<<"$OUT")" -eq 1 ] && grep -q '^Before that run\. Python 3 is not available' <<<"$OUT" && ok "r7-02 a block without python3 has one Next. line" || bad "r7-02 a block without python3 has one Next. line (rc=$RC)"
+rm -rf "$D"
+# P4-04. Without python3 a NOT CHECKED verdict is followed by what to do about it.
+D="$(mk_ios_clean)"
+OUT="$(PATH="$SHIM" bash "$GUARD" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 1 ] && grep -q '^NOT CHECKED\.' <<<"$OUT" && grep -q '^Next\. Python 3 is not available\. Install it' <<<"$OUT" && ok "p4-04 NOT CHECKED without python3 says to install it" || bad "p4-04 NOT CHECKED without python3 says to install it (rc=$RC)"
 rm -rf "$D" "$SHIM"
+# P4-08. Run from the repository, the checklist is named by its full path.
+D="$(mk_ios_clean)"; OUT="$(bash "$GUARD" "$D" 2>&1)"
+grep -q "then walk /.*/docs/PRE-SUBMISSION-CHECKLIST.md for" <<<"$OUT" && ok "p4-08 the checklist is named by its full path" || bad "p4-08 the checklist is named by its full path"
+rm -rf "$D"
+# R7-01. A copy installed into a tool names the checklist of the skill that names this guard, by its full path.
+D="$(mk_ios_clean)"; CFG="$(mktemp -d)"; mkdir -p "$CFG/hooks" "$CFG/skills/launchtower"
+cp "$GUARD" "$CFG/hooks/launchtower-guard.sh"
+for d in docs data scripts; do cp -R "$HERE/../../$d" "$CFG/skills/launchtower/$d"; done
+printf 'claude\t%s\n' "$CFG/hooks/launchtower-guard.sh" > "$CFG/skills/launchtower/.guards"
+OUT="$(HOME="$CFG" bash "$CFG/hooks/launchtower-guard.sh" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && grep -q "then walk /.*/skills/launchtower/docs/PRE-SUBMISSION-CHECKLIST.md for" <<<"$OUT" && ok "r7-01 an installed guard names its skill's checklist by its full path" || bad "r7-01 an installed guard names its skill's checklist by its full path (rc=$RC)"
+rm -rf "$D" "$CFG"
 
 # ===== The run always ends with a verdict a person can read. A silent exit 0 is not a verdict. =====
 D="$(mk_ios_clean)"; OUT="$(bash "$GUARD" "$D" 2>&1)"; RC=$?

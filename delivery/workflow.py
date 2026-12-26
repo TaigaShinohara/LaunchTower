@@ -5,7 +5,7 @@ import audit_text
 from flight import flight
 from intake import DISTRIBUTION, unresolved
 from journey import journey
-from storestate import in_store as store_state_in_store
+from storestate import in_store as store_state_in_store, state_words
 
 TEST_LABELS = {
     "distribution": "テスト配信",
@@ -56,7 +56,13 @@ REVIEW_REJECTED = {"REJECTED", "METADATA_REJECTED", "DEVELOPER_REJECTED", "INVAL
                    "RELEASE_LIFECYCLE_STATE_NOT_APPROVED"}
 SUBMISSION_READY = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW"}
 PUBLISHED = {"READY_FOR_DISTRIBUTION", "READY_FOR_SALE", PLAY_TRACK_PUBLISHED}
-TEST_PREREQUISITES = ("account", "account_setup", "source", "build_preflight", "artifact")
+# testers は、テスト用トラックの版でだけ必須の点検になる（製品版では進行を止めない分類が付き、下で外れる）。
+TEST_PREREQUISITES = ("account", "account_setup", "source", "build_preflight", "artifact", "testers")
+# 本人が決める前提条件。ほかはエージェントの作業。
+OWNER_PREREQUISITES = {"account_setup", "testers"}
+# ビルドがまだストアに無いと読める状態。別のビルドが紐づく読み（不一致）とは分ける。
+BUILD_NOT_SENT = {"registration_required", "not_observed", "RELEASE_LIFECYCLE_STATE_DRAFT", "PREPARE_FOR_SUBMISSION",
+                  "READY_FOR_REVIEW", "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW"}
 NON_GATING = {"additional_qa", "unverified_risk", "decision"}
 
 
@@ -112,6 +118,14 @@ def apple_build_step(release, results, phase):
     return task
 
 
+FIXED_AFTER_READING = "直したら同じコマンドの --fixed で内容を記録すると、再提出の準備へ進めます。"
+# The rejection is known only from what was read on the screen: `--fixed` needs the store's own answer, so it is not
+# offered as the way on. Both ways out are said.
+SCREEN_ONLY_REJECTION = ("直したら、App Store Connect の画面で再提出し、record-store-state {id} release --value in_review で"
+                         "記録すると先へ進みます。ストアへ照会できるときは、resume {id} --phase production --store で"
+                         "差し戻しを読み取ってから、record-rejection の --fixed で直した内容を記録できます。")
+
+
 def rejection_step(identifier, remote_state, results):
     """App Review rejected the version or an item of its submission. The reason itself is read on the store's screen."""
     if remote_state == "RELEASE_LIFECYCLE_STATE_NOT_APPROVED":
@@ -122,9 +136,9 @@ def rejection_step(identifier, remote_state, results):
     found = (results or {}).get("review") or {}
     if found.get("stage") != "rejected":
         return step("review_feedback", "審査結果を確認", "operator", "blocked",
-                    f"最新のストア状態は {remote_state} です。", "公式画面（Resolution Center）で指摘と対象版を確認して対応する。"
+                    f"最新のストア状態は「{state_words(remote_state)}」です。", "公式画面（Resolution Center）で指摘と対象版を確認して対応する。"
                     f"指摘番号は record-rejection {identifier} --guideline 2.1 のように記録すると、該当する修正案を表示します。"
-                "直したら同じコマンドの --fixed で内容を記録すると、再提出の準備へ進めます。")
+                    + (FIXED_AFTER_READING if found.get("stage") == "withdrawn" else SCREEN_ONLY_REJECTION.format(id=identifier)))
     submission = found.get("submission") or {}
     states = "・".join(value for value in (found.get("version_state"), submission.get("state"), submission.get("item_state")) if value)
     task = step("review_feedback", "審査の却下理由を確認", "operator", "blocked",
@@ -134,6 +148,24 @@ def rejection_step(identifier, remote_state, results):
     if found.get("browser"):
         task["browser"] = found["browser"]
     task["observed_at"] = results.get("observed_at")
+    return task
+
+
+NO_GIT_DO = "アプリのフォルダをGit管理にして、最初のコミットを作る。そのあと点検をやり直す。"
+
+
+NO_FOLDER_DO = ("ドライブをつなぐか、フォルダを元の場所へ戻す。場所や名前を変えたときは、"
+                "`move-app <アプリID> --repo <いまの場所>` で新しい場所を確かめて登録する。そのあと点検をやり直す。")
+
+
+def unread_source(check, task):
+    """A source that could not be read because the folder is not under Git (or has no commit) has no finding to fix:
+    the step says what makes the audit possible, and carries the cause for whoever divides the work."""
+    if check["name"] == "source" and check.get("cause") == "no_git":
+        task.update(resume_when=NO_GIT_DO, cause="no_git")
+    if check["name"] == "source" and check.get("cause") == "no_folder":
+        # The message already says where the folder was looked for and what to do: there is no finding to fix.
+        task.update(resume_when=NO_FOLDER_DO, cause="no_folder")
     return task
 
 
@@ -158,7 +190,7 @@ def step(code, title, owner, state, reason, resume_when, *, args=None, device=No
 def play_hold(release, receipt):
     if release["platform"] == "android" and receipt.get("outcome") == "unconfirmed":
         return step("distribution" if release["track"] != "production" else "store",
-                    "Playのトラックとビルドを再照合", "operator", "blocked", receipt["message"],
+                    "Playのトラックとビルドを確かめ直す", "operator", "blocked", receipt["message"],
                     "Chromeで対象リリースを1件表示し、record-readback で再照合してください。")
 
 
@@ -172,19 +204,19 @@ def distribution_step(release, testing, receipt):
     if receipt.get("outcome") == "observed":
         build = receipt.get("build", receipt.get("versionCode"))
         if build and build != release["build"]:
-            return step("distribution", "ストアの対象ビルドを照合", "operator", "blocked",
+            return step("distribution", "ストアの対象ビルドを確かめる", "operator", "blocked",
                         f"ストアはビルド {build}、対象は {release['build']} です。",
                         "対象トラックで配布ビルドを確認し、対象版の状態を読み直す。")
         state = receipt.get("state")
         if state == "not_observed" and receipt.get("other_builds"):
             seen = "、".join(receipt["other_builds"])
-            return step("distribution", "ストアの対象ビルドを照合", "operator", "blocked",
+            return step("distribution", "ストアの対象ビルドを確かめる", "operator", "blocked",
                         f"ストアで確認したビルドは {seen}、対象は {release['build']} です。",
                         "Play Consoleで対象トラックのビルドを照合してから再照会する。")
         if state in APPLE_BETA_ACTIVE or receipt.get("external_state") in APPLE_BETA_ACTIVE or state == PLAY_TRACK_PUBLISHED:
             return None
         if state in ("PROCESSING", "IN_EXPORT_COMPLIANCE_REVIEW", "RELEASE_LIFECYCLE_STATE_IN_REVIEW"):
-            return step("distribution", "ストア側の処理を確認", "store", "waiting", f"最新のストア状態は {state} です。",
+            return step("distribution", "ストア側の処理を確認", "store", "waiting", f"最新のストア状態は「{state_words(state)}」です。",
                         "ストアの処理が進んだあとに対象ビルドを再照会する。", args=["resume", release["id"], "--phase", "test", "--store"])
         if state == "MISSING_EXPORT_COMPLIANCE":
             return step("distribution", "TestFlightの輸出申告", "operator", "waiting",
@@ -193,11 +225,11 @@ def distribution_step(release, testing, receipt):
         if release["platform"] != "android" and rows and rows[0]["outcome"] == "pass" and rows[0]["time"] > receipt["observed_at"]:
             return None
         if state == "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW" and build == release["build"]:
-            return step("test_approval", "テスト配信開始の本人確認", "owner", "waiting",
+            return step("test_approval", "テスト配信開始の承認", "owner", "waiting",
                         "Playで対象ビルドの審査未送信を照合しました。",
                         "公式画面で対象トラック・テスター範囲・同時に送られる変更を確認し、この版で配信を始める個別承認を得る。")
         return step("distribution", "テスト配信を公式画面で確認", "operator", "waiting",
-                    f"最新のストア照会で対象ビルドの配信を確認できません（{state}）。",
+                    f"最新のストア照会で対象ビルドの配信を確認できません（{state_words(state)}）。",
                     "公式画面で対象トラックまたはテストグループの配信を確認して記録する。")
     if release["platform"] != "android" and rows and rows[0]["outcome"] == "pass":
         return None
@@ -221,20 +253,20 @@ def tester_step(release, device, stages, operations, receipt, running):
                         recorded["note"] if recorded else f"{TEST_LABELS[name]}の結果が未記録です。",
                         resume_when, device=device)
         if name == "installation" and receipt.get("outcome") in ("mismatch", "not_installed"):
-            return step("device_mismatch", "端末の対象版を照合", "tester", "blocked", receipt["message"],
+            return step("device_mismatch", "端末の対象バージョンを確かめる", "tester", "blocked", receipt["message"],
                         "端末の配布画面で対象ビルドを選択して更新し、端末と起動後のアプリ内表示を照合する。", device=device)
         if name == "installation":
             recorded_identity = (recorded.get("version"), recorded.get("build"))
             device_identity_confirmed = (receipt.get("outcome") == "matches"
                                          and receipt["observed_at"] >= recorded["time"])
             if recorded_identity != (release["version"], release["build"]) and not device_identity_confirmed:
-                return step("device_identity", "端末の版・ビルドを照合", "tester", "waiting",
+                return step("device_identity", "端末のバージョン・ビルドを確かめる", "tester", "waiting",
                             "インストール済みの版とビルドの根拠が揃っていません。",
                             "端末を読み取るか、版・ビルドと確認元をインストール結果に記録する。", device=device)
     if running.get("outcome") == "mismatch":
         expected = f"{release['version']}（{release['build']}）"
         actual = f"{running['version']}（{running['build']}）"
-        return step("running_app_mismatch", "起動中アプリの版を照合", "tester", "blocked",
+        return step("running_app_mismatch", "起動中アプリのバージョンを確かめる", "tester", "blocked",
                     f"アプリ内表示は {actual}、対象は {expected} です。",
                     "テスト配布画面で対象ビルドと表示された操作を確認し、更新後にアプリを開き直して版を記録する。", device=device)
     qa = {row["operation"]: row for row in stages["qa"] if row["device"] == device}
@@ -428,6 +460,11 @@ def production_steps(release, state, receipt):
         task = step(name, CHECK_LABELS.get(name, name), owner, status, check["message"],
                     WHAT_TO_DO.get(name) or f"{CHECK_LABELS.get(name, name)}の根拠を対象版で確認する。", args=args)
         audit_words(task)
+        unread_source(check, task)
+        if name == "metadata" and release.get("metadata") and not has_metadata:
+            # A folder that was registered and is not there (moved, or mistyped): writing the listing would not help.
+            task.update(reason=f"掲載原稿のフォルダが見つかりません: {release['metadata']}",
+                        resume_when="フォルダを元の場所へ戻すか、いまの場所を版の設定に書いて登録し直す。")
         if name == "qa" and check["state"] == "not_checked":
             task["retry_only"] = True
             task["resume_when"] = "前回の実行環境を確認し、登録済みQAを再試行する。"
@@ -448,9 +485,25 @@ def production_steps(release, state, receipt):
                          "審査を通過しました。まだ公開されていません。",
                          f"公開の概要で {release['version']}（ビルド {release['build']}）と同時に公開される変更を確認し、本人が公開を決めます。"
                          "操作後はストアの状態を再照会してください。"), *followups]
-        return [publish_approval(identifier), *tasks, *followups]
+        approval = publish_approval(identifier)
+        if tasks:
+            # 必須の点検が残る間、公開の操作は拒否される。承認の工程にそれを書き、通らない承認へ呼ばない。
+            approval["reason"] = f"審査を通過しました。公開の前に済ませる点検が{len(tasks)}件残っています。"
+            approval["resume_when"] = "残っている点検を済ませてから、本番公開用の確認票を確認し、対象版と今回の操作を個別に承認する。"
+        # 一度通って古くなった自動の点検（審査待ちの間にフォルダが変わった）は、流し直すだけで片づくので承認の前に出す。
+        # 未実施の点検は並べ替えない（ストアの画面だけで進めた版の現在地を、手前へ戻さない）。
+        # 残る必須の点検が流し直しだけのときに限る。ほかの点検も残るのに先頭を替えると、現在地が最初の未確認まで戻り、
+        # 流し直しも次の一手にならない。
+        stale = {item["name"] for item in state["checks"] if item["state"] == "stale"}
+        rerun = [task for task in tasks if task["owner"] == "ai" and task["code"] in stale] \
+            if (state.get("intake") or {}).get("saved_at") else []
+        if len(rerun) != len(tasks):
+            rerun = []
+        for task in rerun:
+            task["reason"] = "審査通過済みです。公開前に点検をやり直します。" + task["reason"]
+        return [*rerun, approval, *(task for task in tasks if task not in rerun), *followups]
     if review_wait:
-        waiting = step("review", "ストアの審査・配信処理待ち", "store", "waiting", f"最新のストア状態は {remote_state} です。",
+        waiting = step("review", "ストアの審査・配信処理待ち", "store", "waiting", f"最新のストア状態は「{state_words(remote_state)}」です。",
                        "ストアの処理が進んだあとに対象版を再照会する。",
                        args=["resume", identifier, "--phase", "production", "--store"])
         return [waiting, *tasks, *followups]
@@ -465,31 +518,47 @@ def production_steps(release, state, receipt):
         return [step("store_connection", "ストアの接続を確認", "operator", "blocked", receipt["message"],
                      "読み取り権限を確認するか、公式画面で版・ビルドを照合する。"), *followups]
     if not remote_state:
-        return [step("store_readback", "対象版のストア状態を確認", "ai", "ready", "ローカルの確認項目が揃っています。",
+        return [step("store_readback", "対象バージョンのストア状態を確認", "ai", "ready", "ローカルの確認項目が揃っています。",
                      "公式画面または対象ストアの読み取り照会で、保存済みの版・ビルドを照合する。",
                      args=["resume", identifier, "--phase", "production", "--store"]), *followups]
     draft = state.get("draft_settings") or {}
     if draft.get("play_production") and remote_state in {"not_observed", "RELEASE_LIFECYCLE_STATE_DRAFT", *SUBMISSION_READY}:
+        if release.get("publication") == "manual" and draft.get("managed_publishing") is False:
+            # オフと読んだ記録がある。記録を受け取ったことと、次にすることを言う。設定を変えるのは本人。
+            return [step("managed_publishing", "公開の管理をオンにする", "owner", "waiting",
+                         "公開の管理はオフと記録されています。公開方法は手動なので、このまま送ると審査の承認後に自動で公開されます。",
+                         "Play Consoleの「公開の概要」で公開の管理をオンにする。オンにしたら、オンだったことを画面のURLと一緒に記録し直す（記録は24時間有効）。"),
+                    *followups]
         if release.get("publication") == "manual" and not draft.get("managed_publishing"):
             return [step("managed_publishing", "公開の管理がオンかを確認", "operator", "waiting",
                          "公開方法は手動です。公開の管理がオフのまま送ると、審査の承認後に自動で公開されます。",
-                         "Play ConsoleのPublishing overviewで読み、record-store-state の managed_publishing に on か off を記録する（24時間有効）。"),
+                         "Play Consoleの「公開の概要」で、公開の管理がオンかオフかを読む。読んだ結果を、画面のURLと一緒に記録する（記録は24時間有効）。"),
                     *followups]
         return [publish_approval(identifier, "submit"), *followups]
+    if not matches and not receipt.get("build", receipt.get("versionCode")) and remote_state in BUILD_NOT_SENT:
+        # ビルドをまだ送っていないだけの途中経過。止まっているとは言わない（投入の工程が出せるときは、そちらが次の一手になる）。
+        if release["platform"] == "android":
+            return [step("store_build", "ビルドをPlayのトラックに入れる", "operator", "waiting",
+                         f"ビルド {release['build']} は、まだ対象のトラックにありません。",
+                         "Play Consoleで対象のトラックにこのビルドのリリースを作って下書き保存し、ストアの状態を読み直す。"), *followups]
+        return [step("store_build", "ビルドをストアへ送る", "operator", "waiting",
+                     f"ビルド {release['build']} は、まだストアの対象版に紐づいていません。",
+                     "XcodeかTransporterでこのビルドを送り、App Store Connectで対象版に紐づけてから、ストアの状態を読み直す。"),
+                *followups]
     if not matches:
-        return [step("store_build", "ストアの対象ビルドを照合", "operator", "blocked",
+        return [step("store_build", "ストアの対象ビルドを確かめる", "operator", "blocked",
                      "最新のストア照会で対象ビルドを確認できません。",
                      "公式画面で対象版と紐づけるビルドを照合する。"), *followups]
     if remote_state not in REVIEW_APPROVED | SUBMISSION_READY and not (resubmitting and remote_state in REVIEW_REJECTED):
-        return [step("store_state", "対象版のストア状態を確認", "operator", "waiting",
-                     f"最新の状態は {remote_state} です。",
+        return [step("store_state", "対象バージョンのストア状態を確認", "operator", "waiting",
+                     f"最新のストア状態は「{state_words(remote_state)}」です。",
                      "公式画面で対象版の状態と次の操作を確認する。"), *followups]
     return [publish_approval(identifier, "publish" if remote_state in REVIEW_APPROVED else "submit"), *followups]
 
 
 def publish_approval(identifier, action="publish"):
     label = "本番公開" if action == "publish" else "審査への提出"
-    return step("approval", f"{label}の本人確認", "owner", "waiting",
+    return step("approval", f"{label}の承認", "owner", "waiting",
                 "対象版と操作内容を本人が確認する段階です。",
                 f"{label}用の確認票を確認し、対象版と今回の操作を個別に承認する。",
                 args=["approval-packet", identifier, "--action", action])
@@ -515,7 +584,7 @@ IMPACTS = {
     "apple_processing": "Appleの処理が終わるまで、対象ビルドはテスト配信にも審査用の紐づけにも使えません。",
     "apple_processing_failed": "対象ビルドはテスト配信にも審査にも使えません。",
     "play_publish": "Play Console で本人が公開すると、同時に選択した変更も反映されます。",
-    "play_resubmit": "Play Console での再提出には、今回の修正内容の本人確認が必要です。",
+    "play_resubmit": "Play Console での再提出には、今回の修正内容を、あなたが確かめて承認する必要があります。",
     "review_feedback": "却下された版は、指摘に対応して再提出するまで公開されません。",
     "local_audits": "ローカルの検証結果を記録します。",
 }
@@ -573,6 +642,9 @@ def environment_steps(rows):
     return tasks
 
 
+DRAFT_AGAIN = "済んだら、この工程をもう一度実行する（ストアに入ったことを読み直します）。"
+
+
 def draft_steps(release, state, receipt, phase):
     settings = state.get("draft_settings")
     if not settings:
@@ -588,7 +660,7 @@ def draft_steps(release, state, receipt, phase):
     if (phase == "production" and (receipt.get("state") in SUBMISSION_READY or returned)
             and state["intake"]["saved_at"] and "storefront" in open_checks
             and not open_checks & {"conditions", "account", "account_setup"}):
-        tasks.append(step("conditions_draft", "確定済みの条件を下書きで照合", "ai", "ready",
+        tasks.append(step("conditions_draft", "確定済みの条件を下書きで確かめる", "ai", "ready",
                           "対象版の価格・地域・公開方法は登録済みです。",
                           "公式画面で版と設定を照合し、下書き内で反映・保存できる差分を読み戻す。公開や審査へ進むボタンは操作ごとの承認を確認する。"))
         tasks[-1]["surface"] = "console"
@@ -599,7 +671,7 @@ def draft_steps(release, state, receipt, phase):
     if ((apple_draft or apple_api and receipt.get("state") == "registration_required")
             and settings.get("upload_ready") and (not receipt.get("build") or returned and receipt["build"] != release["build"])
             and not open_checks & {"account", "account_setup", "artifact"}):
-        tasks.append(step("upload_build", "署名済みの対象ビルドを投入・照合", "ai", "ready",
+        tasks.append(step("upload_build", "署名済みの対象ビルドを投入して確かめる", "ai", "ready",
                           "対象成果物とAppleの版の下書きを確認しました。",
                           "ビルドを投入、または前回投入分の処理を照会する。", args=["upload-build", identifier]))
         tasks[-1]["impact"] = "対象版の成果物をApp Store Connectへ投入し、処理後に下書きへ紐づけます。"
@@ -607,7 +679,7 @@ def draft_steps(release, state, receipt, phase):
         return tasks
     play_api = android and phase == "production" and settings.get("play_production")
     if android and not listed and not play_api and (phase == "production" or not settings["play_staging"]) and not settings.get("local_draft_prepared"):
-        tasks.append(step("local_draft", "Playの掲載下書きを照合", "ai", "ready",
+        tasks.append(step("local_draft", "Playの掲載下書きを確かめる", "ai", "ready",
                           "監査済みの掲載原稿と画像を表示できます。",
                           "ローカルの原稿と画像を確認する。", args=["draft", identifier]))
     if android and phase == "test" or play_api and receipt.get("state") in {None, "not_observed", *SUBMISSION_READY}:
@@ -619,7 +691,7 @@ def draft_steps(release, state, receipt, phase):
                               "Play APIの編集中の内容を検証しました。公式画面への反映は未確認です。",
                               "公式画面の版と差分を確認する。編集画面で下書きを整えた場合は「次へ」のレビュー画面で下書きを保存し、審査未送信を読み戻す。"))
         elif edit in ("changed", "opening") and not play_api:
-            tasks.append(step("play_edit_reconcile", "既存のPlay編集を照合", "operator", "waiting",
+            tasks.append(step("play_edit_reconcile", "既存のPlay編集を確かめる", "operator", "waiting",
                               "既存の編集と現在の案件設定が一致しないか、編集の開始結果が未確認です。",
                               "対象トラックと既存の変更を確認して再開する。"))
         elif settings["play_staging"] and not open_checks & {"account", "account_setup", "source", "artifact"} and settings["api_ready"]:
@@ -628,9 +700,19 @@ def draft_steps(release, state, receipt, phase):
     if (not android and phase == "production" and settings["api_ready"] and receipt.get("source") != "console"
             and (receipt.get("state") in SUBMISSION_READY or returned)):
         if apple_draft and not listed and not open_checks & {"account", "account_setup"} and not settings.get("listing_verified"):
-            tasks.append(step("apple_draft", "Appleの掲載下書きを保存・照合", "ai", "ready",
-                              "編集可能な掲載下書きとローカル原稿を確認しました。",
-                              "原稿・画像を保存し、対象版の内容を読み戻す。", args=["draft", identifier]))
+            if left := settings.get("listing_left"):
+                # The last `draft` saved a part only. The step stays runnable, because running it again is what reads
+                # that the missing items are on the store now; it says what is missing and where it is entered.
+                tasks.append(step("apple_draft", "掲載下書きの残りの項目を入れる", "ai", "ready",
+                                  "掲載の下書きは一部だけ保存しました。まだストアに入っていない項目があります: "
+                                  + "、".join(row["title"] for row in left) + "。入るまで、審査用の下書きには進みません。",
+                                  " ".join(dict.fromkeys(row["how"] for row in left)) + DRAFT_AGAIN,
+                                  args=["draft", identifier]))
+                tasks[-1]["left_out"] = left
+            else:
+                tasks.append(step("apple_draft", "Appleの掲載下書きを保存して確かめる", "ai", "ready",
+                                  "編集可能な掲載下書きとローカル原稿を確認しました。",
+                                  "原稿・画像を保存し、対象版の内容を読み戻す。", args=["draft", identifier]))
             tasks[-1]["impact"] = "対象版の掲載下書きを更新します。"
         if (listed or settings.get("listing_verified")) and open_checks <= {"intake_production"} and receipt.get("build") == release["build"] and receipt.get("state") != "READY_FOR_REVIEW" and not settings.get("review_verified"):
             tasks.append(step("review_draft", "Appleの審査用下書きに追加", "ai", "ready",
@@ -643,14 +725,15 @@ def test_prerequisites(release, state, steps, audits):
     """テスト phase の工程に現れない未確認を、段階の判定にだけ足す。"""
     rows = []
     if audits:
-        rows.append(step("local_audits", "未確認の監査", "ai", "ready", "未実施の監査があります。",
+        rows.append(step("local_audits", "未確認の点検", "ai", "ready", "未実施の監査があります。",
                          "ローカルの監査を実行し、対象版に結果を記録する。"))
     # 配信を確認できるまでは、アカウントと成果物の未確認を完了扱いにしない。
     if any(item["code"] in ("distribution", "test_approval") for item in steps):
-        rows.extend(audit_words(step(check["name"], CHECK_LABELS[check["name"]],
-                                     "owner" if check["name"] == "account_setup" else "operator",
-                                     "blocked" if check["state"] == "blocked" else "waiting", check["message"],
-                                     WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。"))
+        rows.extend(unread_source(check, audit_words(step(
+                        check["name"], CHECK_LABELS[check["name"]],
+                        "owner" if check["name"] in OWNER_PREREQUISITES else "operator",
+                        "blocked" if check["state"] == "blocked" else "waiting", check["message"],
+                        WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。")))
                     for check in state["checks"]
                     if check["name"] in TEST_PREREQUISITES and check["state"] != "pass" and check["name"] not in audits
                     and check.get("category") not in NON_GATING)
@@ -686,7 +769,17 @@ def workflows(release, state, readbacks):
                   if item["key"] == "account_setup" and item["state"] in {"saved", "observed"}), None)
     for phase, steps in phases.items():
         if steps[0]["state"] != "complete" and not play_hold(release, readbacks.get(phase + "_store", {})):
-            steps.extend(draft_steps(release, state, readbacks.get(phase + "_store", {}), phase))
+            added = draft_steps(release, state, readbacks.get(phase + "_store", {}), phase)
+            steps.extend(added)
+            # 残りが年齢制限の回答だけの掲載下書きは、前へ出さない。この項目はストアから読み直せないので、App Store Connectで
+            # 直接答えた版では工程が消えず、提出の承認が次の一手に出なくなる。
+            first = [item for item in added if item["code"] in ("apple_draft", "review_draft")
+                     and {row["item"] for row in item.get("left_out") or [{"item": None}]} != {"age_rating"}]
+            if (first and steps[0]["code"] == "approval" and steps[0]["command"][-1] == "submit"
+                    and (state.get("intake") or {}).get("saved_at")):
+                # 掲載下書きの保存と審査用下書きへの追加が残る間は、それを提出の承認より前に出す。
+                # 足す工程が無いとき（APIキーなし、画面で済ませた記録がある）は、承認が先頭のまま。
+                steps[:] = first + [item for item in steps if item not in first]
             actions = {"sign_in": "ストアにサインイン", "identity": "ストアで本人確認", "agreement": "規約・宣誓の内容を確認"}
             if setup and not any(item["code"] == "account_setup" for item in steps) and (label := actions.get(setup["value"])):
                 tasks = step("registration", label, "owner", "waiting", "開始時に本人操作が必要と記録されています。",

@@ -63,9 +63,13 @@ class StandingApprovalTests(unittest.TestCase):
         shown = standing_approval(self.db, TARGET, release or self.release)
         return standing_approval(self.db, TARGET, release or self.release, grant=shown["confirmation"])
 
-    def submit(self, action="submit", **changed):
+    def state(self):
         state = {key: "x" for key in ("app", "platform", "bundle", "store_id", "version", "build", "track", "console")}
         state.update(checks=self.checks, images=[])
+        return state
+
+    def submit(self, action="submit", **changed):
+        state = self.state()
         return dispatch_store(self.db, {**self.release, **changed}, action, self.store, state, self.keys, target=TARGET, use_approval=True)
 
     def refused(self, word, **changed):
@@ -93,6 +97,57 @@ class StandingApprovalTests(unittest.TestCase):
         actions = {row["action"] for row in self.db.execute("SELECT action FROM operations")}
         self.assertIn("standing-submit", actions)
         self.assertNotIn("authorization-submit", actions)
+
+    # R6-04: 承認を取り消したバージョンは、事前承認が有効でも、承認し直すか事前承認を与え直すまで提出しない。
+    def fresh_packet(self):
+        """Each reading gets its own packet: the shared one of setUp grows with every call, and an approval is tied to it."""
+        packet = patch("launchtower.review_sections", side_effect=lambda *a, **k: [])
+        packet.start()
+        self.addCleanup(packet.stop)
+
+    def test_a_version_whose_approval_was_withdrawn_is_not_sent_by_the_standing_approval(self):
+        from submission import WITHDRAWN_HOLDS, withdraw_approval
+        self.fresh_packet()
+        self.grant()
+        shown = dispatch_store(self.db, self.release, "submit", self.store, self.state(), self.keys, target=TARGET)
+        saved = dispatch_store(self.db, self.release, "submit", self.store, self.state(), self.keys, target=TARGET,
+                               approval=shown["confirmation"], save_approval=True)
+        self.assertEqual("approval_saved", saved["state"])
+        self.assertEqual("approval_withdrawn", withdraw_approval(self.db, self.release, "submit")["state"])
+        self.refused("取り消してあります")
+        self.assertEqual([WITHDRAWN_HOLDS], self.submit()["standing_refused"])
+        # ほかのバージョンには、今までどおり事前承認が使われる。
+        later = {**self.release, "id": "sample/ios/1.1/2/production", "version": "1.1", "build": "2"}
+        save_config(self.db, "releases", later)
+        save_operation(self.db, later, "listing-draft", launchtower.listing_draft_digest(TARGET, self.keys, []), "verified", {})
+        state = self.state()
+        self.assertEqual("standing_approval", dispatch_store(self.db, later, "submit", self.store, state, self.keys,
+                                                             target=TARGET, use_approval=True).get("authorized_by"))
+        self.assertEqual(["submit"], self.store.sent)
+        # 事前承認を与え直すと、このバージョンにもまた使われる。
+        self.store.remote["state"], self.store.sent = "READY_FOR_REVIEW", []
+        standing_approval(self.db, TARGET, self.release, revoke=True)
+        self.assertEqual("confirmation_required", self.submit()["state"])
+        self.grant()
+        result = self.submit()
+        self.assertEqual(("received", "standing_approval"), (result["state"], result["authorized_by"]))
+
+    def test_approving_the_version_again_ends_the_hold_of_a_withdrawal(self):
+        from submission import withdraw_approval
+        self.fresh_packet()
+        self.grant()
+        shown = dispatch_store(self.db, self.release, "submit", self.store, self.state(), self.keys, target=TARGET)
+        for _ in range(2):
+            dispatch_store(self.db, self.release, "submit", self.store, self.state(), self.keys, target=TARGET,
+                           approval=shown["confirmation"], save_approval=True)
+            withdraw_approval(self.db, self.release, "submit")
+        self.refused("取り消してあります")
+        dispatch_store(self.db, self.release, "submit", self.store, self.state(), self.keys, target=TARGET,
+                       approval=shown["confirmation"], save_approval=True)
+        result = self.submit()
+        self.assertEqual("received", result["state"])
+        self.assertNotIn("authorized_by", result)  # このバージョンの承認で送った
+        self.assertEqual(["submit"], self.store.sent)
 
     def test_a_later_version_with_the_same_terms_is_covered(self):
         self.grant()
