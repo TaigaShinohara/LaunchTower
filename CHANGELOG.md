@@ -79,6 +79,23 @@ All notable changes to this playbook are recorded here. The format follows Keep 
   - 過ぎた期日のうち、対応先の文書が書いてあるものは、タイムラインの「要対応」から外れ、記録に対応先を出します。
   - リリース監査とフリート点検は、アプリのフォルダに置いた免除ファイルを読みません。指摘はすべて報告に載ります。
   - 引用の検査の試験は、手元のサーバーで動きます。Apple や Google のサイトの応答で落ちることがなくなりました（実サイトでの確認は `CITATION_LIVE=1`）。
+- ソースの点検（ガード）
+  - 報告の先頭に `Rule pack.` の行が出ます。版と、規則の出典を確かめた日の幅を言い、60日より古い出典の数を数えます。いちばん新しい出典も60日を過ぎていると `Rule pack STALE` と更新のしかたを出します（幅は `APP_STORE_GUARD_STALE_DAYS`）。
+  - コードから確かめられない点検（デモアカウント、稼働中のバックエンド、審査メモなど7つ）を、アプリのフォルダの `.app-review-readiness.json` に記録できます。`fail` と書いた点検は提出を止め、ファイルが無いときは見られなかった点検を並べます。雛形は `templates/app-review-readiness.json` です。
+  - 確かめ済みの誤検知を、1つの規則・1つのファイル・最長180日に限って免除できます（`compliance-waivers.txt`、対象は20の重大な規則）。Launch Tower では、ガードを始める環境に `APP_STORE_GUARD_WAIVERS=1` があるときだけこのファイルを読みます。フックでも、手で流すときでも同じです。納品の点検はこの変数を渡さないので、アプリ側のファイルで指摘が消えることはありません。雛形は `templates/compliance-waivers.example.txt` です。
+  - Google Antigravity のフックには、止めるときに終了コード0と拒否のJSONで答えます。
+  - `cap sync` のあとの Capacitor アプリを1つのアプリとして読みます。写しの中の枠組み自身のクッキー処理には `WEB-COOKIE-CONSENT` を出しません。
+  - サブスクリプションの利用規約リンクの検査（`APPLE-3.1.2-SUBSCRIPTION-TERMS-LINKS`）、廃止された ImageCreator の検査、React Native の `GoogleSignin` を読むソーシャルログインの検査が入りました。アダプティブ対応の向き固定（`GOOGLE-ADAPTIVE-TIER3-ORIENTATION-LOCK`）は、判定を変えない注記として出ます。
+  - 本番の文字列の検査（ステージングのホスト、仮の文言）は、テスト、CI やエディタの設定、E2E のフォルダ、ロックファイルを読みません。JavaScript と TypeScript は、どの引用符の文字列も読み、`__DEV__` の側だけにあるホストは数えません。CI やエディタのフォルダに置いた Swift や Kotlin などのアプリのソースは、これまでどおり読みます。
+  - 走査に使う一時ファイルは、実行ごとに作る自分だけのフォルダに置き、終わったら消します。`mktemp` や `mkdir` が PATH に無いフックの環境でも走査できます。ディスクがいっぱいで一覧が途中で切れたときは `NOT CHECKED.` で終わります。
+  - Launch Tower の判定は変えていません。フックは `NOT CHECKED.` と、だれも確かめていない高リスクで提出を止めます。リンクされたソースは読みます。
+  - 取り込みの途中で見つかった見落としを直しました。Groovy の8進数で書いた `targetSdk`（`043` は 35）を読みます。桁の多すぎる数で検査が無言で抜けることがなくなりました。`SUPPORTED_PLATFORMS` を変数で持つ、iOS にも出すアプリを macOS 専用と読みません。`_signIn` や `resignIn` をサインインとして数えます。
+  - Vite と webpack の設定ファイル（`vite.config.*`、`webpack.config.*`）は、本番の文字列の検査で読むようになりました。`define` や `DefinePlugin` に書いた値はアプリに入るためです。構文解析器があるとき、Vite の開発サーバーの設定だけにあるホストは数えません。`metro.config.js`、`proxy.conf.js`、`karma.conf.js`、`jest.config.js` などはこれまでどおり読みません。
+  - 用途文字列の値が `"""` で始まる Swift の複数行の文字列や、`''` で始まる YAML の文字列のとき、空の値と読まなくなりました。数MBある `project.pbxproj` の読み取りは、数分かかっていたものが数秒で終わります。
+  - Compose の `rememberPermissionState`、React Native の `PermissionsAndroid.request`、RxPermissions、TedPermission などで権限を求めるコードも、`ANDROID-RUNTIME-PERMISSIONS` の対象になりました。確かめるだけのコードは、これまでどおり対象外です。
+  - Android のカスタム URL スキームの指摘に行番号が付き、`AndroidManifest-release.xml` のような名前のマニフェストも読みます。位置情報・全ファイルアクセス・SMS の免除は、指摘と同じ読み方で残りのマニフェストを確かめます。
+- 文書
+  - `docs/WHAT-THE-SCAN-PROVES.md`（走査で分かることと人が確かめること）と `docs/FAQ.md`（フォーク元に寄せられた質問への答え）を足しました。
 
 ## 2.6.0 (2026-12-25)
 

@@ -218,16 +218,19 @@ sys.exit(0 if g["matcher"]=="run_command" and h["type"]=="command" and h["timeou
 [ -f "$H/.gemini/config/skills/launchtower/SKILL.md" ] && [ ! -e "$H/.agents/skills/launchtower" ] \
   && ok "antigravity installs the skill into ~/.gemini/config/skills, where Antigravity loads it" || bad "antigravity installs the skill into ~/.gemini/config/skills, where Antigravity loads it"
 AGYLOG="$WORK/agy-payload$RANDOM.json"; AGYG="$(gdir antigravity)/launchtower-guard.sh"; cp "$AGYG" "$WORK/agy-guard.bak"
-printf '#!/usr/bin/env bash\ncat > "%s"\ngrep -q deliver "%s" && echo "{\\"decision\\":\\"deny\\"}"\nexit 0\n' "$AGYLOG" "$AGYLOG" > "$AGYG"
+# Launch Tower's doctor also wants the fixture's finding named in the answer, so the stand-in guard names it.
+AGYRULE='APPLE-MANIFEST-API-TYPES-EMPTY'
+printf '#!/usr/bin/env bash\ncat > "%s"\ngrep -q deliver "%s" && echo "{\\"decision\\":\\"deny\\",\\"reason\\":\\"%s\\"}"\nexit 0\n' "$AGYLOG" "$AGYLOG" "$AGYRULE" > "$AGYG"
 run --tool antigravity doctor >/dev/null; RC=$?
 [ "$RC" -eq 0 ] && ok "antigravity doctor accepts a deny decision on exit 0" || bad "antigravity doctor accepts a deny decision on exit 0 (rc=$RC)"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); tc=d.get("toolCall",{}); sys.exit(0 if d.get("hookEventName")=="PreToolUse" and tc.get("name")=="run_command" and "CommandLine" in tc.get("args",{}) and d.get("cwd") else 1)' "$AGYLOG" 2>/dev/null \
   && ok "antigravity doctor feeds a PreToolUse toolCall payload with run_command and CommandLine" || bad "antigravity doctor feeds a PreToolUse toolCall payload with run_command and CommandLine"
 # Antigravity ignores a non-zero exit and reads no decision from empty output, so neither one blocks
-for stub in 'echo "{\"decision\":\"deny\"}"; exit 2' 'exit 2' 'exit 0' 'echo BLOCKED; exit 0' 'echo "{\"decision\":\"allow\"}"; exit 0'; do
+# A deny that does not name the finding reports nothing a person can act on, so that one fails too.
+for stub in "echo \"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"$AGYRULE\\\"}\"; exit 2" 'exit 2' 'exit 0' "echo BLOCKED $AGYRULE; exit 0" "echo \"{\\\"decision\\\":\\\"allow\\\",\\\"reason\\\":\\\"$AGYRULE\\\"}\"; exit 0" 'echo "{\"decision\":\"deny\"}"; exit 0'; do
   printf '#!/usr/bin/env bash\nif grep -q deliver; then %s; fi\nexit 0\n' "$stub" > "$AGYG"
   OUT="$(run --tool antigravity doctor)"; RC=$?
-  [ "$RC" -eq 1 ] && grep -q 'FAIL.*did not block a submit command' <<<"$OUT" && ok "antigravity doctor fails a guard that does [$stub]" || bad "antigravity doctor fails a guard that does [$stub] (rc=$RC)"
+  [ "$RC" -eq 1 ] && grep -q 'FAIL.*did not block and report the validator-only' <<<"$OUT" && ok "antigravity doctor fails a guard that does [$stub]" || bad "antigravity doctor fails a guard that does [$stub] (rc=$RC)"
 done
 cp "$WORK/agy-guard.bak" "$AGYG"
 # disabled hook or wrong matcher or short timeout fails doctor, and reinstall repairs cleanly
