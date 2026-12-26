@@ -300,7 +300,7 @@ struct SharedDeliveryUIChecks {
             try String(contentsOf: log, encoding: .utf8).split(separator: "\n")
                 .map { try JSONDecoder().decode([String].self, from: Data($0.utf8)) }
         }
-        let next: [String: Any] = ["code": "approval", "title": "審査への提出の本人確認", "owner": "owner",
+        let next: [String: Any] = ["code": "approval", "title": "審査への提出の承認", "owner": "owner",
                                    "state": "waiting", "review_summary": true,
                                    "command": ["approval-packet", ios, "--action", "submit"]]
         let journey: [String: Any] = ["phase": "production", "current": "review", "turn": "owner",
