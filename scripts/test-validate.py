@@ -102,6 +102,22 @@ class TestPassedDeadlineNeedsOwner(unittest.TestCase):
         rc, out = run(entry(effective_date=day(10), mandatory_date=day(5)), flags=("--user-audit",))
         self.assertEqual(rc, 1, out)
 
+    def test_unannounced_day_warns_for_90_days(self):
+        for ago, want in ((-90, 0), (-91, 1)):
+            d = day(ago)
+            rc, out = run(
+                entry(effective_date=d, mandatory_date=d, enforcement_date=d, day_announced=False)
+            )
+            self.assertEqual(rc, want, out)
+            self.assertIn("read the source again", out)
+
+    def test_announced_day_keeps_the_short_grace(self):
+        d = day(-8)
+        rc, out = run(
+            entry(effective_date=d, mandatory_date=d, enforcement_date=d, day_announced=True)
+        )
+        self.assertEqual(rc, 1, out)
+
 
 class TestDateOrder(unittest.TestCase):
     def test_effective_after_mandatory_fails(self):

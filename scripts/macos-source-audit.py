@@ -67,6 +67,10 @@ def platform(files):
             mac |= bool(re.search(r"SDKROOT\"?\s*[=:]\s*[\"]?macosx|SUPPORTED_PLATFORMS\"?\s*[=:]\s*[\"]?macosx|\.macOS\s*\(", text))
             mobile |= bool(re.search(r"SDKROOT\"?\s*[=:]\s*[\"]?(?:iphone|appletv|watch|xros)|SUPPORTED_PLATFORMS\"?\s*[=:][^;\n]*(?:iphoneos|iphonesimulator)", text))
             mobile |= bool(re.search(r"\.(?:iOS|tvOS|watchOS|visionOS)\s*\(", text))
+            # A platform list held in a variable or spread over lines proves nothing about macOS alone:
+            # a mobile platform named anywhere in the settings, or a list that is not literal, keeps the mobile checks.
+            mobile |= bool(re.search(r"\b(?:iphoneos|iphonesimulator|appletvos|appletvsimulator|watchos|watchsimulator|xros|xrsimulator)\b", text))
+            mobile |= bool(re.search(r"SUPPORTED_PLATFORMS\"?\s*[=:][^;\n]*\$[({]", text))
         if Path(name).name in PLATFORM_FILES:
             mobile = True  # A mixed repository needs its native/mobile targets checked separately.
         if name.endswith("Info.plist"):
