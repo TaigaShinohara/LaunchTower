@@ -2941,7 +2941,8 @@ if [ "$CRIT" -gt 0 ]; then
   fi
   echo "Next. Fix each [CRITICAL] line using its fix. line, then run the same command again."
   if [ -n "$COV_WHY" ] && ! tool_ok python3 -c pass; then
-    echo "Next. Python 3 is not available, so some checks did not run. Install it (python.org), open a new terminal window, then run the same command again."
+    # One "Next." line for each verdict: this one goes with the same next run, so it is said as a note to it.
+    echo "Before that run. Python 3 is not available, so some checks did not run. Install it (python.org) and open a new terminal window first."
   fi
   [ "${REPORT_DEGRADED:-0}" = "1" ] && echo "BLOCKED. $CRIT critical rejection risk(s). Full report on stdout (no temp file available for buffering)." >&2
   emit_report 2; exit 2
@@ -2972,10 +2973,18 @@ if [ -n "$UNCHECKED" ] || { [ "$ANY_NATIVE" -eq 0 ] && { [ "$ANY_WEB" -eq 0 ] ||
   exit 1
 fi
 echo ""
-# The checklist is named by its full path when this guard runs from the repository. A copy installed into a tool has
-# no docs/ beside it, and keeps the name alone.
+# The checklist is named by its full path: the repository's own when this guard runs from it, and for a copy installed
+# into a tool the one of the skill that names this guard (docs/ beside the scripts/ it may use). The name alone is kept
+# when neither is there.
 CHECKLIST_AT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)/docs/PRE-SUBMISSION-CHECKLIST.md"
-[ -f "$CHECKLIST_AT" ] || CHECKLIST_AT="docs/PRE-SUBMISSION-CHECKLIST.md"
+if [ ! -f "$CHECKLIST_AT" ]; then
+  CHECKLIST_AT="docs/PRE-SUBMISSION-CHECKLIST.md"
+  if CHECKLIST_NEAR="$(resolve_helper validate-privacy-manifest.py)" && \
+    CHECKLIST_NEAR="$(cd "$(dirname "$CHECKLIST_NEAR")/../docs" 2>/dev/null && pwd)" && \
+    [ -f "$CHECKLIST_NEAR/PRE-SUBMISSION-CHECKLIST.md" ]; then
+    CHECKLIST_AT="$CHECKLIST_NEAR/PRE-SUBMISSION-CHECKLIST.md"
+  fi
+fi
 CHECKLIST="then walk $CHECKLIST_AT for the account and listing checks a scan cannot see."
 if [ "$HIGH" -gt 0 ]; then
   [ "$ANY_NATIVE" -eq 0 ] && echo "Web project only. No iOS or Android project was found here, so only the web checks ran."

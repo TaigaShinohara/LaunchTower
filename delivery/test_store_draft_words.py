@@ -115,7 +115,7 @@ class DraftStepTests(unittest.TestCase):
 
     def test_a_draft_that_was_never_tried_keeps_its_words(self):
         (step,) = self.steps()
-        self.assertEqual("Appleの掲載下書きを保存・照合", step["title"])
+        self.assertEqual("Appleの掲載下書きを保存して確かめる", step["title"])
         self.assertNotIn("left_out", step)
 
     def test_go_lists_it_with_the_person_and_keeps_the_command_that_reads_again(self):
@@ -265,6 +265,19 @@ class WithdrawApprovalTests(unittest.TestCase):
                 read.assert_not_called()
             self.assertEqual("approval_withdrawn", result["state"])
             self.assertEqual([], saved_approvals(db, release, "submit"))
+            self.assertNotIn("standing_held", result)
+            self.assertNotIn("事前承認", result["message"])
+            # R6-04: 事前承認が有効なアプリでは、取り消したバージョンに事前承認が使われないことと、事前承認のやめ方を言う。
+            import standing
+            save_config(db, "settings", {"id": standing.setting_id(release), "terms": {}, "statement": [], "granted_at": "2026-01-01T00:00:00+00:00"})
+            save_operation(db, release, "authorization-submit", "digest", "approved", {"sections": [], "approved": {}})
+            for command, held in (("publish", False), ("submit", True)):
+                save_operation(db, release, "authorization-" + command, "digest", "approved", {"sections": [], "approved": {}})
+                result = execute(folder, db, argparse.Namespace(command=command, id="release", withdraw_approval=True,
+                                                                approve=None, save_approval=None, use_approval=False))
+                self.assertEqual(("approval_withdrawn", held), (result["state"], result.get("standing_held", False)))
+                self.assertEqual(held, "このバージョンは、承認し直すか事前承認を与え直すまで" in result["message"])
+                self.assertEqual(held, "--revoke" in result["message"])
 
 
 if __name__ == "__main__":

@@ -277,9 +277,17 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("フォルダが見つかりません", str(refused.exception))
         other = self.repo.parent / "other"
         other.mkdir()
-        with self.assertRaises(ValueError) as refused:
-            self.run_command("move-app", app="sample-bar", repo=other)
-        self.assertIn("元のフォルダがまだあります", str(refused.exception))
+        with self.assertRaises(ValueError):
+            self.run_command("move-app", app="sample-bar", repo=other)  # not a Git folder: nothing could be audited
+        # R5-03: while the old folder is there the place is not saved at once: it is said, with a confirmation value.
+        with tempfile.TemporaryDirectory(dir=self.repo.parent) as copied:
+            copy = Path(copied).resolve() / "copy"
+            subprocess.run(["git", "clone", "-q", str(self.repo), str(copy)], check=True, capture_output=True)
+            shown = self.run_command("move-app", app="sample-bar", repo=copy)["moved"]
+            self.assertEqual(("confirm_required", str(self.repo), str(copy)), (shown["state"], shown["from"], shown["repo"]))
+            self.assertTrue(any("元のフォルダがまだあります" in line for line in shown["warnings"]), shown["warnings"])
+            with database(self.folder) as db:
+                self.assertEqual(str(self.repo), fetch(db, "profiles", "sample-bar")["repo"])
         new = self.repo.rename(self.repo.parent / "app renamed")
         row = next(item for item in self.run_command("list")["releases"] if item["id"] == report["id"])
         self.assertIn(f"アプリのフォルダが見つかりません: {self.repo}", row["next"])
@@ -292,10 +300,38 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError) as refused:
             self.adopt(app="sample-bar", version="1.2.0", build="8", published_version="1.1.0", metadata=None)
         self.assertIn("アプリのフォルダが見つかりません", str(refused.exception))
-        with self.assertRaises(ValueError):
-            self.run_command("move-app", app="sample-bar", repo=other)  # not a Git folder: nothing could be audited
-        moved = self.run_command("move-app", app="sample-bar", repo=new)["moved"]
-        self.assertEqual((str(self.repo), str(new), [report["id"]]), (moved["from"], moved["repo"], moved["releases_updated"]))
+        # R5-03: nothing in a folder says which app it is, so the first run only shows what would change.
+        shown = self.run_command("move-app", app="sample-bar", repo=new)["moved"]
+        self.assertEqual(("confirm_required", [], [report["id"]]), (shown["state"], shown["warnings"], shown["releases"]))
+        self.assertIn("まだ保存していません", shown["next"])
+        with database(self.folder) as db:
+            self.assertEqual(str(self.repo), fetch(db, "profiles", "sample-bar")["repo"])
+        # A value that is not the one shown saves nothing and says so.
+        wrong = self.run_command("move-app", app="sample-bar", repo=new, confirm="0" * 64)["moved"]
+        self.assertEqual("confirm_required", wrong["state"])
+        self.assertIn("合いません", wrong["next"])
+        # Another app's Git folder, and a folder inside the right one, are told apart by what is missing or around them.
+        stranger = self.repo.parent / "another app"
+        stranger.mkdir()
+        (stranger / "main.dart").write_text("another\n")
+        for argv in (["init", "-q"], ["add", "-A"],
+                     ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "c"]):
+            subprocess.run(["git", "-C", str(stranger), *argv], check=True, capture_output=True)
+        mistaken = self.run_command("move-app", app="sample-bar", repo=stranger)["moved"]
+        self.assertTrue(any("新しいフォルダに無いもの" in line and str(stranger / "listing") in line
+                            for line in mistaken["warnings"]), mistaken["warnings"])
+        inner = self.run_command("move-app", app="sample-bar", repo=new / "listing")["moved"]
+        self.assertTrue(any("別のGitフォルダ" in line for line in inner["warnings"]), inner["warnings"])
+        # A place saved by mistake is put right with the same command, although the mistaken folder is still there.
+        self.assertEqual("moved", self.run_command("move-app", app="sample-bar", repo=stranger,
+                                                   confirm=mistaken["confirmation"])["moved"]["state"])
+        again = self.run_command("move-app", app="sample-bar", repo=new)["moved"]
+        self.assertEqual(("confirm_required", str(stranger)), (again["state"], again["from"]))
+        self.assertTrue(any("元のフォルダがまだあります" in line for line in again["warnings"]), again["warnings"])
+        self.assertNotEqual(shown["confirmation"], again["confirmation"])
+        moved = self.run_command("move-app", app="sample-bar", repo=new, confirm=again["confirmation"])["moved"]
+        self.assertEqual(("moved", str(stranger), str(new), [report["id"]]),
+                         (moved["state"], moved["from"], moved["repo"], moved["releases_updated"]))
         with database(self.folder) as db:
             profile, release = fetch(db, "profiles", "sample-bar"), fetch(db, "releases", report["id"])
         self.assertEqual((str(new), "ABCDE12345"), (profile["repo"], profile["targets"]["ios"]["team_id"]))

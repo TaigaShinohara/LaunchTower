@@ -1840,6 +1840,12 @@ OUT="$(PATH="$SHIM" bash "$GUARD" "$D" 2>&1)"; RC=$?
 grep -q "python3: command not found" <<<"$OUT" && bad "836-nopy no raw python3 error without python3" || ok "836-nopy no raw python3 error without python3"
 grep -q "python3 not found" <<<"$OUT" && [ "$RC" -eq 2 ] && ok "836-nopy2 the skipped deadline list is named and the scan still blocks" || bad "836-nopy2 the skipped deadline list is named and the scan still blocks (rc=$RC)"
 rm -rf "$D"
+# R7-02. A block with checks that did not run for want of python3 still has one "Next." line; installing Python is a
+# note to the same run.
+D="$(mk_ios_bad)"; printf '%s' "$PLIST_EMPTY" > "$D/App/PrivacyInfo.xcprivacy"
+OUT="$(PATH="$SHIM" bash "$GUARD" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 2 ] && [ "$(grep -c '^Next\.' <<<"$OUT")" -eq 1 ] && grep -q '^Before that run\. Python 3 is not available' <<<"$OUT" && ok "r7-02 a block without python3 has one Next. line" || bad "r7-02 a block without python3 has one Next. line (rc=$RC)"
+rm -rf "$D"
 # P4-04. Without python3 a NOT CHECKED verdict is followed by what to do about it.
 D="$(mk_ios_clean)"
 OUT="$(PATH="$SHIM" bash "$GUARD" "$D" 2>&1)"; RC=$?
@@ -1849,6 +1855,14 @@ rm -rf "$D" "$SHIM"
 D="$(mk_ios_clean)"; OUT="$(bash "$GUARD" "$D" 2>&1)"
 grep -q "then walk /.*/docs/PRE-SUBMISSION-CHECKLIST.md for" <<<"$OUT" && ok "p4-08 the checklist is named by its full path" || bad "p4-08 the checklist is named by its full path"
 rm -rf "$D"
+# R7-01. A copy installed into a tool names the checklist of the skill that names this guard, by its full path.
+D="$(mk_ios_clean)"; CFG="$(mktemp -d)"; mkdir -p "$CFG/hooks" "$CFG/skills/launchtower"
+cp "$GUARD" "$CFG/hooks/launchtower-guard.sh"
+for d in docs data scripts; do cp -R "$HERE/../../$d" "$CFG/skills/launchtower/$d"; done
+printf 'claude\t%s\n' "$CFG/hooks/launchtower-guard.sh" > "$CFG/skills/launchtower/.guards"
+OUT="$(HOME="$CFG" bash "$CFG/hooks/launchtower-guard.sh" "$D" 2>&1)"; RC=$?
+[ "$RC" -eq 0 ] && grep -q "then walk /.*/skills/launchtower/docs/PRE-SUBMISSION-CHECKLIST.md for" <<<"$OUT" && ok "r7-01 an installed guard names its skill's checklist by its full path" || bad "r7-01 an installed guard names its skill's checklist by its full path (rc=$RC)"
+rm -rf "$D" "$CFG"
 
 # ===== The run always ends with a verdict a person can read. A silent exit 0 is not a verdict. =====
 D="$(mk_ios_clean)"; OUT="$(bash "$GUARD" "$D" 2>&1)"; RC=$?

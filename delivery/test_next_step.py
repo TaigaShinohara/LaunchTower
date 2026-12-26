@@ -94,6 +94,18 @@ class ApprovedWithOpenChecksTest(unittest.TestCase):
             self.assertIn("点検が1件残っています", following["reason"], changed)
             self.assertIn("済ませてから", following["resume_when"], changed)
 
+    def test_a_stale_audit_beside_other_open_checks_does_not_pull_the_version_back(self):
+        # R4-03: 流し直すだけでは片づかない点検も残るときは、古い自動点検を前へ出さない（現在地が最初の未確認まで戻るため）。
+        for changed in ({"source": "stale", "account": "pending"}, {"source": "stale", "account": "stale"},
+                        {"source": "stale", "declarations": "stale"}):
+            codes, following, tower, panel = told(release(), state(checks(**changed)), self.APPROVED)
+            self.assertEqual((codes[0], following["code"], tower, panel["current"]),
+                             ("approval", "approval", "go", "publish"), changed)
+            self.assertIn("点検が2件残っています", following["reason"], changed)
+        # 流し直しだけが残るときは、今までどおり承認の前に出す（2件でも）。
+        codes, following, _, _ = told(release(), state(checks(source="stale", build_preflight="stale")), self.APPROVED)
+        self.assertEqual((sorted(codes[:2]), codes[2], following["owner"]), (["build_preflight", "source"], "approval", "ai"))
+
     def test_unanswered_intake_does_not_pull_an_approved_version_back(self):
         current = state(checks(source="stale"))
         current["intake"] = {"saved_at": None, "fields": []}
@@ -145,6 +157,25 @@ class AppleDraftBeforeApprovalTest(unittest.TestCase):
     def test_review_draft_comes_first(self):
         codes, following, tower, _ = told(release(), state(checks(), listing_verified=True), self.READY)
         self.assertEqual((codes, following["code"], tower), (["review_draft", "approval"], "review_draft", "preparing"))
+
+    def test_a_draft_left_with_only_the_age_rating_does_not_hide_the_approval(self):
+        # R4-01: 年齢制限の回答はストアから読み直せない。App Store Connectで直接答えた版で、承認が次の一手に出る。
+        age = {"item": "age_rating", "title": "年齢制限の回答", "how": "書く。"}
+        contact = {"item": "review_contact", "title": "審査の連絡先", "how": "入力する。"}
+        codes, following, tower, _ = told(release(), state(checks(), listing_left=[age]), self.READY)
+        self.assertEqual((codes, following["code"], following["command"][-1], tower),
+                         (["approval", "apple_draft"], "approval", "submit", "go"))
+        # ストアで入れれば読み直せる項目が残るときは、今までどおり下書きが先。
+        for left in ([contact], [age, contact]):
+            codes, following, _, _ = told(release(), state(checks(), listing_left=left), self.READY)
+            self.assertEqual((codes, following["code"]), (["apple_draft", "approval"], "apple_draft"), left)
+
+    def test_the_age_rating_says_the_way_that_clears_it(self):
+        from submission import draft_left
+        how = draft_left(["age_rating"])[0]["how"]
+        self.assertIn("apple_declarations.json", how)
+        self.assertIn("読み直せない", how)
+        self.assertNotIn("直接答える。", how)
 
     def test_approval_leads_when_nothing_is_left_to_draft(self):
         cases = ((state(checks(), listing_verified=True, review_verified=True), self.READY),

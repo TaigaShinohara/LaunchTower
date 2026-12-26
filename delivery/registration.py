@@ -222,19 +222,26 @@ NOT_CARRIED = ("platform", "ids_filled", "products", "base_territory")
 BUILD_KEYS = ("build_command", "preflight", "project", "workspace", "scheme", "archive", "export_options", "export_path", "gradle_task")
 
 
-def carry_registered(saved, profile):
+# 追加の質問のキー → その答えが入る組の先頭。Launch Towerの既定を採用しただけの答えは、決めてあった値に勝たない。
+DEFAULTED_GROUPS = {"distribution": "distribution", "pages_place": "public_pages"}
+
+
+def carry_registered(saved, profile, defaulted=()):
     """The profile `start` built from its answers, with what was added to the same app after it was registered: store IDs,
     build settings, the account kind, and the answers and declarations given later. An answer given this time wins; only
-    what these answers do not hold is taken from the saved profile. Returns the profile and what was kept
+    what these answers do not hold is taken from the saved profile. An answer that is only Launch Tower's own default
+    (`defaulted`, the question keys) is not one given this time. Returns the profile and what was kept
     (`platform.key`). `register` itself replaces a profile as written: it is also how a profile is edited."""
     merged, kept = json.loads(json.dumps(profile)), []
     grouped = {key for group in CARRY_GROUPS for key in group}
+    not_given = {DEFAULTED_GROUPS[key] for key in defaulted if key in DEFAULTED_GROUPS}
     for platform, target in merged["targets"].items():
         old = saved.get("targets", {}).get(platform)
         if not isinstance(old, dict) or old.get("bundle") != target.get("bundle"):
             continue
         for group in CARRY_GROUPS:
-            if guide.is_open(group[0], target.get(group[0])) and not guide.is_open(group[0], old.get(group[0])):
+            if ((guide.is_open(group[0], target.get(group[0])) or group[0] in not_given)
+                    and not guide.is_open(group[0], old.get(group[0]))):
                 for key in group:
                     target.pop(key, None)
                     if key in old:

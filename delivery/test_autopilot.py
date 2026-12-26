@@ -7,8 +7,10 @@ import unittest
 from unittest.mock import patch
 
 import autopilot
+import flight
 import launchtower
 import start as guide
+import workflow
 
 ANSWERS = {"default_language": "ja", "price_type": "free", "features": "none", "contact_public": "app", "tester_plan": "self",
            "play_account": "personal", "data": "local", "age": "general", "regulated": "none", "rights": "owned",
@@ -529,12 +531,16 @@ class StoreScopeTests(unittest.TestCase):
             self.go("--to-store")
             submit.assert_called_once()
 
-    def published(self, first):
-        """`go` with this version's production phase starting with `first`, and no step of the engine run for real."""
+    def published(self, first, record=False):
+        """`go` with this version's production phase starting with `first`, and no step of the engine run for real.
+        `record` is the ledger's record that the publication was confirmed once."""
         state = {**self.target, **self.release, "images": [], "checks": [], "intake": {}, "readbacks": {}, "store_conditions": {},
-                 "workflow": {"default_phase": "production", "pending_audits": [], "phases": {"production": [
-                     {"state": first, "category": first, "code": "complete" if first == "complete" else "review", "owner": "none",
-                      "title": "工程", "reason": "理由", "resume_when": "次"}]}}}
+                 "published_record": record}
+        steps = [{"state": first, "category": first, "code": "complete" if first == "complete" else "review", "owner": "none",
+                  "title": "工程", "reason": "理由", "resume_when": "次"}]
+        # The launch pad as the engine builds it (`flight.flight`), so the reading is the one `list` gives the Mac app.
+        state["workflow"] = {"default_phase": "production", "pending_audits": [], "phases": {"production": steps},
+                             "flight": {"production": flight.flight("production", steps, [], workflow.NON_GATING, False, record, None)}}
         return patch.multiple(launchtower, fill_build_settings=lambda *a: {}, version_warnings=lambda *a: {},
                               snapshot=lambda *a: (state, {}), testing_section=lambda *a: {}, attach_workflow=lambda *a: None,
                               auth_checks=lambda *a: [], capacity_checks=lambda *a: [], build_readiness=lambda *a: [],
@@ -551,11 +557,87 @@ class StoreScopeTests(unittest.TestCase):
             # 見ていない版や、もう無い版が混じる確認は、今までどおり止める。
             with self.assertRaises(ValueError):
                 self.go("--to-store", "--draft-only", "--expected-release", self.release["id"], "--expected-release", "other")
+        # R2-05: 公開を確かめた記録がある版は、ストアの読み取りが公開中でなくなっても（次の版に置き換わった後）、対象から外す。
+        with self.published("waiting", record=True), patch("launchtower.resume_release") as resume:
+            result = self.go()
+            self.assertEqual(("complete", [], [self.release["id"]]),
+                             (result["state"], result["releases"], result["skipped_published"]))
+            resume.assert_not_called()
         # 公開の確認が済んでいない版は、今までどおり対象に入り、確認した一覧に無ければ止まる。
         with self.published("waiting"), patch("start.missing_report", return_value={"missing": []}):
             self.assertEqual([self.release["id"]], [row["id"] for row in self.go()["releases"]])
             with self.assertRaises(ValueError):
                 self.go("--to-store", "--draft-only", "--expected-release", "other")
+
+    # R5-04: 選んだ版が公開済みで、ほかに進行中の版があるときは「公開を確認済みのバージョンだけ」と言わない。
+    def test_a_published_version_chosen_alone_does_not_say_everything_is_published(self):
+        other = dict(self.release, id="a/ios/2/2/production", version="2", build="2")
+        launchtower.save_config(self.db, "releases", other)
+        both = ["--expected-release", self.release["id"], "--expected-release", other["id"]]
+        with patch("launchtower.confirmed_published", side_effect=lambda db, profile, release: release["id"] == self.release["id"]), \
+                patch("launchtower.fill_build_settings") as prepare:
+            with self.assertRaises(ValueError) as refused:
+                self.go(*both, "--only-release", self.release["id"])
+            self.assertIn("公開を確認済み", str(refused.exception))
+            self.assertIn("進行中のバージョンがほかにあります", str(refused.exception))
+            prepare.assert_not_called()
+        with patch("launchtower.confirmed_published", return_value=True):
+            result = self.go(*both, "--only-release", self.release["id"])
+            self.assertEqual(("complete", []), (result["state"], result["releases"]))
+            self.assertIn("公開を確認済みのバージョンだけ", result["next"])
+
+    # R5-01 / R5-02: 送ったかもしれない提出を「提出していません」と言わず、提出した結果に「何も書いていません」を並べない。
+    def test_a_submission_that_may_have_been_sent_is_never_said_as_not_submitted(self):
+        def said(outcome):
+            return launchtower.store_written(self.db, self.release, [{"check": "store", "outcome": "observed"},
+                                                                     {"check": "submit", "outcome": outcome}])
+        self.assertEqual(["ストアには何も書いていません。いま書き込める工程がないためです。", "審査には提出していません。"],
+                         said("unconfirmed")[0])
+        for kept in ("running", "unknown", "requested"):
+            launchtower.save_operation(self.db, self.release, "submit", "s", kept, {})
+            for outcome in ("unconfirmed", "reconciliation_required"):
+                self.assertEqual(([launchtower.SUBMIT_MAYBE_SENT], False), said(outcome), (kept, outcome))
+            # 承認が要るだけの結果は、今までどおり「提出していません」。
+            self.assertEqual("審査には提出していません。", said("confirmation_required")[0][-1], kept)
+        self.assertIn("もう一度提出せず", launchtower.SUBMIT_MAYBE_SENT)
+        launchtower.save_operation(self.db, self.release, "submit", "s", "received", {})
+        self.assertEqual(([launchtower.SUBMIT_NOT_MATCHED], False), said("reconciliation_required"))
+        self.assertEqual((["審査への提出を、ストアが受け付けたことを確かめました。"], True), said("received"))
+        self.assertEqual((["審査への提出を送りました。受け付けは、次にストアを読んだときに確かめます。"], True), said("requested"))
+        for kept in ("rejected", "not_sent", "closed_by_rejection"):
+            launchtower.save_operation(self.db, self.release, "submit", "s", kept, {})
+            self.assertEqual("審査には提出していません。", said("unconfirmed")[0][-1], kept)
+            self.assertIn("ストアには何も書いていません", said("unconfirmed")[0][0], kept)
+
+    def test_the_store_sentence_does_not_say_nothing_was_written_when_that_is_not_known(self):
+        answers, calls = {}, []
+
+        def resume(*a, **k):
+            calls.append(1)
+            if answers.get("breaks") and len(calls) % 2 == 0:
+                raise ValueError("途中で読めなくなりました。")
+            return {"resume": {"state": "waiting", "steps": [], "checks": [], "progress": answers["progress"]}}
+        with self.published("waiting"), patch("start.missing_report", return_value={"missing": []}), \
+                patch("launchtower.execute", side_effect=resume):
+            launchtower.save_operation(self.db, self.release, "submit", "s", "requested", {})
+            answers["progress"] = [{"check": "store", "outcome": "observed"},
+                                   {"check": "submit", "outcome": "unconfirmed", "message": "読めません。"}]
+            unsure = self.go("--to-store")
+            self.assertNotIn("書いた工程はありません", unsure["store"])
+            self.assertNotIn("進めました", unsure["store"])
+            self.assertIn("ストアへ書いたかどうか分からないバージョンがあります", unsure["store"])
+            self.assertEqual([launchtower.SUBMIT_MAYBE_SENT], unsure["releases"][0]["store_written"])
+            # 2回目の実行が途中で落ちたバージョンも、同じく言い切らない。
+            answers.update(breaks=True, progress=[{"check": "store", "outcome": "observed"}])
+            calls.clear()
+            broken = self.go("--to-store")
+            self.assertIn("分かりません", broken["releases"][0]["store_written"][0])
+            self.assertNotIn("書いた工程はありません", broken["store"])
+            self.assertIn("ストアへ書いたかどうか分からないバージョンがあります", broken["store"])
+            # 何も送っていないと分かる実行は、今までどおり言う。
+            launchtower.save_operation(self.db, self.release, "submit", "s", "not_sent", {})
+            answers.update(breaks=False)
+            self.assertIn("ストアへ書いた工程はありません", self.go("--to-store")["store"])
 
     def test_what_was_written_to_the_store_is_said_from_what_the_ledger_holds(self):
         def said(progress):

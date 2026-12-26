@@ -482,7 +482,11 @@ def update(draft, answers):
             if values.get("repo") not in (None, PENDING):
                 values.clear()
             kept.pop("adopted", None)
+            kept.pop("adopted_defaults", None)
             kept.pop("reviewed", None)
+    if "adopted_defaults" in kept:
+        # An answer typed afterwards is the person's own, also when it is the same value as the default.
+        kept["adopted_defaults"] = {key: value for key, value in kept["adopted_defaults"].items() if key not in answers}
     for key in NOT_ASKED:
         values.pop(key, None)
     for key in sorted(answers, key=answer_order):
@@ -535,6 +539,9 @@ def _dropped(key, value, reason, evidence):
     return {"key": key, "title": FIELDS[key]["title"], "value": shown[:100], "reason": reason, "evidence": evidence[:3]}
 
 
+OWN_DEFAULT = "Launch Towerの既定"
+
+
 def _proposal(draft):
     values = dict(draft.get("answers", {}))
     repo = values.get("repo")
@@ -544,7 +551,7 @@ def _proposal(draft):
     for key, value in (("distribution", regions.DEFAULT), ("pages_place", recommended_pages(FIELDS["pages_place"], values)["default"])):
         if key in found:
             continue
-        found[key] = {"value": value, "evidence": ["Launch Towerの既定"], "partial": False}
+        found[key] = {"value": value, "evidence": [OWN_DEFAULT], "partial": False}
     rows, dropped = [], []
     for key in sorted(found, key=answer_order):
         if values.get(key, PENDING) != PENDING or key in NOT_ASKED:
@@ -609,7 +616,18 @@ def adopt(draft, answers=None, fingerprint=None):
     result = update(draft, merged) if merged else dict(draft)
     result["reviewed"] = result["answers"]["repo"]
     result["adopted"] = sorted(set(draft.get("adopted", [])) | set(accepted))
+    # The answers that are Launch Tower's own default and nothing the person or the folder said. Adding an app again
+    # does not put them over what the registered app already decided (`registration.carry_registered`).
+    result["adopted_defaults"] = {**result.get("adopted_defaults", {}),
+                                  **{row["key"]: row["value"] for row in rows
+                                     if row["evidence"] == [OWN_DEFAULT] and row["key"] not in given}}
     return result
+
+
+def defaulted(draft):
+    """The questions whose answer is still the default that was adopted, not one the person gave."""
+    answers = draft.get("answers", {})
+    return {key for key, value in (draft.get("adopted_defaults") or {}).items() if answers.get(key) == value}
 
 
 # 質問ごとに、画面で欄の下に出すIDルール（data/store-id-rules.json の field）。

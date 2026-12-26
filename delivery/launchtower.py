@@ -62,7 +62,8 @@ from submission import (
     listing_draft_digest, never_sent, play_return, publication_input, publication_plan, reconcile_requests,
     record_rejection_fix, rejected_since, rejection_fix, returned_submission, review_stage, review_summary,
     review_watch, save_publication, saved_listing_draft, standing_approval, submission_outcome, turn_fix,
-    APPROVAL_SAVED, draft_left, draft_left_message, saved_approvals, store_result_message, withdraw_approval)
+    APPROVAL_SAVED, WITHDRAWN_HOLDS, WITHDRAWN_STANDING_NOTE, draft_left, draft_left_message, saved_approvals,
+    store_result_message, withdraw_approval, withdrawal_holds)
 from cli_parser import APPLE_WAIT_LIMIT, GO_STORE_HELP, MANUAL, build_parser, workspace
 from lazy import LazyModule as _LazyModule
 
@@ -645,6 +646,9 @@ def start_session(folder, db, args):
                 report["id_conflict"] += f' {other.get("name", "")} {other.get("repo", "")}'
         else:
             report.update(start_files(folder, draft)[1])
+            saved = db.execute("SELECT data FROM profiles WHERE id=?", (app,)).fetchone()
+            # Said on the sheet that shows the files, before `--register` refuses it.
+            report.update(dropped_stores(json.loads(saved["data"]), profile) if saved else {})
         if args.finish:
             refuse_taken_id(db, folder, app, profile)
             check_start_files(folder, draft, confirmation)
@@ -806,8 +810,14 @@ def register_start(folder, db, draft, confirmation=None, kept=None):
         raise ValueError("管理名を変える場合は --id を使い、設定を作り直してください。")
     refuse_taken_id(db, folder, app, checked)
     row = db.execute("SELECT data FROM profiles WHERE id=?", (app,)).fetchone()
+    carried_names = set()
     if row:
-        merged, carried = carry_registered(json.loads(row["data"]), checked)
+        if note := dropped_stores(json.loads(row["data"]), checked):
+            # Before the first record is written: `register` replaces the profile as written, and the store that these
+            # answers left out would lose its IDs, answers and declarations while its versions stay in the ledger.
+            raise ValueError(note["dropped_note"])
+        merged, carried = carry_registered(json.loads(row["data"]), checked, guide.defaulted(draft))
+        carried_names = set(carried)
         if carried:
             checked = profile_from(target_folder / "profile.json", {**merged, "targets": {
                 platform: {key: value for key, value in target.items() if key not in ("platform", "ids_filled")}
@@ -820,12 +830,40 @@ def register_start(folder, db, draft, confirmation=None, kept=None):
         if identifier in identifiers:
             raise ValueError("設定ファイルに同じ配信先・版・ビルドが重複しています。登録前に設定を直してください。")
         identifiers.add(identifier)
+    # A version that is in the ledger already keeps what was decided for it since: `first` and `publication` are fixed
+    # values in these files, not answers, and its countries stay when the app's own were kept over a default.
+    existing = {name: release_from(target_folder / name, checked, dict(files[name])) for name in releases}
+    existing = {name: wanted for name, wanted in existing.items()
+                if db.execute("SELECT 1 FROM releases WHERE id=?", (wanted["id"],)).fetchone()}
     execute(folder, db, argparse.Namespace(command="register", file=target_folder / "profile.json", reviewed_profile=checked))
-    ids = [execute(folder, db, argparse.Namespace(command="release", file=target_folder / name,
-                                                 reviewed_release=files[name]))["id"] for name in releases]
+    ids = []
+    for name in releases:
+        keep = ()
+        if name in existing:
+            keep = ("first", "publication") + (("regions", "region_scope", "region_excludes")
+                                               if f"{existing[name]['platform']}.distribution" in carried_names else ())
+        ids.append(execute(folder, db, argparse.Namespace(command="release", file=target_folder / name,
+                                                          reviewed_release=files[name], keep_saved=keep))["id"])
+        if keep and kept is not None:
+            saved = fetch(db, "releases", ids[-1])
+            kept.extend(f"{saved['platform']}.{saved['track']}.{key}" for key in keep
+                        if saved.get(key) != existing[name].get(key))
     fill_build_settings(folder, db, app, account=True)
     save_config(db, "settings", {**draft, "registered": ids})
     return app, ids
+
+
+def dropped_stores(saved, profile):
+    """The stores a registered app has that the answers of this `start` leave out, with the sentence that says so. Empty
+    when there is none. Adding the app again must not take a store away: its settings would go while its versions stay."""
+    gone = sorted(set(saved.get("targets") or {}) - set(profile.get("targets") or {}))
+    if not gone:
+        return {}
+    names = "、".join(autopilot.STORE_OF.get(platform, platform) for platform in gone)
+    return {"dropped_stores": gone,
+            "dropped_note": f"このアプリは追加済みで、{names} も対象ストアです。今回の回答の対象ストアには入っていません。"
+                            f"このまま追加すると {names} の設定・ストア側のID・回答が消えるため、追加できません。"
+                            f"対象ストアの質問で {names} も選んで、答え直してください。保存済みの内容は変えていません。"}
 
 
 def fill_build_settings(folder, db, app, *, account=False, given=None):
@@ -853,6 +891,8 @@ def fill_build_settings(folder, db, app, *, account=False, given=None):
             updated, _ = save_targets(folder, db, app, profile, updated)
         for row in list(db.execute("SELECT data FROM releases WHERE json_extract(data,'$.app')=?", (app,))):
             release = json.loads(row["data"])
+            if release["platform"] not in updated["targets"]:
+                continue  # a version of a store the profile no longer has: nothing to fill, and nothing to stop for
             pattern = build_settings.artifact_pattern(updated["repo"], updated["targets"][release["platform"]])
             current = release.get("artifact_pattern")
             if pattern and current != pattern and (not current and not release.get("artifact") or current and current == before[release["platform"]]):
@@ -998,7 +1038,7 @@ def failure_words(exc):
 
 # Adding the app again from the new place would be refused as another app under the same ID: the place is changed
 # on the registered app instead, and everything registered and recorded stays.
-MOVED_FOLDER = "場所や名前を変えたときは、`move-app <アプリID> --repo <いまの場所>` で新しい場所を登録する。"
+MOVED_FOLDER = "場所や名前を変えたときは、`move-app <アプリID> --repo <いまの場所>` で新しい場所を確かめて登録する。"
 
 
 def app_folder_problem(repo):
@@ -1017,16 +1057,19 @@ def app_folder_problem(repo):
 
 
 def confirmed_published(db, profile, release):
-    """Whether this is a production version whose publication was confirmed: the first step of its production phase is
-    `complete`, the same reading `list` gives the Mac app. Anything that cannot be read is not taken as published."""
+    """Whether this is a production version whose publication was confirmed: its launch pad says "launched"
+    (`workflow.flight.production.state`). That is so when the ledger holds the record of the publication
+    (`published_record`) or the first step of the production phase is `complete`, so a version that was replaced in the
+    store by the next one stays finished. The Mac app reads the same key from `list`, and the two have to agree: the
+    versions it shows as the run's scope are checked against this one. Anything that cannot be read is not taken as
+    published."""
     if release.get("track") != "production":
         return False
     try:
         state, _ = snapshot(db, profile, release)
-        steps = state["workflow"]["phases"].get("production") or [{}]
+        return state["workflow"]["flight"]["production"]["state"] == "launched"
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, subprocess.TimeoutExpired):
         return False
-    return steps[0].get("state") == "complete"
 
 
 # The parts of a store draft, as a result names the ones that were not sent. Never a value: a contact or a sign-in is
@@ -1038,10 +1081,30 @@ DRAFT_ITEMS = {"review_contact": "審査の連絡先", "review_signin": "審査�
                "play_contact": "連絡先"}
 
 
+SUBMIT_MAYBE_SENT = "審査への提出を送った可能性があります。受け付けられたかは確かめられていません。もう一度提出せず、ストアの画面でこのバージョンを確かめてください。"
+SUBMIT_NOT_MATCHED = "審査への提出は、前に受け付けを確かめてあります。いまのストアの状態とは照合できていません。もう一度提出せず、ストアの画面でこのバージョンを確かめてください。"
+
+
+def submission_in_doubt(db, release, progress):
+    """The sentence for a submission that this run could not settle while the ledger holds one that may have reached the
+    store (sent and not read back, or sent with no answer) or one that was received before. None when the run settled
+    it, or when nothing was sent: a refusal before sending leaves no such row."""
+    row = next((row for row in progress if row.get("check") == "submit"), None)
+    if not row or row.get("outcome") not in ("unconfirmed", "reconciliation_required"):
+        return None
+    rows = history(db, release, "submit")
+    if rows and rows[0]["state"] in OPEN_REQUEST:
+        return SUBMIT_MAYBE_SENT
+    if rows and rows[0]["state"] == "received":
+        return SUBMIT_NOT_MATCHED
+    return None
+
+
 def store_written(db, release, progress):
     """What a `go --to-store` run wrote to the store for one version: (one sentence for each step, whether any step
     went forward). A sentence says "saved" or "confirmed" only for what the ledger holds as read back; a build that was
-    sent and not seen yet is said as sent. Items that were not sent are named, never their values."""
+    sent and not seen yet is said as sent. Items that were not sent are named, never their values. A submission that may
+    have been sent is said as that (`submission_in_doubt`), never as "not submitted", and does not count as forward."""
     def newest(action):
         rows = history(db, release, action)
         return rows[0] if rows else None
@@ -1093,9 +1156,14 @@ def store_written(db, release, progress):
             elif outcome == "requested":
                 lines.append("審査への提出を送りました。受け付けは、次にストアを読んだときに確かめます。")
                 wrote = True
+            elif doubt := submission_in_doubt(db, release, [row]):
+                lines.append(doubt)
             else:
                 lines.append("審査には提出していません。")
-    if not any(row.get("check") in ("upload_build", "apple_draft", "review_draft", "play_edit") for row in progress):
+    # A submission that reached the store, or may have, is something written: "nothing was written" is not said beside it.
+    sent = any(row.get("check") == "submit" and (row.get("outcome") in ("received", "requested")
+                                                 or submission_in_doubt(db, release, [row])) for row in progress)
+    if not sent and not any(row.get("check") in ("upload_build", "apple_draft", "review_draft", "play_edit") for row in progress):
         read = next((row for row in progress if row.get("check") == "store"), None)
         lines.insert(0, "ストアには何も書いていません。" + ("ストアの状態を読み取れていないためです。" if not read or read.get("outcome") != "observed"
                                                   else "いま書き込める工程がないためです。"))
@@ -1138,6 +1206,10 @@ def go_run(folder, db, args, profile):
     if only:
         if not expected or (args.to_store and not args.draft_only) or only not in expected:
             raise ValueError("再開する版を対象一覧と照合できません。")
+        if only in published and releases:
+            # The list the person chose from is older than the store: the chosen version is finished, others are not.
+            raise ValueError("選んだバージョンは公開を確認済みのため、もう一度点検しません。進行中のバージョンがほかにあります。"
+                             "配信一覧を更新して、進めるバージョンを選び直してください。")
         releases = [r for r in releases if r["id"] == only]
     if not releases:
         return {"state": "complete", "app": profile["id"], "releases": [], "left": nothing, "skipped_published": published,
@@ -1167,7 +1239,7 @@ def go_run(folder, db, args, profile):
                                         if target["build_method"] == "xcode" and apple_signing.automatic(target.get("export_options"))}
                                ) if unbuilt else []
     waiting = {release["id"]: apple_signing.steps(mac, release["platform"]) for release in unbuilt}
-    rows, done, warnings, held, built, stalled, failed, wrote = [], [], [], False, {}, {}, {}, False
+    rows, done, warnings, held, built, stalled, failed, wrote, unsure = [], [], [], False, {}, {}, {}, False, False
     broke = (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
     for release in releases:
         def run(**flags):
@@ -1220,6 +1292,7 @@ def go_run(folder, db, args, profile):
         except broke as exc:
             words = failure_words(exc)
             failed.setdefault(words["message"], []).append(identifier)
+            unsure |= to_store
             done.append({"id": identifier, "progress": [*progress, {"check": "resume", "outcome": "unconfirmed", **words}],
                          **({"store_written": ["途中で止まったため、ストアへ書いたかどうかは、この結果からは分かりません。履歴で確かめてください。"]}
                             if to_store else {})})
@@ -1252,9 +1325,11 @@ def go_run(folder, db, args, profile):
         if to_store:
             if broken:
                 entry["store_written"] = ["途中で止まったため、ストアへ書いたかどうかは、この結果からは分かりません。履歴で確かめてください。"]
+                unsure = True
             else:
                 entry["store_written"], went = store_written(db, release, progress)
                 wrote |= went
+                unsure |= bool(submission_in_doubt(db, release, progress))
         done.append(entry)
         warnings += version_warnings(profile, release).get("version_warnings", [])
     # The failed build of a version is one piece of work: the track without an artifact step does not list it again
@@ -1273,7 +1348,11 @@ def go_run(folder, db, args, profile):
                                [release["platform"] for release in releases]) + GO_STORE_HELP
     if to_store:
         store = (("選択した版で" if only else "進行中の全版を対象に、")
-                 + ("ストア照会・ビルド投入・下書き反映を進めました。" if wrote else "ストアを照会しました。ストアへ書いた工程はありません。")
+                 + ("ストア照会・ビルド投入・下書き反映を進めました。" if wrote else
+                    "ストアを照会しました。" + ("" if unsure else "ストアへ書いた工程はありません。"))
+                 # What may have reached the store is never said as "nothing was written".
+                 + ("ストアへ書いたかどうか分からないバージョンがあります。もう一度送らず、そのバージョンの store_written とストアの画面で確かめてください。"
+                    if unsure else "")
                  + "各版でストアに書いたことは releases の store_written に、工程ごとの結果は progress にあります。")
         store += ("版ごとの保存済み承認か事前承認が有効なら審査提出も対象です。公開操作は行いません。" if submit else
                   "下書き限定のため、承認の有無にかかわらず審査提出も公開操作も行いません。")
@@ -1869,18 +1948,18 @@ def import_capture(db, args):
     return result
 
 
-def move_app(db, profile, new):
+def move_app(db, profile, new, confirm=None):
     """Point a registered app at the place its folder was moved or renamed to. Only the places change: what was
-    registered, answered and recorded stays. It is refused while the old folder is still there (two folders would
-    answer for one app) and when the new one is not a Git folder the audits can read."""
+    registered, answered and recorded stays. The new place has to be a Git folder the audits can read. Nothing in the
+    new folder says which app it is, so the first run saves nothing: it shows the two places, what would change and what
+    looks wrong (the old folder is still there, a registered place is missing in the new one, the folder is inside
+    another Git folder), with a confirmation value. The same value saves. A place saved by mistake is put right the same
+    way, although the folder it was pointed at is still there."""
     old = Path(profile["repo"])
     if new == old:
         raise ValueError("登録済みの場所と同じです。変更はありません。")
     if not new.is_dir():
         raise ValueError(f"フォルダが見つかりません: {new}")
-    if old.exists():
-        raise ValueError(f"元のフォルダがまだあります: {old}。別のフォルダを同じアプリとして登録しないよう止めました。"
-                         "移動や改名が済んでから、もう一度実行してください。")
     git_source(new)
 
     def swapped(value):
@@ -1890,6 +1969,32 @@ def move_app(db, profile, new):
             return [swapped(item) for item in value]
         return value
 
+    places = {key: swapped(target[key]) for target in profile["targets"].values()
+              for key in ("project", "workspace", "export_options") if isinstance(target.get(key), str)}
+    rows = [json.loads(row["data"]) for row in
+            db.execute("SELECT data FROM releases WHERE json_extract(data,'$.app')=? ORDER BY id", (profile["id"],))]
+    listings = {swapped(release[key]) for release in rows for key in ("metadata", "pack")
+                if isinstance(release.get(key), str) and swapped(release[key]) != release[key]}
+    missing = sorted({place for place in (*places.values(), *listings)
+                      if place.startswith(str(new) + os.sep) and not Path(place).exists()})
+    top = subprocess.run(["git", "-C", str(new), "rev-parse", "--show-toplevel"], capture_output=True, timeout=60, check=False)
+    top = Path(os.fsdecode(top.stdout).strip()).resolve() if not top.returncode and top.stdout.strip() else new
+    warnings = [
+        *([f"元のフォルダがまだあります: {old}。保存すると、このアプリの点検・ビルド・下書きは新しい場所だけを読みます。"
+           "フォルダを写しただけのときは、元の場所のまま使えます。"] if old.exists() else []),
+        *(["登録済みの場所のうち、新しいフォルダに無いものがあります: " + "、".join(missing)
+           + "。別のアプリのフォルダか、中の構成が変わっています。"] if missing else []),
+        *([f"このフォルダは、別のGitフォルダ（{top}）の中にあります。登録していたのがその中のフォルダでなければ、場所が違います。"]
+          if top != new else [])]
+    confirmation = fingerprint(["move-app", profile["id"], str(old), str(new), warnings])
+    if confirm != confirmation:
+        return {"state": "confirm_required", "app": profile["id"], "name": profile.get("name"), "from": str(old),
+                "repo": str(new), "releases": [release["id"] for release in rows], "warnings": warnings,
+                "confirmation": confirmation,
+                "next": ("確認値が、いま表示した内容と合いません。もう一度確かめてください。" if confirm else "")
+                        + "まだ保存していません。新しいフォルダの中身からは、同じアプリかどうかを確かめられません。"
+                          f"「{profile.get('name') or profile['id']}」のフォルダがこの場所で合っていることを本人に確かめてから、"
+                          f"`move-app {profile['id']} --repo <同じ場所> --confirm <confirmation>` で保存します。"}
     profile["repo"] = str(new)
     for target in profile["targets"].values():
         for key in ("project", "workspace", "export_options", "export_path", "archive", "bundletool"):
@@ -1905,9 +2010,9 @@ def move_app(db, profile, new):
             release.update({key: value for key, value in after.items() if key in release})
             save_config(db, "releases", release)
             changed.append(release["id"])
-    return {"app": profile["id"], "from": str(old), "repo": str(new), "releases_updated": changed,
+    return {"state": "moved", "app": profile["id"], "from": str(old), "repo": str(new), "releases_updated": changed,
             "next": f"`resume {profile['id']} --prepare` で、新しい場所のソースを点検し直してください。"
-                    "フォルダの外に置いた掲載原稿や素材の場所は変えていません。"}
+                    "フォルダの外に置いた掲載原稿や素材の場所は変えていません。場所を間違えたときは、同じ move-app で正しい場所を登録し直せます。"}
 
 
 def folder_must_be_there(repo):
@@ -1958,6 +2063,10 @@ def read_repos(memo, repos):
 def snapshot(db, profile, release, *, rules=None, memo=None):
     """The state of one release. `memo` is for views only (list, status): it lets the view reuse one reading of a
     repository and a recorded full verification of an unchanged artifact. Gating commands pass none."""
+    if release["platform"] not in profile["targets"]:
+        # A profile written by hand (`register`) without the store of a version that is still in the ledger.
+        raise ValueError(f"このバージョンのストア（{autopilot.STORE_OF.get(release['platform'], release['platform'])}）が、"
+                         "アプリの登録にありません。アプリを追加し直すときに、対象ストアにこのストアも選んでください。")
     target = profile["targets"][release["platform"]]
     images, problems = inspect_images(release.get("pack"), target["platform"], target["locales"],
                                       target["locales"][0], target.get("slots", {}))
@@ -2836,6 +2945,8 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
             saved, target, release, state, remote, operation,
             any(row["state"] == "closed_by_rejection" for row in history(db, release, action)),
             saved_listing_draft(db, target, release, keys, state["images"])) if saved else []
+        if saved and withdrawal_holds(db, release, action, saved.get("granted_at")):
+            refused = [WITHDRAWN_HOLDS, *refused]
         if saved and not refused:
             authorized_by = "standing_approval"
         elif not matched:
@@ -3240,7 +3351,7 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
                      if item["category"] == "runnable" and (item.get("command") or item.get("surface"))}.values())
     if phase == "test" and workflow["automatic_audits"] and not (args.prepare or advance):
         runnable.extend(decorate_steps(release, state, phase, [{
-            "code": "local_audits", "title": "未確認の監査", "owner": "ai", "state": "ready",
+            "code": "local_audits", "title": "未確認の点検", "owner": "ai", "state": "ready",
             "command": ["resume", release["id"], "--phase", phase, "--prepare"],
             "reason": "未実施のソース・掲載原稿・アプリ固有の配布設定を確認できます。",
             "resume_when": "ローカルの監査を実行し、対象版に結果を記録する。"}]))
@@ -3572,7 +3683,8 @@ def execute(folder, db, args, *, already_locked=False):
     if command == "move-app":
         fetch(db, "profiles", args.app)  # before the lock: an ID that is not an app's makes no lock file
         with lock(folder / (args.app + ".lock")):
-            return {"moved": move_app(db, fetch(db, "profiles", args.app), args.repo.expanduser().resolve())}
+            return {"moved": move_app(db, fetch(db, "profiles", args.app), args.repo.expanduser().resolve(),
+                                      getattr(args, "confirm", None))}
     if command == "play-account":
         fetch(db, "profiles", args.app)  # before the lock: an ID that is not an app's makes no lock file
         with lock(folder / (args.app + ".lock")):
@@ -3716,7 +3828,8 @@ def execute(folder, db, args, *, already_locked=False):
         if not isinstance(value, dict):
             raise ValueError(NOT_AN_OBJECT)
         fields_needed(value, "app", "版の設定")
-        supplied = set(value)
+        # `keep_saved`: fields of the file that are not the person's answer (adding an app again), so a saved value stays.
+        supplied = set(value) - set(getattr(args, "keep_saved", ()))
         profile = fetch(db, "profiles", value["app"])
         with lock(folder / (profile["id"] + ".lock")):
             profile = fetch(db, "profiles", profile["id"])
@@ -3735,6 +3848,8 @@ def execute(folder, db, args, *, already_locked=False):
                     preserve.update(("regions", "region_scope", "region_excludes"))
                 preserve.update({"intake", "qa_gaps", "archived"} | ({"update"} - supplied))
                 release.update({key: previous[key] for key in preserve if key in previous})
+                for key in {"regions", "region_scope", "region_excludes"} & set(getattr(args, "keep_saved", ())) - set(previous):
+                    release.pop(key, None)  # the saved countries are kept as they are: no part of the file's is mixed in
             elif not supplied & {"regions", "region_scope"} and release["track"] == "production" and release_defaults(db) == WORLDWIDE:
                 release["region_scope"] = WORLDWIDE
             release["registration_identity"] = identity
@@ -4010,7 +4125,12 @@ def execute(folder, db, args, *, already_locked=False):
             return snapshot(db, profile, release)[0]
         if command in ("submit", "publish") and getattr(args, "withdraw_approval", False):
             # Only the ledger changes: no store is asked and nothing is sent.
-            return withdraw_approval(db, release, command)
+            result = withdraw_approval(db, release, command)
+            if (command == "submit" and result["state"] == "approval_withdrawn"
+                    and saved_setting(db, standing.setting_id(release))):
+                # What was taken back would otherwise be sent by the standing approval: say what holds now.
+                result.update(standing_held=True, message=result["message"] + WITHDRAWN_STANDING_NOTE)
+            return result
         from stores import EDITABLE, RETURNED, Apple, Google, StoreError, play_listing, play_release_notes
         state, keys = snapshot(db, profile, release)
         android = release["platform"] == "android"

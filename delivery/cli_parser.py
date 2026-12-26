@@ -240,9 +240,11 @@ def build_parser():
     langs.add_argument("--platform", choices=("android", "ios", "macos"), help="この対象だけを変える。省略すると、そのアプリの全対象")
     langs.add_argument("--add", action="append", default=[], metavar="言語", help="足す言語（ja・en-US・ja-JP など、どちらのストアの書き方でもよい）。複数回指定可")
     langs.add_argument("--remove", action="append", default=[], metavar="言語", help="外す言語。複数回指定可。先頭（既定の言語）は外せない")
-    moved = commands.add_parser("move-app", help="アプリのフォルダを移動・改名したあと、登録済みのアプリに新しい場所を教える（登録した内容と記録は残る）")
+    moved = commands.add_parser("move-app", help="アプリのフォルダを移動・改名したあと、登録済みのアプリに新しい場所を教える（登録した内容と記録は残る）。"
+                                "--confirm なしでは保存せず、変わる内容と確認値（confirmation）を返す")
     moved.add_argument("app", help="アプリID（プロファイルのid）")
     moved.add_argument("--repo", type=Path, required=True, help="アプリのフォルダのいまの場所")
+    moved.add_argument("--confirm", metavar="確認値", help="--confirm なしの実行が返した確認値。本人が場所を確かめた後にだけ渡す")
     kind = commands.add_parser("play-account", help="Google Playの開発者アカウントの種類（個人・組織）を登録済みアプリに足し、組織限定の申告との突き合わせを表示する")
     kind.add_argument("app", help="アプリID（プロファイルのid）")
     kind.add_argument("--set", choices=("none", "organization", "personal"), help="種類を保存する。省略すると現在の登録と判定だけ表示")

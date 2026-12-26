@@ -102,7 +102,43 @@ class IntakeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "連絡先"):
             self.save({"test_plan": "sensitive@example.org: Open PDF"})
         self.assertIsNone(self.intake()["saved_at"])
+        # R6-03: 全角空白・改行しない空白・全角数字で区切った電話番号も、半角空白と同じく断る。
+        for number in ("03\u30001234\u30005678", "03\u00a01234\u00a05678", "03\u20021234\u20025678",
+                       "\uff10\uff13\u3000\uff11\uff12\uff13\uff14\u3000\uff15\uff16\uff17\uff18", "03 1234 5678", "03-1234-5678"):
+            with self.subTest(number=number), self.assertRaisesRegex(ValueError, "連絡先"):
+                self.save({"test_plan": f"iPhone 15: 起動, {number} に電話"})
+        self.assertIsNone(self.intake()["saved_at"])
         self.assertEqual(self.fields(self.save({"app_access": "na", "test_plan": "na"})["intake"])["app_access"]["state"], "saved")
+
+    # R4-04: 計画に登録できた操作は、結果も記録できる。登録と記録で同じ検査をし、計画に既にある名前はそのまま受ける。
+    def test_an_operation_of_the_plan_can_be_recorded_and_a_new_name_gets_the_same_check_as_a_result(self):
+        import testing
+        from launchtower import save_config
+        for plan in ("iPhone QA: PIN:4桁の入力", "iPhone QA: パスワード: 誤入力でエラー表示", "iPhone QA: token=期限切れの表示"):
+            with self.subTest(plan=plan), self.assertRaisesRegex(ValueError, "操作名"):
+                self.save({"test_plan": plan})
+        self.save({"test_plan": "iPhone QA: Open PDF"})
+
+        def record(db, release, operation):
+            args = argparse.Namespace(stage="qa", device="iPhone QA", operation=operation, note="通った", outcome="pass",
+                                      source="device", os=None, version=None, build=None, build_source=None, severity=None)
+            testing.save_observation(db, release, "scope", args, "2026-12-26T00:00:00Z")
+        with database(self.folder) as db:
+            release = fetch(db, "releases", self.release_id)
+            # 検査が入る前に登録された計画を、台帳に直接置く。
+            release["test_plan"] = {"iPhone QA": ["PIN:4桁の入力", "Open PDF"]}
+            save_config(db, "releases", release)
+            # 名前では断られず、次の決まり（先にインストールを記録する）まで進む。
+            with self.assertRaisesRegex(ValueError, "インストールできたことを記録"):
+                record(db, release, "PIN:4桁の入力")
+            with self.assertRaisesRegex(ValueError, "操作名"):
+                record(db, release, "PIN:6桁の入力")  # 計画にない名前は、今までどおり検査する
+        # 計画に既にある名前を残したまま、操作を足せる。新しい名前は検査する。
+        self.save({"test_plan": "iPhone QA: PIN:4桁の入力, Open PDF, Save PDF"})
+        with database(self.folder) as db:
+            self.assertEqual(["PIN:4桁の入力", "Open PDF", "Save PDF"], fetch(db, "releases", self.release_id)["test_plan"]["iPhone QA"])
+        with self.assertRaisesRegex(ValueError, "操作名"):
+            self.save({"test_plan": "iPhone QA: PIN:4桁の入力, PIN:6桁の入力"})
 
     def test_workspace_region_default_only_applies_to_new_production_without_explicit_regions(self):
         self.assertIsNone(self.call("defaults", regions=None)["defaults"]["regions"])

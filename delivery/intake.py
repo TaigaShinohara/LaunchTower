@@ -5,6 +5,7 @@ import re
 import unicodedata
 
 import play_account
+import privacy_text
 from dependencies import foreground_service_types
 
 PENDING = "pending"
@@ -469,7 +470,9 @@ def save_answers(release, target, answers, timestamp):
             continue
         if not options and has_control(value, "\n"):
             raise ValueError(CONTROL_REFUSAL)
-        if not options and re.search(r"[@/]|\+\d|\d{2,}[- ]\d{2,}[- ]\d{3,}", value):
+        # The phone shapes of `privacy_text` as well: they fold the full-width space, the no-break space and full-width
+        # digits, which the pattern here does not see.
+        if not options and (re.search(r"[@/]|\+\d|\d{2,}[- ]\d{2,}[- ]\d{3,}", value) or "phone" in privacy_text.kinds(value)):
             raise ValueError("開始時の確認リストには連絡先、URLや認証情報を入力しないでください。")
         if key in ("first", "purchases"):
             release[key] = value == "yes"
@@ -497,7 +500,16 @@ def save_answers(release, target, answers, timestamp):
         elif key == "publication":
             release[key] = value
         elif key == "test_plan":
-            release[key] = parse_plan(value)
+            plan, kept = parse_plan(value), release.get(key) or {}
+            # The same check as a result of this plan gets when it is recorded, so every operation that is registered
+            # here can be recorded. A name the plan already holds is not checked again.
+            for device, operations in plan.items():
+                if device not in kept:
+                    privacy_text.refuse(device, "端末名")
+                for operation in operations:
+                    if operation not in kept.get(device, ()):
+                        privacy_text.refuse(operation, "操作名")
+            release[key] = plan
             value = plan_text(release[key])
         values[key] = value
     release["intake"] = {

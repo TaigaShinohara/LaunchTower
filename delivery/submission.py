@@ -251,7 +251,9 @@ DRAFT_LEFT = {
                       "審査用のユーザ名とパスワードを入力して保存する。"),
     "review_signin_undecided": ("審査でサインインが要るかどうか", "このアプリの残りの質問で「審査での特別なアクセス」に答える。"),
     "age_rating": ("年齢制限の回答", "このアプリの残りの質問で、対象年齢・広告・利用者の投稿・当てはまる内容に答える。"
-                   "当てはまる内容があるときは、App Store Connectの年齢制限の質問に直接答える。"),
+                   "当てはまる内容・利用者の投稿・子ども向けの指定があるときは、年齢制限の回答を掲載原稿フォルダの "
+                   "apple_declarations.json（ageRating）に書く。App Store Connectで直接答えたときは、ここでは読み直せないので、"
+                   "この項目は残ったまま、審査への提出の承認へ進める。"),
     "categories": ("App Storeのカテゴリ", "このアプリの残りの質問で「App Storeのカテゴリ」に答える。"),
     "content_rights": ("コンテンツの権利の回答", "このアプリの残りの質問で「掲載・配信するコンテンツの権利」に答える。"),
     "copyright": ("著作権表示", "このアプリの残りの質問で「著作権表示の権利者名」に答える。"),
@@ -336,6 +338,23 @@ def withdraw_approval(db, release, action):
     return {"state": "approval_withdrawn", "withdrawn": len(saved),
             "message": f"保存した{what}の承認を取り消しました。ストアには何も送っていません。"
                        "すでに送った操作は取り消されません。もう一度進めるときは、確認票を読んで承認し直してください。"}
+
+
+# Taking an approval back is the owner saying "not this version". The standing approval would send the same version
+# with no question, so it is kept from this version until the owner approves the version again or grants the standing
+# approval again. Other versions of the app are not touched.
+WITHDRAWN_HOLDS = ("このバージョンの審査への提出の承認を取り消してあります。確認票を読んで承認し直すか、"
+                   "事前承認を与え直すまで、このバージョンは事前承認では提出しません。")
+WITHDRAWN_STANDING_NOTE = ("このアプリの事前承認は有効なままです。ただし、このバージョンは、承認し直すか事前承認を与え直すまで、"
+                           "事前承認では提出しません。ほかのバージョンには事前承認が使われます。"
+                           "事前承認そのものをやめるときは `standing-approval <バージョンのID> --revoke` を使います。")
+
+
+def withdrawal_holds(db, release, action, granted_at):
+    """Whether the newest thing the owner said about this version's approval is that it is withdrawn, after the standing
+    approval was granted. A later approval of the version, or granting the standing approval again, ends it."""
+    rows = history(db, release, "authorization-" + action)
+    return bool(rows) and rows[0]["state"] == "withdrawn" and rows[0]["time"] > (granted_at or "")
 
 
 def approved_view(db, release, action, summary, sections):

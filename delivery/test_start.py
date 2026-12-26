@@ -532,6 +532,124 @@ class StartTests(unittest.TestCase):
             self.assertEqual(("ready", "saved"), (setup["value"], setup["state"]))
             self.assertEqual(result["common_open"], len(guide.open_keys(after, fetch(db, "releases", production))))
 
+    # R6-01: 追加済みのアプリを、対象ストアを減らして追加し直すと、外したストアの設定が消えて途中で止まっていた。
+    def test_adding_a_registered_app_again_with_fewer_stores_is_refused_before_anything_is_replaced(self):
+        self.start({"repo": str(self.repo)}, quick=True)
+        self.assertEqual("ready", self.quick_answers()["state"])
+        self.start(finish=True)
+        self.start(register=True)
+        with database(self.folder) as db:
+            execute(self.folder, db, argparse.Namespace(command="store-ids", app="simple-timer", values_json=json.dumps(
+                {"android": {"play_console_developer_id": "123", "play_console_app_id": "456"}})))
+            before = fetch(db, "profiles", "simple-timer")
+        self.start({"repo": str(self.repo)}, quick=True)
+        report = self.quick_answers(platforms="ios")
+        # 確認の段で、外れるストアを名前で言う。
+        self.assertEqual(["android"], report["dropped_stores"])
+        self.assertIn("Google Play", report["dropped_note"])
+        finished = self.start(finish=True, confirm_files=report.get("file_token"))
+        for _ in range(2):  # やり直しても同じ文で止まり、何も置き換えない
+            with self.assertRaises(ValueError) as refused:
+                self.start(register=True, confirm_files=finished.get("file_token"))
+            self.assertIn("Google Play", str(refused.exception))
+            self.assertIn("保存済みの内容は変えていません", str(refused.exception))
+        with database(self.folder) as db:
+            self.assertEqual(before, fetch(db, "profiles", "simple-timer"))
+            self.assertEqual("android", fetch(db, "releases", "simple-timer/android/1.0.0/1/production")["platform"])
+        # 対象ストアを戻せば、今までどおり追加し直せる。外れるストアが無いときは、知らせも出ない。
+        self.start({"repo": str(self.repo)}, quick=True)
+        report = self.quick_answers()
+        self.assertNotIn("dropped_stores", report)
+        finished = self.start(finish=True, confirm_files=report.get("file_token"))
+        self.assertEqual("registered", self.start(register=True, confirm_files=finished.get("file_token"))["state"])
+        with database(self.folder) as db:
+            self.assertEqual("123", fetch(db, "profiles", "simple-timer")["targets"]["android"]["play_console_developer_id"])
+
+    # R6-02: Launch Towerの既定を採用しただけの答えは、追加済みのアプリで決めてあった配信国とポリシーの置き場所に勝たない。
+    def test_an_adopted_default_does_not_replace_what_the_registered_app_decided(self):
+        self.start({"repo": str(self.repo)}, quick=True)
+        self.quick_answers()
+        self.start(finish=True)
+        self.start(register=True)
+        production = "simple-timer/ios/1.0.0/1/production"
+        decided = {"distribution": "specific", "distribution_countries": "JP,US", "pages_place": "own_site", "pages_status": "live"}
+        with database(self.folder) as db:
+            execute(self.folder, db, argparse.Namespace(command="start", app="simple-timer", missing=True, finish=False,
+                                                        register=False, answers_json=json.dumps(decided)))
+            before = fetch(db, "profiles", "simple-timer")["targets"]["ios"]
+            self.assertEqual(["JP", "US"], fetch(db, "releases", production)["regions"])
+
+        def adopt_and_add(**typed):
+            self.start({"repo": str(self.repo)}, quick=True)
+            with database(self.folder) as db:
+                draft = db.execute("SELECT data FROM settings WHERE id=?", (guide.DRAFT_ID,)).fetchone()
+            draft = json.loads(draft["data"])
+            rows = guide.proposal(draft)
+            self.assertEqual({"distribution": ("easy", ["Launch Towerの既定"]), "pages_place": ("github_pages", ["Launch Towerの既定"])},
+                             {row["key"]: (row["value"], row["evidence"]) for row in rows})
+            adopted = self.start({}, adopt_proposal=True, proposal_token=guide.proposal_fingerprint(draft, rows), quick=True)
+            self.assertEqual("easy", adopted["answers"]["distribution"])
+            report = self.quick_answers(**typed)
+            self.assertEqual("ready", report["state"])
+            finished = self.start(finish=True, confirm_files=report.get("file_token"))
+            return self.start(register=True, confirm_files=finished.get("file_token"))
+        result = adopt_and_add()
+        for name in ("ios.distribution", "ios.distribution_countries", "ios.public_pages", "ios.public_pages_status"):
+            self.assertIn(name, result["kept_registered"])
+        self.assertIn("ios.production.regions", result["kept_registered"])
+        with database(self.folder) as db:
+            after = fetch(db, "profiles", "simple-timer")["targets"]["ios"]
+            for key in ("distribution", "distribution_countries", "public_pages", "public_pages_status"):
+                self.assertEqual(before[key], after[key], key)
+            release = fetch(db, "releases", production)
+            self.assertEqual((["JP", "US"], None), (release["regions"], release.get("region_scope")))
+        # 採用のあとで本人が同じ質問に答えたら、それは今回の答えとして勝つ（既定と同じ値でも）。
+        result = adopt_and_add(distribution="easy")
+        self.assertNotIn("ios.distribution", result.get("kept_registered", []))
+        with database(self.folder) as db:
+            after = fetch(db, "profiles", "simple-timer")["targets"]["ios"]
+            self.assertEqual(("easy", "own_site"), (after["distribution"], after["public_pages"]))
+            self.assertEqual("worldwide", fetch(db, "releases", production).get("region_scope"))
+
+    # R6-05: 追加し直しても、確認リストで決めたバージョンの公開方法は「手動」に戻らない。
+    def test_adding_again_keeps_the_publication_decided_for_a_version(self):
+        self.start({"repo": str(self.repo)}, quick=True)
+        self.quick_answers()
+        self.start(finish=True)
+        self.start(register=True)
+        production = "simple-timer/ios/1.0.0/1/production"
+        with database(self.folder) as db:
+            execute(self.folder, db, argparse.Namespace(command="intake", id=production, revision=None,
+                                                        answers_json=json.dumps({"publication": "automatic"})))
+            self.assertEqual("automatic", fetch(db, "releases", production)["publication"])
+        result = self.add_again()
+        self.assertIn("ios.production.publication", result["kept_registered"])
+        self.assertNotIn("android.production.publication", result["kept_registered"])
+        self.assertIn("追加済み", result["kept_note"])
+        with database(self.folder) as db:
+            release = fetch(db, "releases", production)
+            ios = fetch(db, "profiles", "simple-timer")["targets"]["ios"]
+            self.assertEqual("automatic", release["publication"])
+            fields = {item["key"]: item for item in checklist(release, ios)["fields"]}
+            self.assertEqual(("automatic", "saved"), (fields["publication"]["value"], fields["publication"]["state"]))
+            self.assertEqual("manual", fetch(db, "releases", "simple-timer/android/1.0.0/1/production")["publication"])
+
+    def test_a_version_whose_store_is_gone_from_the_profile_is_said_in_words(self):
+        self.start({"repo": str(self.repo)}, quick=True)
+        self.quick_answers()
+        self.start(finish=True)
+        self.start(register=True)
+        with database(self.folder) as db:
+            profile = fetch(db, "profiles", "simple-timer")
+            del profile["targets"]["android"]
+            import launchtower
+            save_config(db, "profiles", profile)
+            with self.assertRaises(ValueError) as refused:
+                execute(self.folder, db, argparse.Namespace(command="status", id="simple-timer/android/1.0.0/1/production"))
+            self.assertIn("Google Play", str(refused.exception))
+            # 対象に無いストアのバージョンがあっても、ビルド設定の読み取りは止まらない。
+            self.assertEqual(["ios"], list(launchtower.fill_build_settings(self.folder, db, "simple-timer")))
+
     def test_a_declaration_answered_once_for_the_app_starts_every_versions_checklist(self):
         """短縮で追加した直後は、申告をバージョンごとに聞くことになる。共通の質問に先に答えれば、どのバージョンにも入る。"""
         self.start({"repo": str(self.repo)}, quick=True)
