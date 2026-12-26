@@ -1862,7 +1862,7 @@ def attach_requests(db, target, release, state, keys=None):
             step["handoff_key"] = fingerprint([ledger, release["id"], phase, code, step.get("device"),
                                                 (keys or {}).get(key), target.get("bundle"), target.get("store_id"),
                                                 target.get("listing_copy"), target.get("locales"), step.get("at_store"),
-                                                step.get("output") or step.get("reason"), release.get("pack"),
+                                                step.get("actionable_output") or step.get("output") or step.get("reason"), release.get("pack"),
                                                 release.get("metadata")])
         if step and step["code"] in ASKED:
             found = autopilot.request(step, release, target, state.get("app") or release["app"], state.get("repo"),

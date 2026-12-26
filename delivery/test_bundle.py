@@ -18,6 +18,13 @@ def local_imports(path):
 
 
 class BundleTests(unittest.TestCase):
+    def test_desktop_bundles_the_guard_version_and_manual_check_template(self):
+        build = BUILD.read_text()
+        for path in ("VERSION", "templates/app-review-readiness.json"):
+            self.assertIn(f'"$repo/{path}"', build)
+            self.assertTrue((DELIVERY.parent / path).is_file())
+        self.assertIn('"$resources/templates/app-review-readiness.json"', build)
+
     def test_every_module_the_engine_imports_is_copied_into_the_mac_app(self):
         listed = re.search(r'"\$repo/delivery/"\{([^}]*)\}\.py', BUILD.read_text())
         self.assertIsNotNone(listed)

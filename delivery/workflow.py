@@ -182,6 +182,12 @@ def audit_words(task, check):
     """監査の出力は英語なので、画面には指摘の数と日本語の名前を先に出す。出力そのものは output に残す。"""
     if task["code"] in AUDITS and (said := audit_text.summary(task["reason"], check)):
         task.update(reason=said, output=task["reason"])
+        if task["code"] == "source" and check.get("audit_complete") and check.get("findings"):
+            # The raw report stays intact. Send only outstanding code issues to the assistant.
+            task["actionable_output"] = "\n".join(
+                f'[{row["severity"].upper()}] {row["id"]} {row["title"]}' for row in check["findings"]
+                if row["severity"] in ("critical", "high") and "resolution" not in row
+                and not row["id"].startswith("MANUAL-"))
         if manual_only(check):
             task.update(owner="owner", title="手動確認の記録を見直す",
                         resume_when="対象ビルドで確認し、アプリの .app-review-readiness.json を更新して再点検してください。")

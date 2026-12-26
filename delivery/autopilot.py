@@ -352,6 +352,11 @@ ORDER = ("mac_setup", "review_feedback", "source", "build_preflight", "metadata"
 FINDING = re.compile(r"^\s*\[(CRITICAL|HIGH)\]\s+([A-Z][A-Z0-9.]*(?:-[A-Z0-9.]+)+)\s+(.*)$", re.M)
 
 
+def step_reason(step):
+    source = step.get("actionable_output", step.get("output"))
+    return short(step["code"], source or step["reason"])
+
+
 def short(code, reason):
     """The reason in one line. An audit's output is cut down to the findings that stop the release."""
     if code in ("source", "metadata", "build_preflight"):
@@ -438,7 +443,7 @@ def handoff(rows, repo=None, to_store=False):
             if step.get("command"):
                 command = " ".join(step["command"])
             command = command.replace("{id}", release["id"]).replace("{app}", release["app"])
-            why = short(code, step["reason"])
+            why = step_reason(step)
             key = (side, code, why)
             if code == "review_feedback" and release.get("platform") == "android":
                 how = step["resume_when"]
@@ -512,7 +517,7 @@ def request(step, release, target, name, repo=None, workspace=None):
     what, verb = LEAD[code]
     lines = [f"{name} の {store}向けの{what}を、Launch Tower の手順で{verb}ください。", "",
              f"バージョン: {release['version']}（ビルド {release['build']}）",
-             f"対象の工程: {step['title']}", f"止まっている理由: {short(code, step['reason'])}", f"進め方: {how}"]
+             f"対象の工程: {step['title']}", f"止まっている理由: {step_reason(step)}", f"進め方: {how}"]
     if code == "metadata":
         tone = dict(guide.listing_copy.TONES).get(guide.listing_copy.decision(target)["tone"])
         if tone and tone != dict(guide.listing_copy.TONES)["none"]:

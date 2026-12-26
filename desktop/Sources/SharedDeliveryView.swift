@@ -2100,7 +2100,8 @@ struct SharedDeliveryView: View {
     }
 
     private func stepTitle(_ step: HandoffStep) -> String {
-        stepTitle(code: step.code, title: step.title)
+        if step.code == "source", step.owner == "owner" { return step.title }
+        return stepTitle(code: step.code, title: step.title)
     }
 
     private func stepTitle(code: String, title: String) -> String {
@@ -2156,6 +2157,20 @@ struct SharedDeliveryView: View {
                 Button("内容を確認…") { openPacket(release, action: command.last ?? "submit") }
             } else if step.code == "artifact" {
                 Button("アプリをビルド") { perform(["build", release.id]) }
+            } else if step.code == "source", step.owner == "owner", let repo = release.repo {
+                let folder = URL(fileURLWithPath: repo, isDirectory: true)
+                let record = folder.appendingPathComponent(".app-review-readiness.json")
+                FittingRow {
+                    Button("記録をFinderで表示") {
+                        if FileManager.default.fileExists(atPath: record.path) {
+                            NSWorkspace.shared.activateFileViewerSelecting([record])
+                        } else {
+                            NSWorkspace.shared.open(folder)
+                        }
+                    }
+                    Button("再点検") { perform(["prepare", release.id]) }
+                        .launchTowerCheckID("resume-run")
+                }
             } else if ["source", "metadata", "screenshots", "build_preflight", "conditions", "local_audits"].contains(step.code) {
                 Button("点検を実行") { perform(["prepare", release.id]) }
                     .launchTowerCheckID("resume-run")
@@ -2587,6 +2602,10 @@ struct SharedDeliveryView: View {
                             if finding.id?.hasPrefix("MANUAL-") == true {
                                 Text("手動確認の結果を .app-review-readiness.json に記録し直して、点検をやり直してください。")
                                     .font(.caption).textSelection(.enabled)
+                                if finding.id == "MANUAL-READINESS-MISSING",
+                                   let template = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/templates/app-review-readiness.json") {
+                                    Button("ひな形をFinderで表示") { NSWorkspace.shared.activateFileViewerSelecting([template]) }
+                                }
                             } else if check.audit_complete == true && release.checks?.contains(where: { $0.name == "artifact" && $0.state == "pass" }) == true {
                                 Button("この指摘を確認…") {
                                     findingOutcome = ""

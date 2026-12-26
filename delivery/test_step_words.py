@@ -50,6 +50,24 @@ class StepWordTests(unittest.TestCase):
         self.assertTrue(rows["source"]["reason"].startswith("提出の前に"))
         self.assertEqual(test_audit_text.GUARD, rows["source"]["output"])
 
+    def test_the_assistant_only_gets_open_code_issues_and_the_report_stays_intact(self):
+        rows = [{"severity": "high", "id": "OLD-ISSUE", "title": "Resolved", "resolution": {}},
+                {"severity": "critical", "id": "MANUAL-DEMO-ACCOUNT-FAILED", "title": "Manual"},
+                {"severity": "high", "id": "OPEN-ISSUE", "title": "Missing policy"}]
+        check = {"name": "source", "state": "blocked", "message": test_audit_text.GUARD,
+                 "audit_complete": True, "findings": rows}
+        tasks = workflow.production_steps(RELEASE, {"checks": [check], "regions": ["JP"]}, {})
+        following = journey.journey("production", tasks, workflow.NON_GATING, False)["next"]
+        self.assertEqual(test_audit_text.GUARD, following["output"])
+        self.assertIn("手動確認で問題あり", following["reason"])
+        self.assertNotIn("OLD-ISSUE", following["reason"])
+        self.assertEqual("OPEN-ISSUE Missing policy", autopilot.step_reason(following))
+        rows.pop()
+        tasks = workflow.production_steps(RELEASE, {"checks": [check], "regions": ["JP"]}, {})
+        following = journey.journey("production", tasks, workflow.NON_GATING, False)["next"]
+        self.assertIsNone(autopilot.request(following, RELEASE, {}, "App"))
+        self.assertEqual("owner", following["owner"])
+
     def test_the_next_step_keeps_the_output_for_the_text_handed_to_an_assistant(self):
         found = steps(("source", "blocked", test_audit_text.GUARD))
         following = journey.journey("production", [found["source"]], workflow.NON_GATING, False)["next"]
