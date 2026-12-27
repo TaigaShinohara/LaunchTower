@@ -6,10 +6,13 @@ enum OnboardingDestination: Equatable { case projects, createProject }
 @MainActor
 struct OnboardingView: View {
     @ObservedObject var store: OnboardingStore
+    let startedPractice: () -> Void
     let finish: (OnboardingDestination) -> Void
     @AccessibilityFocusState private var headingFocused: Bool
     @State private var closed = false
     @State private var demo = false
+    @State private var addAfterPractice = false
+    @AppStorage("practice.common.v1") private var practicePhase: DeliveryPractice = .check
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pending: OnboardingFocus?
@@ -17,13 +20,14 @@ struct OnboardingView: View {
         page == .answer ? (store.state.focus ?? .exploring).response : page.subtitle
     }
     private var page: OnboardingPage { store.state.page }
-    private var isLast: Bool { page == .start || page == .practiceResult }
+    private var isLast: Bool { page.addCompletion == .completed }
 
     var body: some View {
         VStack(spacing: 16) {
             header
             ScrollView {
                 VStack(spacing: 22) {
+                    if let problem = store.problem { storageNotice(problem) }
                     if page != .concern { artwork.frame(height: 200) }
                     if let step = page.step {
                         Text("ステップ \(step)").font(.headline).foregroundStyle(Color.launchTower)
@@ -53,39 +57,25 @@ struct OnboardingView: View {
             }
             .id(page)
             .frame(maxHeight: .infinity)
-            if let problem = store.problem {
-                VStack(alignment: .leading, spacing: 8) {
-                    WorkNotice(text: problem)
-                    HStack {
-                        Button("進み具合を読み直す") { store.reload() }
-                        if store.loadFailed {
-                            Button("進み具合のファイルをFinderで表示") {
-                                NSWorkspace.shared.activateFileViewerSelecting([store.file])
-                            }
-                        }
-                    }
-                    if store.loadFailed {
-                        Text("読み直しても直らないときは、選択されたファイルだけを削除すると、案内の進み具合を最初から記録し直せます。同じフォルダのほかのファイルは、アプリのデータなので消さないでください。")
-                            .font(.callout).foregroundStyle(Color.subtle)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
             footer.frame(minHeight: 48)
-            HStack {
-                if page == .welcome || page == .start { Button("架空のアプリで試す") { demo = true } }
-                if page != .start && page != .practice && page != .practiceResult {
-                    // どのページからでも、自分のアプリの追加に進める。
-                    Button("案内を省いて、アプリを追加…") {
-                        if store.finish(.skipped) { close(.createProject) }
-                    }.disabled(store.problem != nil)
+            if page.offersPractice {
+                FittingRow {
+                    Button(practicePhase.entryTitle) {
+                        startedPractice()
+                        demo = true
+                    }
+                    .launchTowerCheckID("onboarding-practice")
+                    if page == .welcome {
+                        Button("使い方を読む", action: readNext)
+                            .launchTowerCheckID("onboarding-guide")
+                    }
                 }
-            }
-            if page == .welcome || page == .start {
-                Text("アプリの追加は途中で閉じても、一覧から続けられます。この案内では、ストアに何も送りません。あなたの承認なしに、審査に提出しません。")
+                Text("保存した回答は一覧から再開できます。この案内ではストアに何も送りません。審査への提出には、あなたの承認が必要です。")
                     .font(.callout).foregroundStyle(Color.subtle)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if !isLast && page != .practice {
+                Button("案内を省いて、アプリを追加…", action: addApp)
             }
         }
         .padding(.horizontal, 36)
@@ -95,8 +85,33 @@ struct OnboardingView: View {
             store.visit()
             headingFocused = true
         }
-        .sheet(isPresented: $demo) { DeliveryPracticePane() }
+        .sheet(isPresented: $demo, onDismiss: {
+            guard addAfterPractice else { return }
+            addAfterPractice = false
+            addApp()
+        }) {
+            DeliveryPracticePane(addApp: { addAfterPractice = true })
+        }
         .onDisappear { pending = nil; store.leave() }
+    }
+
+    private func storageNotice(_ problem: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            WorkNotice(text: problem)
+            FittingRow {
+                Button("進み具合を読み直す") { store.reload() }
+                if store.loadFailed {
+                    Button("進み具合のファイルをFinderで表示") {
+                        NSWorkspace.shared.activateFileViewerSelecting([store.file])
+                    }
+                }
+            }
+            if store.loadFailed {
+                Text("読み直しても直らないときは、選択されたファイルだけを削除すると、案内の進み具合を最初から記録し直せます。同じフォルダのほかのファイルは、アプリのデータなので消さないでください。")
+                    .font(.callout).foregroundStyle(Color.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var choices: some View {
@@ -196,20 +211,18 @@ struct OnboardingView: View {
             .buttonStyle(.borderless)
             .foregroundStyle(.primary)
             .disabled(store.problem != nil)
-        } else if page != .concern {
-            Button {
-                if !isLast {
-                    if forward() {
-                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                    }
-                } else if store.problem != nil || store.finish(.completed) {
-                    // 保存できないときは、完了の記録だけ見送って追加へ進む。
-                    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-                    close(.createProject)
-                }
-            } label: {
-                Label(isLast ? "アプリを追加" : "次へ", systemImage: isLast ? "plus" : "arrow.right")
+        } else if page == .welcome || isLast {
+            Button(action: addApp) {
+                Label("自分のアプリを追加…", systemImage: "plus")
                     .padding(.horizontal, 16)
+            }
+            .buttonStyle(.borderedProminent).tint(.launchTowerFill)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .launchTowerCheckID("onboarding-add")
+        } else {
+            Button(action: readNext) {
+                Label("次へ", systemImage: "arrow.right").padding(.horizontal, 16)
             }
             .buttonStyle(.borderedProminent).tint(.launchTowerFill)
             .controlSize(.large)
@@ -217,10 +230,18 @@ struct OnboardingView: View {
         }
     }
 
+    private func addApp() {
+        // 保存できないときは、完了の記録だけ見送って追加へ進む。
+        guard !closed, store.problem != nil || store.finish(page.addCompletion) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        close(.createProject)
+    }
+
     /// 保存できるときは進み具合を記録して進む。保存できないときは、記録せず画面の中だけで進む（案内を読めなくしない）。
-    private func forward() -> Bool {
-        if store.problem == nil, store.advance(from: page) { return true }
-        return store.browse(forward: true)
+    private func readNext() {
+        if (store.problem == nil && store.advance(from: page)) || store.browse(forward: true) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
     }
 
     private func practice() {

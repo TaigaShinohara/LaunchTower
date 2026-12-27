@@ -4,7 +4,7 @@ from pathlib import Path
 import audit_text
 from flight import flight
 from intake import DISTRIBUTION, unresolved
-from journey import journey
+from journey import journey, priority
 from storestate import in_store as store_state_in_store, state_words
 
 TEST_LABELS = {
@@ -341,8 +341,9 @@ def qa_coverage(release, testing):
     missing = planned - passed
     title = (f"実機QA　合格 {len(planned & passed)}/{len(planned)}・保留 {len(held)}・残り {len(missing - held)}"
              if planned else "実機QAの計画なし")
-    return {"title": title, "remaining": [f"{d} · {op}" + ("（保留）" if (d, op) in held else "")
-                                      for d, op in sorted(missing)]}
+    return {"title": title, "planned": len(planned), "passed": len(planned & passed),
+            "held": len(held), "open": len(missing - held),
+            "remaining": [f"{d} · {op}" + ("（保留）" if (d, op) in held else "") for d, op in sorted(missing)]}
 
 
 def test_record_progress(release, testing):
@@ -351,15 +352,14 @@ def test_record_progress(release, testing):
     plan = release.get("test_plan", {})
     names = ("participation", "availability", "installation", "qa")
     devices = sorted(plan or {row["device"] for name in names for row in stages.get(name, [])})
-    held = held_operations(testing)
     result = []
     for name in names:
         for device in devices:
             rows = [row for row in stages.get(name, []) if row["device"] == device]
             if name == "qa" and plan.get(device):
-                wanted = [operation for operation in plan[device] if (device, operation) not in held]
-                passed = all(any(row["operation"] == operation and row["outcome"] == "pass" for row in rows)
-                             for operation in wanted) and bool(rows or not wanted)
+                # 保留は次の作業からは外すが、実施済みの証拠にはならない。
+                verified = {row["operation"] for row in rows if row["outcome"] == "pass"}
+                passed = verified.issuperset(plan[device])
             else:
                 passed = bool(rows) and all(row["outcome"] == "pass" for row in rows)
             blocked = any(row["outcome"] == "blocked" for row in rows)
@@ -502,33 +502,20 @@ def production_steps(release, state, receipt):
         task["check_category"] = check.get("category", "required")
         (followups if task["check_category"] in NON_GATING else tasks).append(task)
     if matches and remote_state in REVIEW_APPROVED and not rejected:
-        # Play の公開操作は本人が Console で行う。手元の必須項目が残る間は公開へ誘導しない。
+        # 公開前に残った必須の点検だけを案内する。審査通過は残し、承認は点検後に改めて導出する。
+        if tasks:
+            # コマンドが先頭から再開するときも、画面と同じ点検に進む。
+            tasks.sort(key=priority)
+            for task in tasks:
+                task["before_publish"] = len(tasks)
+                task["reason"] += "\n審査通過済みです。公開前にこの点検を済ませてください。"
+            return tasks + followups
         if release["platform"] == "android":
-            if tasks:
-                for task in tasks:
-                    task["reason"] = "審査通過済みです。公開前に確認が必要です。" + task["reason"]
-                return tasks + followups
             return [step("play_publish", "公開前の確認事項を読む", "owner", "waiting",
                          "審査を通過しました。まだ公開されていません。",
                          f"公開の概要で {release['version']}（ビルド {release['build']}）と同時に公開される変更を確認し、本人が公開を決めます。"
                          "操作後はストアの状態を再照会してください。"), *followups]
-        approval = publish_approval(identifier)
-        if tasks:
-            # 必須の点検が残る間、公開の操作は拒否される。承認の工程にそれを書き、通らない承認へ呼ばない。
-            approval["reason"] = f"審査を通過しました。公開の前に済ませる点検が{len(tasks)}件残っています。"
-            approval["resume_when"] = "残っている点検を済ませてから、本番公開用の確認票を確認し、対象版と今回の操作を個別に承認する。"
-        # 一度通って古くなった自動の点検（審査待ちの間にフォルダが変わった）は、流し直すだけで片づくので承認の前に出す。
-        # 未実施の点検は並べ替えない（ストアの画面だけで進めた版の現在地を、手前へ戻さない）。
-        # 残る必須の点検が流し直しだけのときに限る。ほかの点検も残るのに先頭を替えると、現在地が最初の未確認まで戻り、
-        # 流し直しも次の一手にならない。
-        stale = {item["name"] for item in state["checks"] if item["state"] == "stale"}
-        rerun = [task for task in tasks if task["owner"] == "ai" and task["code"] in stale] \
-            if (state.get("intake") or {}).get("saved_at") else []
-        if len(rerun) != len(tasks):
-            rerun = []
-        for task in rerun:
-            task["reason"] = "審査通過済みです。公開前に点検をやり直します。" + task["reason"]
-        return [*rerun, approval, *(task for task in tasks if task not in rerun), *followups]
+        return [publish_approval(identifier), *followups]
     if review_wait:
         waiting = step("review", "ストアの審査・配信処理待ち", "store", "waiting", f"最新のストア状態は「{state_words(remote_state)}」です。",
                        "ストアの処理が進んだあとに対象版を再照会する。",

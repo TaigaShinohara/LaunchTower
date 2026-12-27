@@ -73,7 +73,7 @@ class ApprovedWithOpenChecksTest(unittest.TestCase):
 
     def test_stale_audit_runs_before_the_publish_approval(self):
         codes, following, tower, _ = told(release(), state(checks(source="stale")), self.APPROVED)
-        self.assertEqual(codes[:2], ["source", "approval"])
+        self.assertEqual(codes, ["source"])
         self.assertEqual((following["code"], following["owner"], following["state"], tower),
                          ("source", "ai", "ready", "preparing"))
         self.assertIn("審査通過済み", following["reason"])
@@ -85,32 +85,52 @@ class ApprovedWithOpenChecksTest(unittest.TestCase):
                          (["approval"], "approval", "publish", "go", "publish"))
         self.assertEqual(following["reason"], "対象版と操作内容を本人が確認する段階です。")
 
-    def test_other_open_checks_keep_the_approval_first_and_say_so(self):
-        # 未実施の点検や人が確かめる点検では現在地を戻さない。承認の工程が、先に済ませるものがあると言う。
-        for changed in ({"source": "pending"}, {"declarations": "stale"}, {"source": "blocked"}):
-            codes, following, tower, panel = told(release(), state(checks(**changed)), self.APPROVED)
-            self.assertEqual((codes[0], following["code"], tower, panel["current"]),
-                             ("approval", "approval", "go", "publish"), changed)
-            self.assertIn("点検が1件残っています", following["reason"], changed)
-            self.assertIn("済ませてから", following["resume_when"], changed)
+    def test_approved_build_names_the_open_check_without_inviting_approval(self):
+        for name, status in (("source", "pending"), ("declarations", "stale"), ("source", "blocked")):
+            codes, following, tower, panel = told(release(), state(checks(**{name: status})), self.APPROVED)
+            self.assertEqual((codes, following["code"], panel["current"]), ([name], name, "publish"))
+            self.assertEqual(tower, "hold" if status == "blocked" else "preparing")
+            self.assertEqual(following["before_publish"], 1)
+            self.assertIn("公開前", following["reason"])
 
-    def test_a_stale_audit_beside_other_open_checks_does_not_pull_the_version_back(self):
-        # R4-03: 流し直すだけでは片づかない点検も残るときは、古い自動点検を前へ出さない（現在地が最初の未確認まで戻るため）。
-        for changed in ({"source": "stale", "account": "pending"}, {"source": "stale", "account": "stale"},
-                        {"source": "stale", "declarations": "stale"}):
-            codes, following, tower, panel = told(release(), state(checks(**changed)), self.APPROVED)
-            self.assertEqual((codes[0], following["code"], tower, panel["current"]),
-                             ("approval", "approval", "go", "publish"), changed)
-            self.assertIn("点検が2件残っています", following["reason"], changed)
-        # 流し直しだけが残るときは、今までどおり承認の前に出す（2件でも）。
+    def test_approved_work_stays_at_publication_and_uses_the_normal_priority(self):
+        for other, expected in (("pending", "source"), ("stale", "source"), ("blocked", "account")):
+            for platform, reading in (("ios", self.APPROVED), ("macos", self.APPROVED),
+                                      ("android", seen("RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED", versionCode="7"))):
+                current = state(checks(source="stale", account=other), local_draft_prepared=True)
+                codes, following, tower, panel = told(release(platform), current, reading)
+                self.assertEqual((sorted(codes), following["code"], panel["current"]),
+                                 (["account", "source"], expected, "publish"))
+                self.assertEqual(codes[0], following["code"])
+                self.assertEqual(following["before_publish"], 2)
+                self.assertEqual(tower, "hold" if other == "blocked" else "preparing")
+                if expected == "source":
+                    self.assertEqual(following["command"][-1], "--prepare")
+                else:
+                    self.assertIn("at_store", following)
         codes, following, _, _ = told(release(), state(checks(source="stale", build_preflight="stale")), self.APPROVED)
-        self.assertEqual((sorted(codes[:2]), codes[2], following["owner"]), (["build_preflight", "source"], "approval", "ai"))
+        self.assertEqual((sorted(codes), following["owner"]), (["build_preflight", "source"], "ai"))
 
     def test_unanswered_intake_does_not_pull_an_approved_version_back(self):
         current = state(checks(source="stale"))
         current["intake"] = {"saved_at": None, "fields": []}
-        codes, following, _, _ = told(release(), current, self.APPROVED)
-        self.assertEqual((codes[0], following["code"]), ("approval", "approval"))
+        codes, following, _, panel = told(release(), current, self.APPROVED)
+        self.assertEqual((codes, following["code"], panel["current"]), (["source"], "source", "publish"))
+
+    def test_only_required_checks_on_the_approved_build_count(self):
+        optional = {"state": "pending", "category": "additional_qa"}
+        current = state(checks(extra=optional))
+        _, following, tower, _ = told(release(), current, self.APPROVED)
+        self.assertEqual((following["code"], tower), ("approval", "go"))
+        self.assertNotIn("before_publish", following)
+        current = state(checks(account="blocked", extra=optional))
+        for reading in (seen("PENDING_DEVELOPER_RELEASE", build="6"), seen("REJECTED", build="7")):
+            _, following, tower, panel = told(release(), current, reading)
+            self.assertNotIn("before_publish", following)
+            self.assertNotEqual(panel["current"], "publish")
+            self.assertNotEqual(tower, "go")
+        _, following, _, _ = told(release(), current, self.APPROVED)
+        self.assertEqual(following["before_publish"], 1)
 
 
 class ManagedPublishingTest(unittest.TestCase):

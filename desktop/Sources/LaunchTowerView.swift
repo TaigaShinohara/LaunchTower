@@ -595,6 +595,7 @@ private struct Stars: Shape {
 /// 発射台の4つの部分と、残りの数。記号は詳細表示の系統の一覧と同じ。
 struct FlightParts: View {
     let flight: Flight
+    var names: [String: String] = [:]
 
     var body: some View {
         let shown = flight.systems.filter { $0.status != "none" }
@@ -606,7 +607,7 @@ struct FlightParts: View {
             }
             .font(.callout)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(FlightProgress.spoken(flight.parts))
+            .accessibilityLabel(FlightProgress.spoken(flight.parts, names: names))
         }
     }
 
@@ -620,7 +621,7 @@ struct FlightParts: View {
                 Image(systemName: system.symbol)
                     .foregroundStyle(system.status == "complete" ? Color.launchTower
                                      : system.status == "blocked" ? Color.warning : Color.subtle)
-                Text(FlightProgress.words[system.id] ?? system.shortTitle)
+                Text(names[system.id] ?? FlightProgress.words[system.id] ?? system.shortTitle)
                     .foregroundStyle(system.status == "complete" ? Color.primary : Color.subtle)
             }
             .help(system.title + "　" + system.statusLabel)

@@ -49,6 +49,8 @@ struct Journey: Decodable, Sendable {
         /// ストアの画面でする工程なら、いまの段階でまとめてできる作業（この工程が先頭）。古い出力にはない。
         let at_store: [Together]?
         let review_summary: Bool?
+        /// 審査を通過した同じビルドで、公開前に済ませる必須の点検数。
+        let before_publish: Int?
 
         struct Together: Decodable, Sendable {
             let code: String

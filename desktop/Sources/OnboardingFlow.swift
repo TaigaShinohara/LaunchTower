@@ -33,6 +33,13 @@ enum OnboardingPage: String, Codable, CaseIterable, Identifiable {
     case practice, practiceResult
     var id: Self { self }
 
+    /// 入口から直接追加しても、案内を読み終えたことにはしない。
+    var addCompletion: OnboardingCompletion {
+        self == .start || self == .practiceResult ? .completed : .skipped
+    }
+
+    var offersPractice: Bool { self == .welcome || self == .start }
+
     // 以前の13ページ版で保存した位置も、近いページとして読み込む。
     init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
@@ -76,7 +83,7 @@ enum OnboardingPage: String, Codable, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .welcome: "Launch Tower は、あなたがつくったアプリをストアに届けるまでの準備を手伝います。"
+        case .welcome: "アプリのフォルダを選ぶと、配信の設定候補がわかります。追加した後は、点検の結果と次にすることをお知らせします。"
         case .concern, .answer, .practice: ""
         case .control: "自動でできる点検は任せて、審査に提出するかどうかはあなたが決めます。"
         case .continuation: "次に開いたときも、アプリごとに進み具合と次の作業がわかります。"
@@ -149,7 +156,7 @@ struct OnboardingState: Codable, Equatable {
         return true
     }
     mutating func finish(_ reason: OnboardingCompletion) -> Bool {
-        guard reason != .completed || page == .start || page == .practiceResult,
+        guard reason != .completed || page.addCompletion == .completed,
               reason != .deferred || page == .practice else { return false }
         completedVersion = Self.currentVersion
         completion = reason

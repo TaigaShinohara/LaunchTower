@@ -9,6 +9,14 @@ struct OnboardingChecks {
         defer { try? FileManager.default.removeItem(at: root) }
 
         var flow = OnboardingState()
+        // 入口からの追加は案内を読み終えたことや、Mac専用の練習を済ませたことにはしない。
+        var direct = OnboardingState()
+        precondition(direct.pages.filter(\.offersPractice) == [.welcome, .start])
+        let directResult = direct.page.addCompletion
+        precondition(directResult == .skipped && direct.finish(directResult))
+        precondition(direct.isComplete && !direct.hasPracticed && direct.focus == nil)
+        precondition(direct.restart(at: .welcome) && direct.advance(from: .welcome))
+        precondition(direct.page == .concern && direct.page.addCompletion == .skipped)
         for choice in OnboardingFocus.allCases {
             var guide = OnboardingState()
             precondition(guide.progressText == "1 / 11" && guide.progressSpokenText == "11ページ中1ページ目")
@@ -25,6 +33,7 @@ struct OnboardingChecks {
                 precondition(guide.advance(from: page))
             }
             precondition(guide.page == .start && guide.dots.last == guide.index && !guide.advance(from: .start))
+            precondition(guide.page.addCompletion == .completed)
             precondition(guide.progressText == "11 / 11")
             precondition(guide.back() && guide.page == .launch)
         }
@@ -32,6 +41,7 @@ struct OnboardingChecks {
         precondition(!flow.advance(from: .practice) && !flow.finish(.completed))
         precondition(flow.practice() && flow.hasPracticed && flow.practicedThisRun)
         precondition(flow.advance(from: .practice) && flow.page == .practiceResult)
+        precondition(!flow.page.offersPractice && flow.page.addCompletion == .completed)
         precondition(flow.back() && flow.page == .practice)
         precondition(flow.finish(.deferred) && flow.isComplete)
         precondition(flow.restart(at: .practice) && flow.isComplete && !flow.practicedThisRun && flow.hasPracticed)

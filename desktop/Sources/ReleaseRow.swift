@@ -64,7 +64,7 @@ struct ReleaseRow: View {
                     .accessibilityLabel(FlightProgress.spoken(parts))
                 }
                 if let change {
-                    Label(change, systemImage: "arrow.up.forward.circle.fill")
+                    Label(change, systemImage: "clock.arrow.circlepath")
                         .font(.caption.weight(.medium)).foregroundStyle(Color.launchTower)
                         .fixedSize(horizontal: false, vertical: true)
                 }

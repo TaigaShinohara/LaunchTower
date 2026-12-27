@@ -192,16 +192,17 @@ class StoreResultAgreementTest(unittest.TestCase):
 
     def test_each_store_result_moves_the_tower_and_the_panel_together(self):
         # 開始時の確認リストは未回答、手元の確認も未完了のまま。ストアの結果が両方の先頭に立つ。
-        expected = {"in_review": ("reviewing", "review", "review"), "approved": ("go", "publish", "approval"),
+        expected = {"in_review": ("reviewing", "review", "review"), "approved": ("preparing", "publish", "source"),
                     "rejected": ("hold", "review", "review_feedback"), "published": ("confirming", "publish", "publication")}
         for platform in self.TARGETS:
             for value, (state, stage, code) in expected.items():
                 tower, panel = self.status_after(platform, value)
-                if platform == "android" and value == "approved":
-                    # The fixture still has mandatory checks. Play approval cannot skip these.
-                    self.assertNotEqual("play_publish", panel["next"]["code"])
-                    self.assertNotEqual("go", tower["state"])
-                    continue
+                if value == "approved":
+                    # 審査通過を伝え、公開前の点検がある間は両ストアでその一手を先に示す。
+                    count = panel["next"]["before_publish"]
+                    self.assertGreater(count, 0)
+                    self.assertIn(f"審査通過・公開前の点検{count}件", tower["label"])
+                    self.assertIn(f"点検が{count}件", tower["headline"])
                 self.assertEqual((tower["state"], panel["current"], panel["next"]["code"]), (state, stage, code),
                                  (platform, value, tower["label"]))
                 here = next(item["state"] for item in panel["stages"] if item["key"] == panel["current"])
@@ -267,6 +268,14 @@ class TrialProgressTest(unittest.TestCase):
         partway = {**joined, "installation": [{"device": "phone", "outcome": "pass", "version": "1.0", "build": "1"}],
                    "qa": [{"device": "phone", "operation": "login", "outcome": "pass"}]}
         self.assertEqual(statuses(self.run_workflow(release, partway)["flight"]["test"])["trial"], "partial")
+
+    def test_deferred_qa_is_not_an_extra_stage_or_a_pass(self):
+        release = {"platform": "ios", "track": "production", "test_plan": {"phone": ["save"]}}
+        stages = {name: [{"device": "phone", "outcome": "pass", "version": "1.0", "build": "1"}]
+                  for name in ("participation", "availability", "installation")}
+        result = self.run_workflow(release, stages, qa_decisions=[{"device": "phone", "operation": "save"}])
+        trial = next(item for item in result["flight"]["test"]["systems"] if item["id"] == "trial")
+        self.assertEqual((trial["status"], trial["passed"], trial["total"]), ("partial", 3, 4))
 
     def test_blocked_record_still_reads_as_attention(self):
         release = {"platform": "ios", "track": "production", "test_plan": {"phone": ["login"]}}

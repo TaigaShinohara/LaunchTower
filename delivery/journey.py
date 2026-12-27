@@ -31,7 +31,7 @@ INTAKE = {"code": "intake", "title": "最初の質問に答える", "owner": "ow
           "reason": "開始時の確認リストがまだ保存されていません。", "resume_when": "最初の質問に答えて保存する。"}
 # 画面が「次にすること」をこの一手だけで描けるよう、工程の中身も渡す。
 # output は、reason が監査の出力の要約のときの出力そのもの。解決済みと本人の確認を除いた指摘が actionable_output。
-NEXT_FIELDS = ("code", "title", "owner", "state", "reason", "resume_when", "device", "category", "command", "output", "actionable_output")
+NEXT_FIELDS = ("code", "title", "owner", "state", "reason", "resume_when", "device", "category", "command", "output", "actionable_output", "before_publish")
 # 画面に直す手段がなく、AIアシスタントに貼る文面を次の一手に添える工程（autopilot.request）。どれも、go がやり直す監査で
 # 片づく。公開の記録や本人の回答で片づく工程（ポリシーのページ、差し戻しへの対応）は入れない。
 ASKED = ("source", "build_preflight", "metadata", "screenshots")
@@ -47,6 +47,8 @@ PERSON = {"owner", "operator"}
 
 def stage_of(phase, item):
     code = item["code"]
+    if phase == "production" and item.get("before_publish"):
+        return "publish"
     # テスト phase の qa はテスターの操作確認、本番の qa は提出するビルドの確認。
     if phase == "test" and code == "qa":
         return "test"
@@ -72,7 +74,7 @@ def journey(phase, steps, non_gating, intake_pending=False):
                 remaining.setdefault(stage_of(phase, item), []).append(item)
     current, chosen = order[-1], None
     lead = steps[0]
-    in_store = lead["code"] in IN_STORE and lead["state"] != "complete"
+    in_store = (lead["code"] in IN_STORE or lead.get("before_publish")) and lead["state"] != "complete"
     if intake_pending and not finished and not in_store:
         current, chosen = "setup", INTAKE
     elif remaining:
