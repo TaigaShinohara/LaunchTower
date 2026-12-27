@@ -72,15 +72,16 @@ struct OnboardingView: View {
                 }
             }
             footer.frame(minHeight: 48)
-            if page == .welcome || page == .start {
-                HStack {
-                    Button("架空のアプリで試す") { demo = true }
-                    if page == .welcome {
-                        Button("案内を省いて、このMacに追加…") {
-                            if store.finish(.skipped) { close(.createProject) }
-                        }.disabled(store.problem != nil)
-                    }
+            HStack {
+                if page == .welcome || page == .start { Button("架空のアプリで試す") { demo = true } }
+                if page != .start && page != .practice && page != .practiceResult {
+                    // どのページからでも、自分のアプリの追加に進める。
+                    Button("案内を省いて、アプリを追加…") {
+                        if store.finish(.skipped) { close(.createProject) }
+                    }.disabled(store.problem != nil)
                 }
+            }
+            if page == .welcome || page == .start {
                 Text("アプリの追加は途中で閉じても、一覧から続けられます。この案内では、ストアに何も送りません。あなたの承認なしに、審査に提出しません。")
                     .font(.callout).foregroundStyle(Color.subtle)
                     .multilineTextAlignment(.center)

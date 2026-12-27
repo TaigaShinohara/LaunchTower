@@ -201,7 +201,7 @@ enum SimpleStatus {
                            detail: nil, attention: failure, note: note, locked: busy)
         }
         if askIntake {
-            return Display(kind: .turn, title: "最初の質問に答える", detail: nil, attention: failure, note: note, locked: busy)
+            return Display(kind: .turn, title: "最初の質問に答える", detail: "価格や地域など、あなたが決めることだけを聞きます。", attention: failure, note: note, locked: busy)
         }
         guard let step else {
             let title = fallback.flatMap(firstLine) ?? "状況を読み取れません"
@@ -272,12 +272,12 @@ enum SimpleStatus {
     ///   - issue: 自動の確認の全体が止まった理由。
     static func watch(enabled: Bool, running: Bool, next: String, failed: Bool, issue: String?) -> Watch {
         guard enabled else {
-            return Watch(start: "変わったら知らせる", detail: "開いている間、30分ごとに状態を読み取り、変わったら通知します。",
+            return Watch(start: "変わったら知らせる", detail: "30分ごとにストアを見て、変わったら通知します。",
                          stop: nil, trouble: nil)
         }
         let trouble = issue.flatMap(firstLine) ?? (failed ? "前回の自動の確認では、ストアを読み取れませんでした。" : nil)
-        return Watch(start: nil, detail: running ? "30分ごとに確認しています。いま確認中です。" : "30分ごとに確認しています。次は \(next)。",
-                     stop: "自動の確認をやめる", trouble: trouble)
+        return Watch(start: nil, detail: running ? "30分ごとに確かめています。いま確認中です。" : "30分ごとに確かめて、変わったら知らせます。次は \(next)。",
+                     stop: "見張りをやめる", trouble: trouble)
     }
 
     /// 実機での確認の件数。配信エンジンの `testing.coverage` から読む。
@@ -317,10 +317,88 @@ enum SimpleStatus {
     /// 画面に出す「やること」。公開の管理の工程は、読んだ結果を「記録する」と言うが、記録の操作はこのアプリに無い。
     /// 配信エンジンの文がどう変わっても、この工程では、記録を誰に頼むかまで言い換える。
     static func plainTask(code: String, text: String) -> String {
-        guard code == "managed_publishing" else { return text }
+        if let words = plainWords[code] { return words.detail }
+        guard code == "managed_publishing" else { return withoutCommands(text) }
         let look = text.contains("オンにし") ? "Play Consoleの「公開の概要」で、公開の管理をオンにします。"
                                              : "Play Consoleの「公開の概要」で、公開の管理がオンかを確かめます。"
         return look + "結果の記録は、この画面からはできません。AIアシスタントに頼んで記録します（24時間有効）。"
+    }
+
+    /// 工程の題名と、やることの1文。人がする工程では、なぜ人が要るかも言う。
+    /// 配信エンジンの文はAIアシスタントやコマンドでも使うので変えず、画面の言葉はここに置く。
+    private static let plainWords: [String: (title: String, detail: String)] = [
+        "review": ("ストアの審査を待っています", "いま、することはありません。"),
+        "review_feedback": ("審査で差し戻されました", "理由を読んで、直すことをここに残します。直したら、もう一度提出できます。"),
+        "account": ("ストアの登録と契約を確かめる", "あなたのアカウントでしか見られません。見た結果だけを記録します。"),
+        "account_setup": ("ストアの認証と契約を整える", "あなたの名義で行う手続きです。"),
+        "declarations": ("申告がアプリと合っているか見る", "申告は、あなたの名前で出ます。見た結果を記録します。"),
+        "store_declarations": ("答えていない申告に答える", "申告は、あなたの名前で出ます。"),
+        "child_law_attestation": ("子ども向けの法令への準拠を確かめる", "あなたの名前で保証する項目です。読んで決めます。"),
+        "checklist": ("提出前チェックリストを確かめる", "人が見て決める項目です。確かめた結果を記録します。"),
+        "storefront": ("ストアに保存された内容を見比べる", "手元の内容と同じかを見て、結果を記録します。"),
+        "device": ("提出するビルドを実機で動かす", "使い心地は、人にしか確かめられません。結果を記録します。"),
+        "conditions": ("価格と配信する地域を決める", "あなたが決める項目です。"),
+        "artifact": ("アプリをビルドする", "ストアに出せる形のファイルを、このMacで作ります。"),
+    ]
+
+    static func plainTitle(code: String, title: String) -> String { plainWords[code]?.title ?? title }
+
+    /// 一覧の行に出す状況。審査の結果は、ストアと同じ言葉で言う。
+    static func plainState(_ label: String) -> String { label == "NO-GO" ? "差し戻し" : label }
+
+    /// 止まっている理由。差し戻しでは、公開されていないことを先に伝える。
+    static func plainReason(code: String, text: String) -> String {
+        code == "review_feedback" ? "このバージョンは、まだ公開されていません。" : withoutCommands(text)
+    }
+
+    /// 提出する内容の要約の結び。この画面ではまだ送らないことを、先に言う。続く文（自動公開など）は変えない。
+    static func plainEffect(_ text: String) -> String {
+        guard let end = text.firstIndex(of: "。"), text[..<end].contains("審査に提出する前に") else { return text }
+        return "まだ何も送りません。確認票を読んでから、送るかどうかを決めます。" + text[text.index(after: end)...]
+    }
+
+    /// コマンドの書き方を含む文は、画面に出さない。残る文がなければ空にする。
+    static func withoutCommands(_ text: String) -> String {
+        guard text.range(of: commandPattern, options: .regularExpression) != nil else { return text }
+        return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            line.split(separator: "。").filter { $0.range(of: commandPattern, options: .regularExpression) == nil }
+                .map { $0 + "。" }.joined()
+        }.joined(separator: "\n")
+    }
+
+    private static let commandPattern = #"(^|[\s`（、])--[a-z]|\b(record|move|apple|store|approval|review|verify)-[a-z-]+ |\bresume [a-z0-9]"#
+
+    /// 誰の番か。題名の上に、記号と一緒に出す。終わった画面では出さない。
+    static func turnWord(_ display: Display) -> String? {
+        switch display.kind {
+        case .working: "自動で進めています"
+        case .waiting: "ストアの番"
+        case .turn: display.quote == nil ? "あなたの番" : "あなたの番・AIに頼めます"
+        case .done: nil
+        }
+    }
+
+    /// いま閉じてよいか。事実だけを言う（作業は終了しても最後まで続き、見張りは終了すると止まる）。
+    static func restNote(kind: Kind, watching: Bool) -> String? {
+        switch kind {
+        case .working: "閉じても、この作業は最後まで続きます。"
+        case .waiting: watching ? "ウインドウを閉じても、見張りは続きます。終了した間の変化は、次に開いたときに確かめます。"
+                                : "閉じて大丈夫です。次に開いても、ここから続けられます。"
+        case .turn: "いつ閉じても、ここから続けられます。"
+        case .done: nil
+        }
+    }
+
+    /// 台帳の時刻（ISO 8601、UTC）を、このMacの暦の日付にする。読めなければ nil。生の文字は出さない。
+    static func day(_ stamp: String, zone: TimeZone = .current) -> String? {
+        let whole = stamp.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+        guard let date = ISO8601DateFormatter().date(from: whole) else { return nil }
+        let words = DateFormatter()
+        words.locale = Locale(identifier: "ja_JP")
+        words.timeZone = zone
+        words.calendar = Calendar(identifier: .gregorian)
+        words.dateFormat = "yyyy年M月d日"
+        return words.string(from: date)
     }
 
     /// ストアの管理画面の名前。

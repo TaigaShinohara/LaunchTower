@@ -278,8 +278,10 @@ struct StartGuidePane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("アプリを追加").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text("アプリのフォルダを選ぶと、推奨値を読み取ります。確認して、直したい所だけ変えます。保存した回答から再開できます。URL・メール・鍵はここに入力しません。")
-                .font(.callout).foregroundStyle(Color.subtle)
+            if report?.state != "registered" {
+                Text("フォルダから読み取れることは、聞かずに埋めます。答えは保存され、閉じても続きから始められます。")
+                    .font(.callout).foregroundStyle(Color.subtle)
+            }
             if let error {
                 // 入力の誤りは、画面に残っている欄で直す。読み直しは、途中の回答が変わったときと、読めなかったときに出す。
                 if StartGuideRules.offersReload(errorKind: errorKind) {
@@ -315,7 +317,7 @@ struct StartGuidePane: View {
                 Text(ask.message ?? "消した回答は元に戻せません。")
             }
             HStack {
-                if processing { Text("別の処理が終了するまで回答のみ保存できます。").font(.caption) }
+                if processing, report?.state != "registered" { Text("別の処理が終了するまで回答のみ保存できます。").font(.caption) }
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("処理中") }
                 if dirty { Text("編集中・未保存").font(.caption) }
                 Spacer()
@@ -339,9 +341,21 @@ struct StartGuidePane: View {
     @ViewBuilder private func sessions(_ value: StartGuideReport) -> some View {
         if value.state != "registered" {
             HStack {
-                Text(value.repo_path ?? "新しいアプリ").textSelection(.enabled)
+                if let path = value.repo_path, !path.isEmpty {
+                    Label(URL(fileURLWithPath: path).lastPathComponent, systemImage: "folder").help(path)
+                } else {
+                    Text("新しいアプリ")
+                }
                 Spacer()
-                Menu("別のアプリ") {
+                Menu("ほかの操作") {
+                    // 質問に答えている間は、答え直しを脇に置く。止まったときと確認のときは、画面に出す。
+                    if value.state == "in_progress", !(value.repair ?? []).isEmpty, !correcting {
+                        Button("前の回答を直す") { correcting = true }
+                    }
+                    if let path = value.repo_path, !path.isEmpty {
+                        Button("ソースの保管状態を確認") { run(["--check-source"]) }
+                        Divider()
+                    }
                     Button("新しく追加") { run(["--new-draft"]) }
                     ForEach(value.drafts ?? []) { item in
                         Button("再開　\(item.title)　\(item.repo)") { run(["--resume-draft", item.id]) }
@@ -364,12 +378,9 @@ struct StartGuidePane: View {
                 Text("このフォルダのアプリは、もう一覧にあります（\(apps.map { $0.name ?? $0.id }.joined(separator: "、"))）。次のバージョンを足すときは、アプリの画面の「次のバージョンを準備…」を使います。同じ管理名で追加し直すと、保存済みのストア側のIDと回答は残ります。")
                     .font(.callout)
             }
-            if let path = value.repo_path {
-                if let message = value.source?.message { Text(message).font(.callout) }
-                Button("ソースの保全状態を確認") { run(["--check-source"]) }.disabled(dirty || path.isEmpty)
-            }
+            if let message = value.source?.message { Text(message).font(.callout) }
             if !changes.isEmpty { Text(changes).foregroundStyle(Color.danger) }
-            if !(value.repair ?? []).isEmpty {
+            if !(value.repair ?? []).isEmpty, correcting || value.state != "in_progress" {
                 Button(correcting ? "戻る" : "保存した回答・未定の項目を直す") { correcting.toggle() }.disabled(dirty)
             }
             if let conflict = value.id_conflict {
@@ -392,19 +403,22 @@ struct StartGuidePane: View {
     /// 「まず追加だけ」の案内。後回しにした質問は、追加した後にアプリの画面の「共通の回答・申告を編集…」から答える。
     @ViewBuilder private func pace(_ report: StartGuideReport) -> some View {
         if report.quick == true, let later = report.deferred, !later.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("まず追加に要る質問だけを聞いています。次の内容は、追加した後に、アプリの画面の「詳細と操作」→「登録内容」にある「共通の回答・申告を編集…」から答えます（シンプル表示では、先に「詳細」を押します）。")
-                    .font(.caption)
-                Text(later.joined(separator: "、")).font(.caption).foregroundStyle(Color.subtle)
-                Button("残りの質問も今答える") { run(["--full"]) }.buttonStyle(.link).font(.caption).disabled(busy || dirty)
+            DisclosureGroup("ほかの質問は、追加した後に聞きます") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(later.joined(separator: "、")).foregroundStyle(Color.subtle)
+                    Text("アプリの画面の「詳細」→「登録内容」→「共通の回答・申告を編集…」でも答えられます。").foregroundStyle(Color.subtle)
+                    Button("残りの質問も今答える") { run(["--full"]) }.buttonStyle(.link).disabled(busy || dirty)
+                }
+                .font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
             }
+            .font(.callout)
         } else if report.quick == false, report.state == "in_progress" {
             Button("まず追加に要る質問だけにする") { run(["--quick"]) }.buttonStyle(.link).font(.caption).disabled(busy || dirty)
         }
     }
 
     @ViewBuilder private func content(_ report: StartGuideReport) -> some View {
-        if let rows = report.confirmation, !rows.isEmpty { confirmation(rows) }
+        if report.state != "registered", let rows = report.confirmation, !rows.isEmpty { confirmation(rows) }
         if ["ready", "files_ready"].contains(report.state) { versionNote(report) }
         // 回の番号は出さない。聞かない回を飛ばすと番号も飛び、残りの量を誤って伝える。
         if let round = report.round, round.questions.contains(where: { $0.key == "repo" }) {
@@ -418,20 +432,32 @@ struct StartGuidePane: View {
             pace(report)
             ForEach(round.questions) { question in entry(question) }
         } else if report.state == "files_ready", let folder = report.folder {
-            Text("打ち上げ計画の設定ファイルを作りました").font(.headline)
-            Text(folder).textSelection(.enabled).font(.callout)
-            Text((report.files ?? []).joined(separator: "\n")).font(.callout).foregroundStyle(Color.subtle)
-            Text("内容を確認し、問題なければ「このMacに追加して始める」を押します。続けて点検とビルドを自動で始めます。ストアでのアプリの作成や審査への提出は行いません。署名確認で開発者アカウントに接続する場合があります。")
+            Text("追加の準備ができました").font(.headline)
+            Text("追加すると、点検とビルドを自動で始めます。ストアには何も送りません。署名の確認で、開発者アカウントに接続することがあります。")
                 .font(.callout)
+            DisclosureGroup("作った設定ファイル") {
+                Text(([folder] + (report.files ?? [])).joined(separator: "\n")).textSelection(.enabled).font(.callout)
+                    .foregroundStyle(Color.subtle).frame(maxWidth: .infinity, alignment: .leading)
+            }
         } else if report.state == "registered" {
-            Text("ロケットが発射台に立ちました").font(.headline)
-            Text((report.releases ?? []).joined(separator: "\n")).textSelection(.enabled).font(.callout)
-            Text("打ち上げの準備が始まりました。公開までは、ここから一つずつ進めます。").font(.callout)
-            Text("このMacの一覧に追加しました。一覧の更新後に点検を開始します。中断した場合は一覧から対象を選んで再開できます。").font(.callout)
+            HStack(spacing: 24) {
+                LaunchScene(flight: .empty, onPad: false, reduceMotion: true).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("ロケットが発射台に立ちました").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    let name = report.confirmation?.first { $0.title.hasPrefix("アプリ名") }?.value ?? "アプリ"
+                    Text("\(name)を預かりました。点検はもう始まっています。")
+                    Text("終わると、あなたがすることが1つだけ出ます。待たずに閉じて大丈夫です。").foregroundStyle(Color.subtle)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .launchTowerCheckID("guide-registered")
             if let note = report.kept_note { Text(note).font(.callout) }
+            if let rows = report.confirmation, !rows.isEmpty {
+                DisclosureGroup("ストアに入力する値") { confirmation(rows).padding(.top, 4) }
+            }
             if (report.quick == true && !(report.deferred ?? []).isEmpty) || (report.common_open ?? 0) > 0 {
                 // 案内の名前は、実際のボタンの名前に合わせる。
-                Text("後回しにした質問\(report.common_open.map { $0 > 0 ? "（\($0)件）" : "" } ?? "")は、アプリの画面の「詳細と操作」→「登録内容」にある「共通の回答・申告を編集…」から答えます（シンプル表示では、先に「詳細」を押します）。")
+                Text("残りの質問\(report.common_open.map { $0 > 0 ? "（\($0)件）" : "" } ?? "")は、必要になったときに聞きます。先に答えるなら、「詳細」→「登録内容」→「共通の回答・申告を編集…」です。")
                     .font(.callout)
             }
         } else if !report.blockers.isEmpty {
@@ -442,7 +468,7 @@ struct StartGuidePane: View {
             }
         }
         // フォルダ選びと推奨値の確認では、読むものを画面の主役だけにする。
-        if report.state != "review", report.round?.questions.contains(where: { $0.key == "repo" }) != true {
+        if !["review", "registered"].contains(report.state), report.round?.questions.contains(where: { $0.key == "repo" }) != true {
             DisclosureGroup("今後の作業と待ち時間") { extras(report) }
         }
     }
@@ -465,11 +491,11 @@ struct StartGuidePane: View {
     private func review(_ rows: [StartGuideReport.Proposal], later: [String], laterNote: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("推奨設定").font(.headline)
+                Text("フォルダから分かったこと").font(.headline)
                 Spacer()
                 Button("フォルダを選び直す…") { chooseFolder() }.buttonStyle(.link).disabled(busy || dirty)
             }
-            Text("このまま進めるか、直したい行だけ「変更」を押します。取り消せない値は、追加の前の確認表でもう一度確認します。")
+            Text("違うところだけ「変更」を押します。取り消せない値は、追加の前にもう一度確かめます。")
                 .font(.callout).foregroundStyle(Color.subtle)
             ForEach(rows) { row in
                 VStack(alignment: .leading, spacing: 4) {
@@ -481,6 +507,9 @@ struct StartGuidePane: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.title).font(.callout.bold())
                                 Text(row.shown).font(.callout).textSelection(.enabled)
+                                if let meaning = StartGuideChoices.meaning(row.key) {
+                                    Text(meaning).font(.caption).foregroundStyle(Color.subtle)
+                                }
                             }
                             .accessibilityElement(children: .combine)
                             Spacer()
@@ -488,7 +517,7 @@ struct StartGuidePane: View {
                                 .accessibilityLabel("\(row.title)を変更")
                         }
                     }
-                    Text("根拠: " + row.evidence.joined(separator: "、"))
+                    Text((row.evidence == ["Launch Towerの既定"] ? "" : "読み取った場所: ") + row.evidence.joined(separator: "、"))
                         .font(.caption).foregroundStyle(Color.subtle)
                 }
                 Divider()
@@ -589,7 +618,7 @@ struct StartGuidePane: View {
         case "in_progress":
             // 押せない理由を黙らせない。答えが1つもないときは、何をすれば進めるかを書く。
             if !busy && encodedAnswers() == "{}" {
-                Text("この回の質問に1つ答えると進めます。選ぶ形の質問では「未定」も選べます。追加に要る項目は、最後にもう一度聞きます。")
+                Text("1つ答えると進めます。「未定」も選べます。")
                     .font(.caption).foregroundStyle(Color.subtle).launchTowerCheckID("guide-answer-hint")
             }
             Button("保存して次へ") { run(["--answers-json", encodedAnswers()]) }
@@ -601,6 +630,7 @@ struct StartGuidePane: View {
             }
             .buttonStyle(.borderedProminent).tint(.launchTowerFill)
             .disabled(busy || !StartGuideAnswers.blanked(answers, keys: (report.proposal ?? []).map(\.key)).isEmpty)
+            .launchTowerCheckID("guide-adopt")
         case "ready":
             blockedReason(report)
             Button("設定ファイルを作る") { run(["--finish"]) }.buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy)
@@ -619,6 +649,9 @@ struct StartGuidePane: View {
             Button(report.undecided.isEmpty ? "この項目に答える" : "未定の項目に答える") { correcting = true }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy || dirty)
                 .launchTowerCheckID("guide-answer-open")
+        case "registered":
+            Button("発射台を見る") { dismiss() }.buttonStyle(.borderedProminent).tint(.launchTowerFill)
+                .launchTowerCheckID("guide-open-pad")
         default:
             EmptyView()
         }

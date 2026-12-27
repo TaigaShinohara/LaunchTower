@@ -197,7 +197,7 @@ private struct SharedRelease: Decodable, Identifiable, Sendable {
     var platformTitle: String {
         switch platform {
         case "ios": "iPhone・iPad"
-        case "android": track.map { "Google Play · \(["production": "本番", "internal": "内部テスト", "alpha": "クローズドテスト", "beta": "オープンテスト"][$0] ?? $0)" } ?? "Google Play"
+        case "android": track.map { "Google Play · \(["production": "本番", "internal": "内部テスト", "alpha": "クローズドテスト", "closed": "クローズドテスト", "beta": "オープンテスト"][$0] ?? $0)" } ?? "Google Play"
         default: "Mac App Store"
         }
     }
@@ -334,7 +334,12 @@ struct SharedDeliveryView: View {
     let openSample: () -> Void
     @State private var showDetails = false
     @Environment(\.focusChoice) private var focusChoice
-    @State private var closedFlight: String?
+    /// 打ち上げをもう一度見た回数。
+    @State private var replay = 0
+    /// どの状態まで見たか。前に見たときからの変化を出すために使う。
+    @State private var flightSeen: FlightSeen
+    /// この起動で、もう自動で始めた点検。
+    @State private var autoChecked: Set<[String]> = []
     @State private var selectionNote: String?
     @State private var scopeFilter = "すべて"
     @State private var dates = [String: Date]()
@@ -357,6 +362,20 @@ struct SharedDeliveryView: View {
         }
     }
 
+    /// 一覧で誰の番として並べるか。工程を読めないものは、状況の色で分ける。
+    private func turn(_ key: ReleaseListKey, _ item: ListItem) -> ReleaseTurn {
+        if case .release(let release) = item, let workflow = release.workflow, let phase = workflow.default_phase,
+           let step = Self.orderedSteps(release, phase: phase).next {
+            let delegated = workflow.journey?[phase]?.next?.handoff_key.map { handoffs.state($0) == .arranged } == true
+            return ReleaseTurn(code: step.code, owner: step.owner, state: step.state, category: step.category, arranged: delegated)
+        }
+        switch key.tone {
+        case .published, .tested: return .done
+        case .waiting: return .elsewhere
+        default: return .mine
+        }
+    }
+
     private func matchesScope(_ key: ReleaseListKey, _ item: ListItem) -> Bool {
         switch scopeFilter {
         // 確認日順は並べ替えだけ。確認日のない行は隠さず、後ろに残す。
@@ -375,11 +394,14 @@ struct SharedDeliveryView: View {
 
     /// ウインドウ全体の知らせ。シンプル表示と詳細表示のどちらにも、同じ1つの欄に出す。
     @ViewBuilder private var continuity: some View {
-        let running: JourneyActivity? = busy ? activity.flatMap { $0.state == .running ? $0 : nil } : nil
+        // 見ているアプリの作業は、シンプル表示の題名が言っている。最初の読み込みは、中央が言っている。
+        let told = releases.isEmpty || simpleRelease.map { SimpleStatus.concerns(activity?.arguments, release: $0.id) } == true
+        let working = busy && !told
+        let running: JourneyActivity? = working ? activity.flatMap { $0.state == .running ? $0 : nil } : nil
         // 一覧が手元にないまま読めなかったときは、中央の「アプリ一覧を読み込めません」が正本。ここには重ねない。
         let stale: String? = releases.isEmpty ? nil : listLoad.staleNotice
         let pendingStart = !registered.isEmpty && !busy && stale == nil
-        if pendingStart || selectionNote != nil || stale != nil || busy {
+        if pendingStart || selectionNote != nil || stale != nil || working {
             VStack(alignment: .leading, spacing: 6) {
                 if pendingStart {
                     HStack(alignment: .firstTextBaseline) {
@@ -399,7 +421,7 @@ struct SharedDeliveryView: View {
                     // 一覧がまだないとき（初回の読み込み）は、ほかのバージョンの話をしない。
                     let rest: String? = releases.isEmpty ? nil : "終わると、次の操作を始められます。ほかのバージョンは見られます。"
                     Text([runningTarget(running), running.text, rest].compactMap { $0 }.joined(separator: "　"))
-                } else if busy {
+                } else if working {
                     // 裏の読み直し。終わった操作の文を、動いているように見せない。
                     Text("一覧を読み直しています。")
                 }
@@ -560,6 +582,7 @@ struct SharedDeliveryView: View {
     @State private var releasesRevision = 0
     @State private var cachedVisibleItems: [(id: String, item: ListItem)] = []
     @State private var cachedAllIDs: [String] = []
+    @State private var cachedTurns: [String: ReleaseTurn] = [:]
     @AppStorage("showJourneyRail") private var showJourney = true
     /// 表示をまだ選んでいないときはシンプル表示。保存済みの選択を優先する。
     @AppStorage("simpleStatus") private var simple = true
@@ -642,7 +665,11 @@ struct SharedDeliveryView: View {
         self.openOnboarding = openOnboarding
         self.openSample = openSample
         _aliases = State(initialValue: ReleaseAliases(url: workspace.appendingPathComponent("list-aliases.json")))
-        _order = State(initialValue: ReleaseOrder(url: workspace.appendingPathComponent("list-order.json")))
+        let saved = ReleaseOrder(url: workspace.appendingPathComponent("list-order.json"))
+        _order = State(initialValue: saved)
+        _flightSeen = State(initialValue: FlightSeen(url: workspace.appendingPathComponent("flight-progress.json")))
+        // 並べ方をまだ選んでいなければ、あなたの番を先に出す。自分で並べた人の並びは変えない。
+        _sort = AppStorage(wrappedValue: saved.ids.isEmpty ? .status : .manual, "releaseSort")
     }
 
     private var iconSources: Set<IconSource> {
@@ -662,7 +689,7 @@ struct SharedDeliveryView: View {
 
     private func status(_ release: SharedRelease) -> (label: String, symbol: String, tone: ReleaseTone) {
         if let workflow = release.workflow, let phase = workflow.default_phase, let flight = workflow.flight?[phase] {
-            return (flight.label, flight.symbol, ReleaseTone(flightState: flight.state, label: flight.label))
+            return (SimpleStatus.plainState(flight.label), flight.symbol, ReleaseTone(flightState: flight.state, label: flight.label))
         }
         return ("状況を読み取れません", "questionmark.circle", .attention)
     }
@@ -681,9 +708,16 @@ struct SharedDeliveryView: View {
 
     /// 別名があるときは、元のアプリ名を対象の行に残す。
     private func row(id: String, app: String, detail: String, source: IconSource?,
-                     status: (label: String, symbol: String, tone: ReleaseTone)) -> ReleaseRow {
+                     status: (label: String, symbol: String, tone: ReleaseTone), flight: Flight? = nil,
+                     change: String? = nil) -> ReleaseRow {
         ReleaseRow(name: aliases[id] ?? app, detail: aliases[id] == nil ? detail : "\(app) · \(detail)",
-                   icon: source.flatMap { icons[$0.key] }, seed: id, status: status)
+                   icon: source.flatMap { icons[$0.key] }, seed: id, status: status, parts: flight?.state == "launched" ? [] : flight?.parts ?? [], change: change)
+    }
+
+    /// 一覧の行に出す発射台。
+    private func listFlight(_ release: SharedRelease) -> (key: String, flight: Flight)? {
+        guard let phase = release.workflow?.default_phase, let flight = release.workflow?.flight?[phase] else { return nil }
+        return (Self.seenKey(release.id, phase), flight)
     }
 
     /// 配信案件と Mac 専用の案件を、同じ並びで扱う。
@@ -742,6 +776,9 @@ struct SharedDeliveryView: View {
         let keys = items.map(\.key)
         let all = ReleaseListArrangement.arrange(keys, query: "", sort: sort, order: order.ids)
         cachedAllIDs = all.map(\.id)
+        cachedTurns = Dictionary(items.map { ($0.key.id, turn($0.key, $0.item)) }, uniquingKeysWith: { first, _ in first })
+        flightSeen.learn(Dictionary(releases.compactMap { listFlight($0).map { ($0.key, $0.flight.snapshot) } },
+                                    uniquingKeysWith: { first, _ in first }))
         // 並べ替えは1回だけ。検索は、並んだ結果から残す行を選ぶ。
         var visibleKeys = all.filter { key in key.matches(query) && (byID[key.id].map { matchesScope(key, $0) } ?? false) }
         if scopeFilter == "確認日順" { visibleKeys = ReleaseListArrangement.byCheckDate(visibleKeys, dates: dates) }
@@ -778,7 +815,8 @@ struct SharedDeliveryView: View {
             } label: {
                 row(id: id, app: release.app, detail: detail(release),
                     source: release.repo.map { IconSource(folder: $0, platform: release.platform) },
-                    status: status(release))
+                    status: status(release), flight: listFlight(release)?.flight,
+                    change: listFlight(release).flatMap { flightSeen.change($0.key, to: $0.flight.snapshot) })
             }
             .buttonStyle(.plain)
             .tag(release.id)
@@ -882,7 +920,7 @@ struct SharedDeliveryView: View {
     private var columns: some View {
         HSplitView {
             // シンプル表示では、一覧の列をたたむ。「アプリ一覧」で出し、行を選ぶとまたたたむ。
-            if simpleRelease == nil || showList {
+            if !padIsEmpty, simpleRelease == nil || showList {
             VStack(alignment: .leading, spacing: 12) {
                 Text("アプリ一覧").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 // 空のときは、右側の主ボタン1つにする。
@@ -909,10 +947,21 @@ struct SharedDeliveryView: View {
                 }
                 let visibleItems = cachedVisibleItems
                 List(selection: $selectedID) {
-                    ForEach(visibleItems, id: \.id) { entry in
-                        listRow(entry.id, entry.item)
+                    if sort == .status, scopeFilter == "すべて" {
+                        ForEach(ReleaseTurn.allCases, id: \.self) { turn in
+                            let rows = visibleItems.filter { cachedTurns[$0.id] == turn }
+                            if !rows.isEmpty {
+                                Section("\(turn.heading)　\(rows.count)") {
+                                    ForEach(rows, id: \.id) { listRow($0.id, $0.item) }
+                                }
+                            }
+                        }
+                    } else {
+                        ForEach(visibleItems, id: \.id) { entry in
+                            listRow(entry.id, entry.item)
+                        }
+                        .onMove(perform: canReorder ? { move(from: $0, to: $1) } : nil)
                     }
-                    .onMove(perform: canReorder ? { move(from: $0, to: $1) } : nil)
                     if (!query.isEmpty || scopeFilter != "すべて") && visibleItems.isEmpty {
                         // 検索で絞ったときと、「表示」で絞ったときで文を分ける。
                         Text(!query.isEmpty ? "一致するアプリはありません"
@@ -943,7 +992,7 @@ struct SharedDeliveryView: View {
                 .disabled(busy)
             }
             .padding(16)
-            .frame(minWidth: 200, idealWidth: 290)
+            .frame(minWidth: 290, idealWidth: 300, maxWidth: 340)
             }
 
             VStack(spacing: 0) {
@@ -1007,16 +1056,12 @@ struct SharedDeliveryView: View {
                     } else {
                         switch listPlaceholder {
                         case .loading:
-                            EmptyView()
+                            Text("アプリを読み込んでいます").foregroundStyle(Color.subtle)
                         case .unavailable(let reason):
                             listUnavailable(reason)
                         case .empty:
                             if startDrafts.isEmpty {
-                                Text("最初のアプリを発射台へ").font(.title2.bold())
-                                    .launchTowerCheckID("list-empty")
-                                Text("質問に答えると、配信に必要な作業が分かります。ストアには何も送りません。")
-                                    .foregroundStyle(Color.subtle)
-                                LaunchStartButton(primary: true) { showStartGuide = true }.disabled(busy).frame(maxWidth: 340)
+                                emptyPad
                             } else {
                                 startDraftsWaiting
                             }
@@ -1049,6 +1094,36 @@ struct SharedDeliveryView: View {
             }
             .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// 一覧に何もなく、読み終えている。左の列を出さず、発射台と追加だけにする。
+    private var padIsEmpty: Bool {
+        if case .empty = listPlaceholder { return startDrafts.isEmpty }
+        return false
+    }
+
+    /// 空の発射台。案内で見た絵のまま、最初のアプリを待つ。
+    private var emptyPad: some View {
+        VStack(spacing: 16) {
+            LaunchScene(flight: .empty, onPad: false, reduceMotion: true)
+                .scaleEffect(1.2).frame(width: 180, height: 240)
+                .accessibilityHidden(true)
+            Text("最初のアプリを発射台へ").font(.largeTitle.bold()).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .launchTowerCheckID("list-empty")
+            Text("フォルダを選ぶと、公開までにすることが分かります。ストアには何も送りません。")
+                .foregroundStyle(Color.subtle).multilineTextAlignment(.center)
+            LaunchStartButton(primary: true) { showStartGuide = true }.disabled(busy).frame(maxWidth: 260)
+                .launchTowerCheckID("start-guide")
+            HStack(spacing: 16) {
+                Button("架空のアプリで試す") { showPractice = true }
+                Button("使い方を見返す", action: openOnboarding)
+                Button("Mac専用の手順で追加…", action: newMacProject)
+            }
+            .buttonStyle(.borderless).tint(.launchTower)
+        }
+        .frame(maxWidth: .infinity)
+        .containerRelativeFrame(.vertical) { height, _ in max(height - 72, 440) }
     }
 
     private func openStartGuide(_ opening: [String]) {
@@ -1141,7 +1216,12 @@ struct SharedDeliveryView: View {
             await Task.yield()
             railReady = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in flightSeen.leave() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if let release = simpleRelease {
+                let phase = currentPhase(release)
+                look(release.id, phase, phase.flatMap { release.workflow?.flight?[$0] }?.snapshot)
+            }
             // 画面の外（CLI など）で記録が変わっていたら、戻ったときに一覧を読み直す。変わっていなければ何もしない。
             guard WorkspaceDatabaseStamp.needsReload(listed: listedStamp,
                                                      now: WorkspaceDatabaseStamp.read(workspace: workspace)) else { return }
@@ -1264,7 +1344,9 @@ struct SharedDeliveryView: View {
     private var selectionView: some View {
         confirmationView
         .onChange(of: simple) { _, _ in review = nil }
-        .onChange(of: selectedID) { _, _ in review = nil; showDetails = false; jump = Jump()
+        .onChange(of: selectedID) { old, _ in
+            for phase in old == nil ? [] : ["production", "test"] { flightSeen.leave(Self.seenKey(old ?? "", phase)) }
+            review = nil; showDetails = false; jump = Jump()
             if let release = selected {
                 selectionNote = nil
                 UserDefaults.standard.set(release.id, forKey: location)
@@ -1539,17 +1621,22 @@ struct SharedDeliveryView: View {
         let storeKey = askKey
         let shown: SimpleStatus.Step? = step.map { next in
             SimpleStatus.Step(title: [stepTitle(next), next.device].compactMap { $0 }.joined(separator: " · "),
-                              state: next.state, category: next.category, reason: next.reason,
+                              state: next.state, category: next.category,
+                              reason: SimpleStatus.plainReason(code: next.code, text: next.reason),
                               resumeWhen: SimpleStatus.plainTask(code: next.code, text: next.resume_when),
                               code: next.code, ask: ask, question: question,
                               atStore: (upcoming?.at_store ?? []).map { stepTitle(code: $0.code, title: $0.title) })
         }
         let flight: Flight? = phase.flatMap { release.workflow?.flight?[$0] }
+        let launched = phase == "production" && flight?.state == "launched"
         let last = SimpleStatus.Last(message: visibleMessage,
                                      failed: visibleActivity?.state == .failed || (unconfirmedNote != nil && unconfirmedNote == visibleMessage))
         let display = SimpleStatus.display(release: release.id, busy: busy, running: running, askIntake: askIntake, step: shown,
                                            fallback: release.next, launched: flight?.state == "launched", phase: phase, last: last,
                                            handed: via, stage: stage, store: store, storeOpened: via == .console)
+        let icon = icon(release)
+        let seenKey = Self.seenKey(release.id, phase)
+        let snapshot = flight?.snapshot
         let askButtons: [SimpleStatus.AskButton] = step.flatMap { chosen in
             ask.map { SimpleStatus.askButtons($0, code: chosen.code, title: stepTitle(chosen), handed: via) }
         } ?? []
@@ -1559,32 +1646,23 @@ struct SharedDeliveryView: View {
         }
         SimpleStatusView(display: display, name: aliases[release.id] ?? release.app,
                          scope: "\(release.platformTitle)　\(release.version)（ビルド \(release.build)）",
-                         icon: release.repo.flatMap { icons[IconSource(folder: $0, platform: release.platform).key] },
-                         seed: release.id, cancelling: cancelling, cancel: stop,
+                         icon: icon, seed: release.id, flight: flight,
+                         launch: launched && display.kind == .done
+                             ? .init(key: release.id + "#production", workspace: workspace, replay: replay) : nil,
+                         change: display.kind == .working ? nil : snapshot.flatMap { flightSeen.change(seenKey, to: $0) },
+                         rest: SimpleStatus.restNote(kind: display.kind, watching: monitor.enabled),
+                         cancelling: cancelling, cancel: stop,
                          back: showList ? nil : { showList = true }, openDetails: { simple = false }) {
-            if phase == "production", let flight, flight.state == "launched" {
-                if closedFlight != release.id {
-                    // 題名が「打ち上げ成功」と「公開を確認しました。」を言っている。発射台では同じ文をもう一度言わない。
-                    LaunchTowerView(flight: flight, key: release.id + "#production", workspace: workspace, wordless: true)
-                        .id(release.id)
-                    if let arrival = release.arrival {
-                        Text("公開確認　" + arrival.date).font(.headline)
-                        if !arrival.regions.isEmpty {
-                            DisclosureGroup("確認した地域（\(arrival.regions.count)）") {
-                                Text(arrival.regions.joined(separator: "、")).textSelection(.enabled)
-                            }
-                        }
-                        if let url = arrival.page.flatMap(URL.init(string:)), url.scheme == "https", url.host == "apps.apple.com" {
-                            Link("確認したストアページへ", destination: url)
-                        }
-                    }
-                    Button("次のバージョンを準備…") { updateTarget = release }
-                    Button("今日はここまで") { closedFlight = release.id; showList = true }
-                } else { Button("公開の記録を見る") { closedFlight = nil } }
+            if launched, let flight {
+                launchedControls(release, flight: flight, icon: icon)
             } else if askIntake, let intake = release.intake {
                 Button("質問に答える…") { openIntake(intake, release: release) }
                     .modifier(NextButtonLook(quiet: false))
                     .launchTowerCheckID("simple-intake")
+            } else if let step, step.code == "review_feedback", let store, let console = release.console {
+                // 理由はストアの画面にしかない。まず開き、読んだ後に記録する。
+                storeWork(release, phase: phase, step: step, store: store, console: console,
+                          key: storeKey.isEmpty ? ReleaseMonitor.handoffKey(release.id, step.code, step.reason) : storeKey)
             } else if let ask, let step, !askButtons.isEmpty {
                 FittingRow {
                     ForEach(askButtons) { button in
@@ -1638,11 +1716,81 @@ struct SharedDeliveryView: View {
             }
             simpleExtras(release, phase: phase, waiting: display.kind == .waiting)
         }
+        .onAppear { look(release.id, phase, snapshot) }
+        .onChange(of: snapshot) { _, now in look(release.id, phase, now) }
+        .task(id: autoCheck(release, step: step)) {
+            guard let command = autoCheck(release, step: step), !busy, autoChecked.insert(command).inserted else { return }
+            perform(command)
+        }
+    }
+
+    private static func seenKey(_ id: String, _ phase: String?) -> String { id + "#" + (phase ?? "") }
+
+    private func icon(_ release: SharedRelease) -> NSImage? {
+        release.repo.flatMap { icons[IconSource(folder: $0, platform: release.platform).key] }
+    }
+
+    /// 見た状態として残す。アプリが裏にある間に変わったことは、まだ見ていない。
+    private func look(_ id: String, _ phase: String?, _ now: FlightProgress.Snapshot?) {
+        #if !LAUNCHTOWER_UI_CHECK
+        guard NSApp.isActive else { return }
+        #endif
+        if let now { flightSeen.look(Self.seenKey(id, phase), now) }
+    }
+
+    /// 頼まれなくても進める点検。このMacの中を読むだけの自動の点検に限り、同じ内容では一度だけ動かす。
+    /// ビルド、ストアの読み取り、送信は始めない。
+    private func autoCheck(_ release: SharedRelease, step: HandoffStep?) -> [String]? {
+        guard let step, step.owner == "ai", step.state == "ready",
+              step.command == ["resume", release.id, "--phase", "production", "--prepare"] else { return nil }
+        return step.command
+    }
+
+    /// 公開を確認した後の操作。見せる、次へ進む、しまう。
+    @ViewBuilder private func launchedControls(_ release: SharedRelease, flight: Flight, icon: NSImage?) -> some View {
+        let day = release.arrival.flatMap { SimpleStatus.day($0.date) }
+        let name = aliases[release.id] ?? release.app
+        if let day {
+            Text(day + (release.arrival.map { $0.regions.isEmpty ? "" : "　" + Self.regionNames($0.regions) } ?? ""))
+                .font(.title3)
+        }
+        FittingRow {
+            if let card = LaunchCard(flight: flight, name: name, day: day, icon: icon).image {
+                let shared = Image(nsImage: card)
+                ShareLink(item: shared, preview: SharePreview(name + "を公開しました", image: shared)) {
+                    Label("画像で共有…", systemImage: "square.and.arrow.up")
+                }
+                .modifier(NextButtonLook(quiet: false))
+                .launchTowerCheckID("simple-share")
+            }
+            Button("次のバージョンを準備…") { updateTarget = release }
+                .modifier(NextButtonLook(quiet: true))
+        }
+        FittingRow {
+            if !reduceMotion {
+                Button("もう一度見る") { replay += 1 }.launchTowerCheckID("simple-replay")
+            }
+            if let url = release.arrival?.page.flatMap(URL.init(string:)), url.scheme == "https", url.host == "apps.apple.com" {
+                Link("ストアページを開く", destination: url)
+            }
+            Button("次のアプリを追加…") { openStartGuide(startDrafts.contains(where: \.active) ? ["--new-draft"] : []) }
+                .launchTowerCheckID("simple-next-app")
+        }
+        .buttonStyle(.borderless)
+        .tint(.launchTower)
+    }
+
+    /// 地域は国の名前で出す。多いときは数だけにする。
+    private static func regionNames(_ codes: [String]) -> String {
+        let japanese = Locale(identifier: "ja_JP")
+        return codes.count > 3 ? "\(codes.count)の国と地域"
+            : codes.map { japanese.localizedString(forRegionCode: $0) ?? $0 }.joined(separator: "、")
     }
 
     /// シンプル表示で、ボタンの下に小さく添えるもの。要る場面でだけ出す。
     @ViewBuilder private func simpleExtras(_ release: SharedRelease, phase: String?, waiting: Bool) -> some View {
         if waiting { storeWatch(release) }
+        savedApproval(release)
         // 実機での確認は、テストの工程で、計画があり、残りか保留があるときだけ。全部合格なら出さない。
         if phase == "test", let qa = release.testing?.coverage, let note = qa.counts?.note ?? qa.unreadNote {
             HStack(spacing: 8) {
@@ -1655,6 +1803,24 @@ struct SharedDeliveryView: View {
         }
         if let line = focusLine(release, inSimple: true) {
             Text(line).font(.callout).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
+        }
+    }
+
+    /// 保存した承認が残っていることと、その取り消し。詳細を開かなくても、決めたことを変えられるようにする。
+    @ViewBuilder private func savedApproval(_ release: SharedRelease) -> some View {
+        ForEach(["submit", "publish"], id: \.self) { action in
+            if (release.operations ?? []).contains(where: { $0.action == "authorization-" + action && $0.state == "approved" }) {
+                HStack(spacing: 8) {
+                    Text(action == "submit" ? "審査への提出の承認を保存しています。" : "公開の承認を保存しています。")
+                        .foregroundStyle(Color.subtle)
+                    Button("取り消す…") { storedApproval = confirmation(release, action: action, withdraw: true) }
+                        .buttonStyle(.borderless)
+                        .tint(.launchTower)
+                        .disabled(busy)
+                        .launchTowerCheckID("simple-withdraw-" + action)
+                }
+                .font(.callout)
+            }
         }
     }
 
@@ -2105,7 +2271,7 @@ struct SharedDeliveryView: View {
     }
 
     private func stepTitle(code: String, title: String) -> String {
-        ["source", "metadata", "artifact", "storefront"].contains(code) ? checkTitle(code) : title
+        SimpleStatus.plainTitle(code: code, title: ["source", "metadata"].contains(code) ? checkTitle(code) : title)
     }
 
     /// 理由コードごとに、その場で進められる操作を1つ出す。
@@ -3296,6 +3462,11 @@ final class ReleaseMonitor: ObservableObject {
         Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
     }
 
+    /// 配信エンジンが鍵を付けない工程で、管理画面を開いた記録に使う鍵。中身は読み戻せない。
+    static func handoffKey(_ parts: String...) -> String {
+        SHA256.hash(data: Data(parts.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
     func start(_ url: URL) {
         guard workspace == nil else { return }
         workspace = url
@@ -3424,6 +3595,9 @@ private struct SendConfirmation<Buttons: View>: View {
                               : "上の内容を読みました。\(target) を審査に提出します。", isOn: $confirmed)
                 .toggleStyle(.checkbox)
                 .launchTowerCheckID("send-confirm")
+            Text("「承認だけ保存」は、ストアに何も送りません。\n「\(publishing ? "承認して公開する" : "承認して審査に提出")」は、すぐにストアへ送ります。")
+                .font(.callout).foregroundStyle(Color.subtle)
+                .fixedSize(horizontal: false, vertical: true)
             buttons(confirmed)
         }
     }

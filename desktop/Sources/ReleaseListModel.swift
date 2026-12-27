@@ -64,7 +64,7 @@ enum ReleaseSort: String, CaseIterable {
     var title: String {
         switch self {
         case .manual: "自分で並べた順"
-        case .status: "状況順（対応が必要なものを先）"
+        case .status: "あなたの番を先に"
         case .name: "名前順"
         case .version: "バージョンが新しい順"
         }
@@ -88,7 +88,7 @@ struct ReleaseListKey {
 }
 
 enum ReleaseListArrangement {
-    private static let urgency: [ReleaseTone] = [.attention, .hold, .approval, .waiting, .preparing, .tested, .published]
+    private static let urgency: [ReleaseTone] = [.attention, .hold, .approval, .preparing, .waiting, .tested, .published]
 
     /// 同じ順位の行は、自分で並べた順のままにする。並べた記録がない行は後ろに登録順で置く。
     static func arrange(_ keys: [ReleaseListKey], query: String, sort: ReleaseSort, order: [String]) -> [ReleaseListKey] {
@@ -282,8 +282,17 @@ enum AppIconFinder {
 }
 
 /// 依頼文を作っただけでは他の人の番にならない。承認と公開は常に版ごとの本人判断。
-enum ReleaseTurn: Equatable {
+enum ReleaseTurn: Equatable, CaseIterable {
     case mine, elsewhere, done
+
+    /// 一覧の見出し。
+    var heading: String {
+        switch self {
+        case .mine: "あなたの番"
+        case .elsewhere: "待っている"
+        case .done: "済んだ"
+        }
+    }
 
     init(code: String, owner: String, state: String, category: String?, arranged: Bool) {
         if state == "complete" { self = .done }

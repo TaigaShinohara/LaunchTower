@@ -23,6 +23,10 @@ struct ReleaseRow: View {
     /// 仮アイコンの色を決める種。案件ごとに色が変わり、再描画では変わらない。
     var seed: String = ""
     let status: (label: String, symbol: String, tone: ReleaseTone)
+    /// 発射台の部分ごとの進み具合。公開後と、読み取れないときは空。
+    var parts: [FlightProgress.Part] = []
+    /// 前に見たときから変わったこと。
+    var change: String? = nil
 
     /// 文字列から決まる色。Swift の `hashValue` は起動ごとに変わるので使わない。
     static func placeholderColor(_ seed: String) -> Color {
@@ -44,6 +48,26 @@ struct ReleaseRow: View {
                     Image(systemName: status.symbol).foregroundStyle(status.tone.color)
                 }
                 .font(.callout.weight(.medium))
+                let counted = parts.filter { $0.status != "none" }
+                if !counted.isEmpty {
+                    HStack(spacing: 6) {
+                        HStack(spacing: 3) {
+                            ForEach(counted, id: \.id) { part in
+                                Capsule().fill(part.done ? Color.launchTower : .clear)
+                                    .overlay { Capsule().strokeBorder(part.done ? Color.launchTower : Color.subtle, lineWidth: 1) }
+                                    .frame(width: 16, height: 6)
+                            }
+                        }
+                        Text(FlightProgress.remaining(parts) ?? "すべて点検済み").font(.caption).foregroundStyle(Color.subtle)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(FlightProgress.spoken(parts))
+                }
+                if let change {
+                    Label(change, systemImage: "arrow.up.forward.circle.fill")
+                        .font(.caption.weight(.medium)).foregroundStyle(Color.launchTower)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

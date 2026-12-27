@@ -116,7 +116,7 @@ struct StartGuideChoicesChecks {
         expect(list.contains("Button(\"\(preflight)\")") && ids.contains("「\(preflight)」") && !ids.contains("配信前の事前確認"),
                "ids: the next place is named by its button")
         // 言葉。
-        expect(!guide.contains("下書き\")") && guide.contains("Button(\"保存した回答を読み直す\")") && guide.contains("このMacの一覧に追加しました"),
+        expect(!guide.contains("下書き\")") && guide.contains("Button(\"保存した回答を読み直す\")") && guide.contains("を預かりました。点検はもう始まっています"),
                "guide: saved answers and adding, not drafts and registering")
         expect(list.contains("追加の途中") && !list.contains("登録の途中"), "list: an app being added is named the same way everywhere")
         expect(!guide.contains("round.number") && !guide.contains("later.count)つ"), "guide: no round numbers that skip, no odd counter")
@@ -151,7 +151,7 @@ struct StartGuideChoicesChecks {
         expect(inputs.contains("CandidateInput(") && inputs.contains("その他（IDを書く）"), "inputs: candidates are ticked, with a field for the rest")
         expect(inputs.contains("StartGuideChoices.typedCandidateNote(other, candidates: candidates)"),
                "inputs: a listed code written in the free field is not dropped without a word")
-        expect(guide.components(separatedBy: "から答えます（シンプル表示では、先に「詳細」を押します）。").count == 3,
+        expect(guide.components(separatedBy: "「詳細」→「登録内容」→「共通の回答・申告を編集…」").count == 3,
                "guide: the way to the later questions starts from the screen the person is on after adding")
         expect(inputs.contains("\"この商品を消す\", systemImage: \"minus.circle\"") && inputs.contains(".labelStyle(SquareIconLabel())")
                && !inputs.contains(".labelStyle(.iconOnly)"), "inputs: the remove button has a full-size target")

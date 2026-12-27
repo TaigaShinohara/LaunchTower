@@ -553,8 +553,9 @@ struct DeliveryCommandTextChecks {
         expect(view.contains("guard !inSimple, let step = Self.orderedSteps(release, phase: currentPhase(release)).next"),
                "screen: the simple view does not name the step a second time under the buttons")
         let pad = try read("Sources/LaunchTowerView.swift")
-        expect(view.contains("workspace: workspace, wordless: true)")
-               && pad.contains("let silent = wordless && flight.state == \"launched\""),
+        expect(view.contains("launch: launched && display.kind == .done"),
+               "screen: the simple view hands the published version to its own launch moment")
+        expect(pad.contains("if flight.state != \"launched\", !shown.isEmpty {"),
                "screen: the launch pad under 'launched' does not repeat the title's words")
         let app = try read("Sources/LaunchTowerApp.swift")
         expect(app.contains("Self.saveProblemNotice(unsavedInput: UnsavedInput.exists, working: work.count > 0,")

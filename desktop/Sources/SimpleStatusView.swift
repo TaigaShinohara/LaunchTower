@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// シンプル表示。アプリのアイコン、いまの状態の短い言葉、次の操作を1つだけ出す。
+/// シンプル表示。アプリを乗せた発射台、いまの状態の短い言葉、次の操作を1つだけ出す。
 /// 何を出すかは `SimpleStatus` が決める。操作の中身（実行とシート）は呼び出し側が `action` で渡す。
 struct SimpleStatusView<Action: View>: View {
     let display: SimpleStatus.Display
@@ -12,6 +12,14 @@ struct SimpleStatusView<Action: View>: View {
     let icon: NSImage?
     /// 仮アイコンの色を決める種。
     let seed: String
+    /// 発射台の状況。読み取れないときは nil で、アイコンだけを出す。
+    var flight: Flight? = nil
+    /// 公開を確認したバージョンの、打ち上げの場面。
+    var launch: Launch? = nil
+    /// 前に見たときから変わったこと。
+    var change: String? = nil
+    /// 閉じてよいかの1文。
+    var rest: String? = nil
     let cancelling: Bool
     /// 実行中の作業を止める。止められる作業がないときは nil。
     let cancel: (() -> Void)?
@@ -20,6 +28,12 @@ struct SimpleStatusView<Action: View>: View {
     let openDetails: () -> Void
     @ViewBuilder var action: Action
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    struct Launch {
+        let key: String
+        let workspace: URL
+        let replay: Int
+    }
 
     private struct Badge {
         let symbol: String
@@ -34,11 +48,16 @@ struct SimpleStatusView<Action: View>: View {
                     Button("アプリ一覧", systemImage: "chevron.left", action: back)
                         .launchTowerCheckID("simple-back")
                 }
-                VStack(spacing: 4) {
-                    Text(name).font(.headline)
-                    Text(scope).font(.callout).foregroundStyle(Color.subtle)
+                HStack(spacing: 10) {
+                    if flight != nil {
+                        SimpleAppIcon(icon: icon, name: name, seed: seed, compact: true).frame(width: 32, height: 32)
+                    }
+                    VStack(alignment: flight == nil ? .center : .leading, spacing: 2) {
+                        Text(name).font(.headline)
+                        Text(scope).font(.callout).foregroundStyle(Color.subtle)
+                    }
+                    .multilineTextAlignment(flight == nil ? .center : .leading)
                 }
-                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
                 Button("詳細", action: openDetails)
@@ -52,17 +71,46 @@ struct SimpleStatusView<Action: View>: View {
 
             GeometryReader { space in
                 ScrollView {
-                    statusContent
-                        .padding(.vertical, 24)
+                    statusContent(height: space.size.height)
+                        .padding(.vertical, 16)
                         .frame(maxWidth: .infinity, minHeight: space.size.height)
                 }
             }
         }
     }
 
-    private var statusContent: some View {
-        VStack(spacing: 16) {
-            emblem
+    /// 発射台の絵の倍率。低い窓では絵を小さくし、題名と次の操作をスクロールなしで見せる。
+    private func sceneScale(_ height: CGFloat) -> CGFloat {
+        if launch != nil { return min(1.7, max(0.8, (height - 270) / 200)) }
+        let extra: CGFloat = (display.quote == nil ? 0 : 60) + (display.attention == nil ? 0 : 24)
+            + CGFloat(display.list.count) * 42 + (display.kind == .waiting ? 70 : 0)
+        return min(1.3, max(0.55, (height - 330 - extra) / 200))
+    }
+
+    private func statusContent(height: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            if let flight, let launch {
+                LaunchMoment(flight: flight, key: launch.key, workspace: launch.workspace, icon: icon,
+                             scale: sceneScale(height), replay: launch.replay)
+                    .id(launch.key)
+                    .launchTowerCheckID("simple-launch")
+            } else if let flight {
+                pad(flight, scale: sceneScale(height))
+                FlightParts(flight: flight).launchTowerCheckID("simple-parts")
+                if let change {
+                    Label("前に見たときから：" + change, systemImage: "arrow.up.forward.circle.fill")
+                        .font(.callout).foregroundStyle(Color.launchTower)
+                        .multilineTextAlignment(.center)
+                        .launchTowerCheckID("simple-change")
+                }
+            } else {
+                emblem
+            }
+            if let turn = SimpleStatus.turnWord(display) {
+                Label(turn, systemImage: turnSymbol).font(.callout.weight(.medium)).foregroundStyle(turnColor)
+                    .padding(.top, 8)
+                    .launchTowerCheckID("simple-turn")
+            }
             Text(display.title).font(.largeTitle.bold()).multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
                 .launchTowerCheckID("simple-title")
@@ -78,11 +126,14 @@ struct SimpleStatusView<Action: View>: View {
                 .launchTowerCheckID("simple-attention")
             }
             if let detail = display.detail {
-                Text(detail).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
+                // 旅立ちの場面では、アプリの名前を主語にする。
+                Text(launch == nil ? detail : name + "の" + detail).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let quote = display.quote {
                 // コピーされる文面の1行目。画面の言葉と区別するため、ガラスの面に乗せる。
                 Text(quote).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 14)
@@ -113,9 +164,47 @@ struct SimpleStatusView<Action: View>: View {
                 Text(note).font(.callout).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
                     .launchTowerCheckID("simple-note")
             }
+            if let rest {
+                Text(rest).font(.callout).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
+                    .launchTowerCheckID("simple-rest")
+            }
         }
-        .frame(maxWidth: 460)
+        .frame(maxWidth: 520)
         .padding(.horizontal, 32)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: change)
+    }
+
+    private var turnSymbol: String {
+        switch display.kind {
+        case .working: "gearshape.fill"
+        case .waiting: "clock.fill"
+        case .turn, .done: "person.fill"
+        }
+    }
+
+    private var turnColor: Color {
+        switch display.kind {
+        case .waiting: ReleaseTone.waiting.color
+        case .turn: display.attention == nil ? .primary : .warning
+        case .working, .done: .launchTower
+        }
+    }
+
+    /// アプリを乗せた発射台。状態が変わっても絵の大きさと位置は変えず、部品の塗りと右下の印だけを変える。
+    private func pad(_ flight: Flight, scale: CGFloat) -> some View {
+        LaunchScene(flight: flight, onPad: false, reduceMotion: reduceMotion, crew: icon)
+            .scaleEffect(scale)
+            .frame(width: 150 * scale, height: 200 * scale)
+            .accessibilityHidden(true)
+            .overlay(alignment: .bottomTrailing) {
+                if display.kind == .working {
+                    WorkingRing().frame(width: 30, height: 30)
+                        .background { Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(-3) }
+                        .offset(x: 9, y: 9)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: display.kind)
     }
 
     /// アイコンと、状態の印。作業中は輪、待ち・要対応・完了は右下の小さな印。
@@ -230,6 +319,20 @@ struct NextButtonLook: ViewModifier {
     }
 }
 
+extension DeliveryPractice {
+    /// 練習の発射台。実案件の確認結果には触れない。点検が通ると、説明と画像の部分だけがそろう。
+    var flight: Flight {
+        let ready = self == .finished
+        return Flight(state: "preparing", label: "", headline: "", reason: "", systems: [
+            .init(id: "airframe", title: "機体（ビルド）", status: "complete", passed: 1, total: 1),
+            .init(id: "payload", title: "積み荷（ストアの説明と申告）", status: ready ? "complete" : "pending",
+                  passed: ready ? 1 : 0, total: 1),
+            .init(id: "control", title: "管制（アカウントと配信条件）", status: "pending", passed: 0, total: 1),
+            .init(id: "trial", title: "試験（実機での動作）", status: "pending", passed: 0, total: 1),
+        ])
+    }
+}
+
 /// 練習の段階だけを専用の設定に保存する。実案件のストア・配信エンジンには接続しない。
 struct DeliveryPracticePane: View {
     @Environment(\.dismiss) private var dismiss
@@ -247,7 +350,7 @@ struct DeliveryPracticePane: View {
                 .font(.callout)
             Divider()
             SimpleStatusView(display: phase.display, name: "色メモ（練習）", scope: "Google Play・内部テスト・1.0（ビルド 3）",
-                             icon: nil, seed: "practice", cancelling: false, cancel: nil, back: nil,
+                             icon: nil, seed: "practice", flight: phase.flight, cancelling: false, cancel: nil, back: nil,
                              openDetails: { details.toggle() }) {
                 VStack(spacing: 10) {
                     Button(label) { phase = phase.next }
@@ -268,7 +371,7 @@ struct DeliveryPracticePane: View {
             }
         }
         .padding(20)
-        .frame(width: 580, height: 560)
+        .frame(width: 580, height: 540)
     }
 
     private var label: String {
