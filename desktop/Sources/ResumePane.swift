@@ -213,7 +213,7 @@ struct ResumePane: View {
             Text([step.stateLabel, step.ownerLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.callout).foregroundStyle(Color.subtle)
             if !summarized {
-                Text(step.reason)
+                Text(SimpleStatus.plainReason(code: step.code, text: step.reason))
                 if let output = step.output, !output.isEmpty {
                     // 主役は日本語の要約。規則・直し方・規制の期限の原文は、必要な人だけ開く。
                     DisclosureGroup("点検の出力（英語の原文）") {
@@ -226,7 +226,7 @@ struct ResumePane: View {
             }
             if step.state != "complete" {
                 if let impact = step.impact { Text(impact).font(.callout) }
-                if !summarized { Text(step.resume_when).foregroundStyle(Color.subtle) }
+                if !summarized { Text(SimpleStatus.plainTask(code: step.code, text: step.resume_when)).foregroundStyle(Color.subtle) }
                 // 先頭の作業が「次にすること」に出ているときは、同じボタンを繰り返さない。
                 if !summarized, let command = step.command,
                    let label = DeliveryCommandText.runLabel(command, category: step.category) {
@@ -259,7 +259,7 @@ struct ReviewSummaryView: View {
                 Text("比較できる前回の承認はありません。").foregroundStyle(Color.subtle)
             }
             Divider()
-            Text(summary.effect).fontWeight(.medium)
+            Text(SimpleStatus.plainEffect(summary.effect)).fontWeight(.medium)
         }
         .textSelection(.enabled)
         .launchTowerCheckID("simple-review-summary")

@@ -359,6 +359,7 @@ struct SharedDeliveryUIChecks {
             expected.append(["submit", ios, flag, digest])
             _ = try await anchor("simple-review-open")
             guard try calls() == expected else { throw Failure(description: "承認の種類・版・確認値が違います") }
+            try await capture(window, workspace: workspace, name: "review-after-\(button)")
             if button == "save" { try await click("simple-review-open", in: window) }
         }
         _ = try await anchor("simple-attention")
@@ -711,10 +712,15 @@ struct SharedDeliveryUIChecks {
         guard try calls().count == before, let confirm = window.attachedSheet else {
             throw Failure(description: "対象版の確認前に処理が始まったか、確認が開きません")
         }
-        _ = confirm.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: confirm.windowNumber, context: nil,
-            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
-        for _ in 0..<150 where try calls().count == before { try await Task.sleep(for: .milliseconds(80)) }
+        // 出てくる途中の確認は、キーを受け取らないことがある。確認が開いたままの間だけ押し直す。閉じたのに始まらなければ失敗にする。
+        for turn in 0..<150 where try calls().count == before {
+            if turn % 25 == 0, window.attachedSheet === confirm {
+                _ = confirm.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: confirm.windowNumber, context: nil,
+                    characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+            }
+            try await Task.sleep(for: .milliseconds(80))
+        }
         guard try calls().count == before + 1, let run = try calls().last, run.prefix(3) == ["go", "fixture", "--expected-release"], run.contains(ios), !run.contains("--to-store") else { throw Failure(description: "自動で進める操作が実行されていません") }
 
         // 登録すると、登録した版に移って自動の作業が始まる。

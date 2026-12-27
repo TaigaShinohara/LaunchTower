@@ -27,6 +27,8 @@ struct SimpleStatusChecks {
         try checkQuestion()
         checkStore()
         checkWatchAndCoverage()
+        checkPlainWords()
+        try checkFlightProgress()
         try checkScreenSources()
 
         if failures > 0 {
@@ -472,14 +474,85 @@ struct SimpleStatusChecks {
                "store: a step the store can show is confirmed by reading it")
     }
 
+    /// 工程を人の言葉にする言い換え、誰の番か、閉じてよいか、日付。
+    static func checkPlainWords() {
+        expect(SimpleStatus.plainTitle(code: "review", title: "審査結果を記録") == "ストアの審査を待っています"
+               && SimpleStatus.plainTitle(code: "unknown", title: "原文") == "原文", "words: a known step has a plain title, others keep theirs")
+        expect(SimpleStatus.plainState("NO-GO") == "差し戻し" && SimpleStatus.plainState("審査待ち") == "審査待ち", "words: a rejection is named as the store does")
+        expect(SimpleStatus.withoutCommands("ストアで確かめます。record-store-state fixture で記録します。") == "ストアで確かめます。"
+               && SimpleStatus.withoutCommands("`--approve` を付けて実行します。").isEmpty
+               && SimpleStatus.withoutCommands("ストアで確かめます。") == "ストアで確かめます。",
+               "words: a sentence that is a command is left out, and nothing else is")
+        expect(SimpleStatus.plainReason(code: "review_feedback", text: "x") == "このバージョンは、まだ公開されていません。",
+               "words: a rejection first says that nothing was published")
+        expect(SimpleStatus.plainEffect("対象版を審査に提出する前に、本人が内容を確認します。 審査承認後に自動公開します。")
+               == "まだ何も送りません。確認票を読んでから、送るかどうかを決めます。 審査承認後に自動公開します。",
+               "words: the summary says that nothing is sent yet, and keeps what follows")
+        let noon = TimeZone(identifier: "Asia/Tokyo")!
+        expect(SimpleStatus.day("2026-12-26T16:30:00.123456+00:00", zone: noon) == "2026年12月27日"
+               && SimpleStatus.day("2026-12-26T16:30:00Z", zone: noon) == "2026年12月27日"
+               && SimpleStatus.day("いつか") == nil, "words: a stamp becomes the owner's own date, and unreadable text is not shown")
+        for kind in [SimpleStatus.Kind.working, .waiting, .turn] {
+            expect(SimpleStatus.restNote(kind: kind, watching: false) != nil, "rest: it is said whether the window can be closed")
+        }
+        expect(SimpleStatus.restNote(kind: .done, watching: false) == nil, "rest: nothing more to say when it is done")
+        expect(SimpleStatus.restNote(kind: .waiting, watching: true) != SimpleStatus.restNote(kind: .waiting, watching: false),
+               "rest: a running watch says what quitting does to it")
+    }
+
+    /// 発射台の残りの数、前に見たときからの変化、見た記録の保存。
+    static func checkFlightProgress() throws {
+        typealias Part = FlightProgress.Part
+        func parts(_ build: String, _ trial: String, passed: Int = 0) -> [Part] {
+            [Part(id: "airframe", status: build, passed: passed, total: 3), Part(id: "payload", status: "waiting", passed: 0, total: 2),
+             Part(id: "control", status: "none", passed: 0, total: 0), Part(id: "trial", status: trial, passed: 0, total: 1)]
+        }
+        expect(FlightProgress.remaining(parts("waiting", "waiting")) == "残り3つ"
+               && FlightProgress.remaining(parts("complete", "waiting")) == "残り2つ"
+               && FlightProgress.remaining([Part(id: "airframe", status: "complete", passed: 1, total: 1)]) == nil,
+               "progress: parts that do not apply are not counted")
+        expect(FlightProgress.spoken(parts("complete", "waiting")) == "残り2つ、説明と申告、実機"
+               && FlightProgress.spoken([]) == "点検はこれからです", "progress: spoken as a number and names")
+
+        func shot(_ state: String, _ list: [Part]) -> FlightProgress.Snapshot { .init(state: state, label: state, parts: list) }
+        let first = shot("preparing", parts("waiting", "waiting"))
+        expect(FlightProgress.change(from: nil, to: first) == nil && FlightProgress.change(from: first, to: first) == nil,
+               "change: nothing to say the first time, or when nothing moved")
+        let built = shot("preparing", parts("complete", "waiting"))
+        expect(FlightProgress.change(from: first, to: built) == "ビルドがそろいました", "change: a finished part")
+        expect(FlightProgress.change(from: built, to: first) == "ビルドは、確かめ直しになりました", "change: going back is said too")
+        expect(FlightProgress.change(from: first, to: shot("preparing", parts("waiting", "waiting", passed: 2))) == "確認が2つ済みました",
+               "change: smaller steps are counted")
+        expect(FlightProgress.change(from: built, to: shot("launched", built.done.map { Part(id: $0, status: "complete", passed: 0, total: 0) }))
+               == "公開を確認しました", "change: the store's answer comes first")
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("flight-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var seen = FlightSeen(url: file)
+        seen.learn(["a": first])
+        expect(seen.change("a", to: first) == nil && seen.change("a", to: built) == "ビルドがそろいました", "seen: counted from the first sight")
+        seen.look("a", built)
+        expect(seen.change("a", to: built) == "ビルドがそろいました", "seen: the change stays while it is being read")
+        expect(FlightSeen(url: file).change("a", to: built) == nil, "seen: it is not repeated after a restart")
+        seen.leave("a")
+        expect(seen.change("a", to: built) == nil, "seen: it is gone once the owner has moved on")
+        var other = FlightSeen(url: file)
+        other.learn(["b": first])
+        seen.look("a", first)
+        expect(FlightSeen(url: file).seen.count == 2, "seen: another window's record is kept")
+        try Data("broken".utf8).write(to: file)
+        seen.look("a", built)
+        expect(try String(contentsOf: file, encoding: .utf8) == "broken", "seen: an unreadable file is not overwritten")
+    }
+
     /// ストア待ちの自動の確認、実機での確認の件数、コマンド名の言い換え。
     static func checkWatchAndCoverage() {
         let off = SimpleStatus.watch(enabled: false, running: false, next: "10:30", failed: true, issue: "古い理由")
         expect(off.start == "変わったら知らせる" && off.stop == nil && off.trouble == nil
-               && off.detail == "開いている間、30分ごとに状態を読み取り、変わったら通知します。",
+               && off.detail == "30分ごとにストアを見て、変わったら通知します。",
                "watch: off by default, with one button and what pressing it does")
         let on = SimpleStatus.watch(enabled: true, running: false, next: "10:30", failed: false, issue: nil)
-        expect(on.start == nil && on.detail == "30分ごとに確認しています。次は 10:30。" && on.stop == "自動の確認をやめる" && on.trouble == nil,
+        expect(on.start == nil && on.detail == "30分ごとに確かめて、変わったら知らせます。次は 10:30。" && on.stop == "見張りをやめる" && on.trouble == nil,
                "watch: on says when the next read is, and how to stop")
         expect(SimpleStatus.watch(enabled: true, running: true, next: "10:30", failed: false, issue: nil).detail.contains("いま確認中"),
                "watch: a read in progress is said")
@@ -518,7 +591,7 @@ struct SimpleStatusChecks {
         let old = SimpleStatus.plainTask(code: "managed_publishing",
                                          text: "Play ConsoleのPublishing overviewで読み、record-store-state の managed_publishing に on か off を記録する（24時間有効）。")
         expect(old == asked && !old.contains("record-store-state"), "words: a command name is not shown as what to do")
-        expect(SimpleStatus.plainTask(code: "artifact", text: "ビルドを作って記録する。") == "ビルドを作って記録する。",
+        expect(SimpleStatus.plainTask(code: "other", text: "ビルドを作って記録する。") == "ビルドを作って記録する。",
                "words: other steps are left as they are")
         expect(SimpleStatus.workingTitle(["submit", "a/ios/1/1/production", "--withdraw-approval"], stage: nil, release: "a/ios/1/1/production")
                == "承認を取り消し中", "words: taking an approval back is not shown as sending")
@@ -624,6 +697,10 @@ struct SimpleStatusChecks {
         expect(view.contains("if let quote = display.quote") && view.contains(".readingGlass("),
                "view: the first line of the request is shown on the app's own glass")
         expect(!view.contains("%") && !view.contains("残り"), "view: no percentage or remaining time")
+        // 出してよいのは、済んでいない部分の数だけ。割合と時間は作らない。
+        let progress = try read("Sources/FlightProgress.swift")
+        expect(!progress.contains("%") && !progress.contains("残り時間") && !progress.contains("分で"),
+               "progress: a count of parts, never a percentage or a time")
         expect(view.contains("if !display.list.isEmpty") && view.contains("\"circle.dotted\"")
                && view.components(separatedBy: ".readingGlass(").count == 3,
                "view: the store's work is one list on the app's own glass, marked like the steps that are still to come")

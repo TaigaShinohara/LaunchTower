@@ -37,6 +37,12 @@ struct Flight: Decodable, Sendable {
         }
     }
 
+    /// まだアプリのない発射台。
+    static let empty = Flight(state: "preparing", label: "", headline: "", reason: "",
+                              systems: ["airframe", "payload", "control", "trial"].map {
+        System(id: $0, title: $0, status: "pending", passed: 0, total: 1)
+    })
+
     var symbol: String {
         ["launched": "sparkles", "hopped": "arrow.up", "countdown": "clock", "go": "flag.fill",
          "confirming": "dot.radiowaves.up.forward", "hold": "pause.circle.fill", "reviewing": "clock",
@@ -55,6 +61,12 @@ struct Flight: Decodable, Sendable {
         let counted = systems.filter { $0.status != "none" }
         return !counted.isEmpty && counted.allSatisfy { $0.status == "complete" }
     }
+
+    var parts: [FlightProgress.Part] {
+        systems.map { FlightProgress.Part(id: $0.id, status: $0.status, passed: $0.passed, total: $0.total) }
+    }
+
+    var snapshot: FlightProgress.Snapshot { FlightProgress.Snapshot(state: state, label: label, parts: parts) }
 
     func status(_ id: String) -> String { systems.first { $0.id == id }?.status ?? "none" }
 }
@@ -79,8 +91,6 @@ struct LaunchTowerView: View {
     let flight: Flight
     let key: String
     let workspace: URL
-    /// 打ち上げ成功の見出しと理由を出さない。同じ文を題名が言っている画面（シンプル表示）で使う。
-    var wordless = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var onPad = false
 
@@ -90,13 +100,10 @@ struct LaunchTowerView: View {
                 .frame(width: 150, height: 200)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                let silent = wordless && flight.state == "launched"
-                if !silent {
-                    Label(flight.headline, systemImage: flight.symbol)
-                        .font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if flight.state == "launched", !silent {
+                Label(flight.headline, systemImage: flight.symbol)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if flight.state == "launched" {
                     // 公開後は現在の確認状況を系統の一覧で並べず、公開時の事実と分けて伝える。
                     Text(flight.reason).font(.callout).foregroundStyle(Color.subtle)
                         .fixedSize(horizontal: false, vertical: true)
@@ -169,10 +176,81 @@ struct LaunchTowerView: View {
     }
 }
 
+/// 公開を確認したバージョンの場面。題名の上に大きく出し、版ごとに一度だけ発射台から上がる。
+struct LaunchMoment: View {
+    let flight: Flight
+    let key: String
+    let workspace: URL
+    let icon: NSImage?
+    let scale: CGFloat
+    /// 増えるたびに、もう一度上がる。
+    let replay: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var onPad = false
+
+    var body: some View {
+        LaunchScene(flight: flight, onPad: onPad, reduceMotion: reduceMotion, crew: icon)
+            .scaleEffect(scale)
+            .frame(width: 150 * scale, height: 200 * scale)
+            .accessibilityHidden(true)
+            .task {
+                guard !reduceMotion, FlightLog(url: workspace.appendingPathComponent("flight-seen.json")).claim(key) else { return }
+                await liftOff()
+            }
+            .onChange(of: replay) { _, _ in Task { await liftOff() } }
+    }
+
+    private func liftOff() async {
+        guard !reduceMotion, !onPad else { return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { onPad = true }
+        try? await Task.sleep(for: .milliseconds(600))
+        withAnimation(.easeInOut(duration: 2.4)) { onPad = false }
+    }
+}
+
+/// 人に見せる1枚。アプリの名前と公開を確認した日だけを載せ、管理用の情報は載せない。
+struct LaunchCard: View {
+    let flight: Flight
+    let name: String
+    let day: String?
+    let icon: NSImage?
+
+    var body: some View {
+        HStack(spacing: 56) {
+            LaunchScene(flight: flight, onPad: false, reduceMotion: true, crew: icon)
+                .scaleEffect(2.4).frame(width: 360, height: 480)
+            VStack(alignment: .leading, spacing: 20) {
+                if let icon {
+                    Image(nsImage: icon).resizable().interpolation(.high).frame(width: 120, height: 120)
+                        .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
+                }
+                Text(name).font(.system(size: 52, weight: .bold)).lineLimit(3).minimumScaleFactor(0.5)
+                Text("ストアに公開しました").font(.system(size: 30, weight: .medium))
+                if let day { Text(day).font(.system(size: 24)).opacity(0.8) }
+            }
+            .foregroundStyle(.white)
+            .frame(width: 520, alignment: .leading)
+        }
+        .frame(width: 1200, height: 630)
+        .background(Color(red: 0.04, green: 0.06, blue: 0.16))
+    }
+
+    /// 共有する画像。作れなければ nil で、共有のボタンを出さない。
+    @MainActor var image: NSImage? {
+        let renderer = ImageRenderer(content: self)
+        renderer.scale = 2
+        return renderer.nsImage
+    }
+}
+
 struct LaunchScene: View {
     let flight: Flight
     let onPad: Bool
     let reduceMotion: Bool
+    /// 乗組員（アプリそのもの）。窓からアイコンが見える。
+    var crew: NSImage? = nil
 
     private static let mint = Color(red: 0.45, green: 0.86, blue: 0.73)
     private static let mintShade = Color(red: 0.27, green: 0.66, blue: 0.58)
@@ -312,12 +390,19 @@ struct LaunchScene: View {
             if airframeSolid {
                 Rectangle().fill(Self.ink.opacity(0.85)).frame(width: 34, height: 3).position(x: 96, y: 149)
                 CenterFin().fill(Self.mintShade)
-                Circle().fill(Color(red: 0.30, green: 0.62, blue: 0.86)).frame(width: 16, height: 16)
-                    .position(x: 96, y: 91)
-                Circle().fill(.white.opacity(0.75)).frame(width: 4, height: 4).position(x: 93, y: 88)
+                if crew == nil {
+                    Circle().fill(Color(red: 0.30, green: 0.62, blue: 0.86)).frame(width: 16, height: 16)
+                        .position(x: 96, y: 91)
+                    Circle().fill(.white.opacity(0.75)).frame(width: 4, height: 4).position(x: 93, y: 88)
+                }
+            }
+            if let crew {
+                Image(nsImage: crew).resizable().interpolation(.high)
+                    .frame(width: 25, height: 25).clipShape(Circle())
+                    .position(x: 96, y: 88)
             }
             Circle().stroke(airframeSolid ? Self.ink : .white.opacity(0.5), lineWidth: 2)
-                .frame(width: 17, height: 17).position(x: 96, y: 91)
+                .frame(width: crew == nil ? 17 : 26, height: crew == nil ? 17 : 26).position(x: 96, y: crew == nil ? 91 : 88)
             // 燃料ゲージ。試験の確認が取れた分だけ満ちる。
             Gauge(level: 1).fill(Self.ink.opacity(airframeSolid ? 0.85 : 0.35))
             Gauge(level: fuel).fill(.orange)
@@ -503,6 +588,42 @@ private struct Stars: Shape {
                                  (140, 128, 2.5), (8, 78, 1.5), (110, 14, 1.2), (60, 66, 1.2), (138, 70, 1.2)] {
                 path.addEllipse(in: CGRect(x: x, y: y, width: size, height: size))
             }
+        }
+    }
+}
+
+/// 発射台の4つの部分と、残りの数。記号は詳細表示の系統の一覧と同じ。
+struct FlightParts: View {
+    let flight: Flight
+
+    var body: some View {
+        let shown = flight.systems.filter { $0.status != "none" }
+        if flight.state != "launched", !shown.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { count; items(shown) }.fixedSize()
+                VStack(spacing: 6) { count; HStack(spacing: 14) { items(shown) }.fixedSize() }
+                VStack(alignment: .leading, spacing: 4) { count; items(shown) }
+            }
+            .font(.callout)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(FlightProgress.spoken(flight.parts))
+        }
+    }
+
+    private var count: some View {
+        Text(FlightProgress.remaining(flight.parts) ?? "すべて点検済み").fontWeight(.semibold)
+    }
+
+    private func items(_ systems: [Flight.System]) -> some View {
+        ForEach(systems) { system in
+            HStack(spacing: 4) {
+                Image(systemName: system.symbol)
+                    .foregroundStyle(system.status == "complete" ? Color.launchTower
+                                     : system.status == "blocked" ? Color.warning : Color.subtle)
+                Text(FlightProgress.words[system.id] ?? system.shortTitle)
+                    .foregroundStyle(system.status == "complete" ? Color.primary : Color.subtle)
+            }
+            .help(system.title + "　" + system.statusLabel)
         }
     }
 }

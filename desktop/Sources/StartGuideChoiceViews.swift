@@ -168,26 +168,29 @@ struct IdRulesBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if permanent {
-                Label("ストアでアプリを作った後は変えられません。入力する前に、下のルールを読んでください。",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout.bold())
+                Label("ストアでアプリを作った後は変えられません。", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(Color.danger)
             }
-            ForEach(rules) { rule in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(rule.irreversible ? "\(rule.title)（変えられない）" : rule.title)
-                        .font(.caption.bold())
-                        .foregroundStyle(rule.irreversible ? Color.danger : Color.primary)
-                    Text(rule.message).font(.caption).foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
-                    if let page = URL(string: rule.source_url), page.scheme == "https" {
-                        Link("公式ページを開く", destination: page).font(.caption)
+            // 書き方の細かい決まりと出典は、要る人だけが開く。
+            DisclosureGroup("決まりと公式ページ") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(rules) { rule in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rule.irreversible ? "\(rule.title)（変えられない）" : rule.title).font(.caption.bold())
+                            Text(rule.message).font(.caption).foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
+                            if let page = URL(string: rule.source_url), page.scheme == "https" {
+                                Link("公式ページを開く", destination: page).font(.caption)
+                            }
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
             }
+            .font(.callout)
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).strokeBorder(permanent ? Color.danger : Color.subtle.opacity(0.4)))
         .accessibilityElement(children: .contain)
     }
 }
