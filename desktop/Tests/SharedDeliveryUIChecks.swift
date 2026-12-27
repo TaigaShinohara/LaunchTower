@@ -286,6 +286,7 @@ struct SharedDeliveryUIChecks {
         _ = try await anchor("simple-title")
         _ = try await anchor("release-\(ios)")
         try await checkSimpleAsk(window, workspace: workspace, board: board)
+        try await checkManualRecheck(window, workspace: workspace)
         try await checkSimpleQuestion(window, workspace: workspace)
         try await checkSimpleStore(window, workspace: workspace)
         try await checkSimpleReview(window, workspace: workspace)
@@ -475,6 +476,49 @@ struct SharedDeliveryUIChecks {
         _ = try await anchor("simple-ask-copy")
     }
 
+    private static func checkManualRecheck(_ window: NSWindow, workspace: URL) async throws {
+        let live = workspace.appendingPathComponent("journey-fixture.json")
+        let answer = workspace.appendingPathComponent("go-fixture.json")
+        let log = workspace.appendingPathComponent("calls.jsonl")
+        let fixture = workspace.appendingPathComponent("journey-ask.json")
+        var document = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as! [String: Any]
+        defer {
+            try? FileManager.default.removeItem(at: live)
+            try? FileManager.default.removeItem(at: answer)
+        }
+        // The fixture worker records prepare and returns a local result without building or submitting.
+        try Data("{}".utf8).write(to: answer)
+        document["next"] = ["code": "source", "title": "手動確認の記録", "owner": "owner",
+                            "state": "blocked", "category": "owner_action",
+                            "reason": "対象版で手動確認が必要です。", "resume_when": "記録を更新して再点検してください。"]
+        document["manual_fixture"] = "MANUAL-READINESS-MISSING"
+        try JSONSerialization.data(withJSONObject: document).write(to: live, options: .atomic)
+        show(window, workspace: workspace)
+        try await click("release-\(ios)", in: window)
+        try await visible("manual-template")
+        try await visible("manual-location")
+        try await gone("simple-ask-copy")
+        try await capture(window, workspace: workspace, name: "manual-missing")
+        document["manual_fixture"] = "MANUAL-DEMO-ACCOUNT-FAILED"
+        try JSONSerialization.data(withJSONObject: document).write(to: live, options: .atomic)
+        show(window, workspace: workspace, restore: true)
+        _ = try await anchor("manual-location")
+        try await gone("manual-template")
+        try await gone("simple-ask-copy")
+        let before = try Data(contentsOf: log).count
+        try await click("resume-run", in: window)
+        for _ in 0..<100 {
+            if try Data(contentsOf: log).count > before { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        _ = try await anchor("delivery-idle")
+        let calls = try String(decoding: Data(contentsOf: log).dropFirst(before), as: UTF8.self)
+            .split(separator: "\n").map { try JSONDecoder().decode([String].self, from: Data($0.utf8)) }
+        guard calls == [["prepare", ios]] else {
+            throw Failure(description: "手動確認後の再点検が、選択したiOS版だけに実行されませんでした")
+        }
+    }
+
     private static func gone(_ id: String) async throws {
         for _ in 0..<50 {
             if DeliveryCheckAnchor.views[id] == nil { return }
@@ -621,6 +665,9 @@ struct SharedDeliveryUIChecks {
         try await click("approval-packet", in: window)
         _ = try await anchor("packet-content")
         try await click("packet-baseline", in: window)
+        // The CLI shares the app lock. Read back only after the saved timestamp reached the sheet.
+        _ = try await anchor("packet-baseline-saved")
+        _ = try await anchor("delivery-idle")
         let stored = try cli(workspace, ["approval-packet", ios])["approval_packet"] as? [String: Any]
         guard stored?["baseline_at"] is String else {
             throw Failure(description: "確認票の比較基準が保存されていません")
@@ -721,7 +768,7 @@ struct SharedDeliveryUIChecks {
             throw Failure(description: "操作位置が確定しません \(id) busy=\(DeliveryCheckAnchor.views["delivery-busy"] != nil) visible=\(String(describing: DeliveryCheckAnchor.views[id]?.visibleRect))")
         }
         let number = (window.attachedSheet ?? window).windowNumber
-        print("UI click \(id) at \(location)")
+        FileHandle.standardError.write(Data("UI click \(id)\n".utf8))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
@@ -768,7 +815,7 @@ struct SharedDeliveryUIChecks {
         return result?["history"] as? [[String: Any]] ?? []
     }
 
-    private static func cli(_ workspace: URL, _ argv: [String]) throws -> [String: Any] {
+    private static func cli(_ workspace: URL, _ argv: [String], line: Int = #line) throws -> [String: Any] {
         guard let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py") else {
             throw Failure(description: "検証用の配信エンジンがありません")
         }
@@ -782,7 +829,7 @@ struct SharedDeliveryUIChecks {
         process.waitUntilExit()
         guard process.terminationStatus == 0,
               let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw Failure(description: "配信エンジンを読み戻せません \(argv.first ?? "")")
+            throw Failure(description: "配信エンジンを読み戻せません \(argv.first ?? "") (line \(line), status \(process.terminationStatus))")
         }
         return result
     }

@@ -145,7 +145,7 @@ import sys, time
 
 result = Path(sys.argv[1]) / "ui-result.txt"
 pid = int(sys.argv[2])
-for _ in range(600):
+for _ in range(1200):
     if result.exists():
         message = result.read_text()
         if message != "pass":

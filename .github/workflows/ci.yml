@@ -117,8 +117,7 @@ jobs:
         run: |
           python3 -c "import json; json.load(open('data/rejection-patterns.json')); json.load(open('data/detection-recipes.json')); print('json ok')"
 
-  # The same scripts on macOS, where people run them: /bin/bash is 3.2 there, so every bash, the ones the tests start
-  # included, is that one. The desktop app is built and its checks run; its source is not audited here yet.
+  # Run the native checks before the longer cross-platform suites on the same macOS host.
   macos:
     runs-on: macos-latest
     steps:
@@ -141,6 +140,27 @@ jobs:
           bash --version | head -1
           bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]'
 
+      - name: Desktop app build and checks
+        shell: /bin/bash -e {0}
+        run: |
+          xcodebuild -version
+          bash desktop/build.sh
+          bash desktop/build.sh --test
+
+      - name: Verify the Mac bundle and its embedded tools
+        shell: /bin/bash -eo pipefail {0}
+        run: |
+          app="desktop/.build/Launch Tower.app"
+          codesign --verify --strict "$app"
+          tools="$app/Contents/Resources/LaunchTowerTools"
+          cmp VERSION "$tools/VERSION"
+          cmp templates/app-review-readiness.json "$tools/templates/app-review-readiness.json"
+          python3 "$tools/delivery/launchtower.py" --workspace "$RUNNER_TEMP/launch-test" list | python3 -c 'import json,sys; assert json.load(sys.stdin)["releases"] == []'
+
+      - name: Exercise the Mac delivery UI with isolated fixtures
+        shell: /bin/bash -e {0}
+        run: bash desktop/check-delivery-ui.sh
+
       - name: Guard test suite
         shell: /bin/bash -e {0}
         run: bash agent-os/hooks/launchtower-guard-test.sh && bash agent-os/hooks/launchtower-verdicts-test.sh
@@ -160,10 +180,3 @@ jobs:
       - name: Shared delivery workflow
         shell: /bin/bash -e {0}
         run: python3 -m unittest discover -s delivery
-
-      - name: Desktop app build and checks
-        shell: /bin/bash -e {0}
-        run: |
-          xcodebuild -version
-          bash desktop/build.sh
-          bash desktop/build.sh --test

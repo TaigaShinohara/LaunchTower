@@ -68,6 +68,23 @@ class StepWordTests(unittest.TestCase):
         self.assertIsNone(autopilot.request(following, RELEASE, {}, "App"))
         self.assertEqual("owner", following["owner"])
 
+    def test_manual_check_leads_with_the_problem_and_says_when_to_copy_the_template(self):
+        rows = [{"severity": "high", "id": "MANUAL-READINESS-STALE", "title": "Date"},
+                {"severity": "critical", "id": "MANUAL-DEMO-ACCOUNT-FAILED", "title": "Login"}]
+        check = {"name": "source", "state": "blocked", "message": "report", "audit_complete": True, "findings": rows}
+        def current():
+            return workflow.production_steps(RELEASE, {"checks": [check], "regions": ["JP"]}, {})[0]
+        step = current()
+        self.assertIn("ログイン", step["reason"].splitlines()[0])
+        self.assertIn("ほか1件", step["reason"].splitlines()[0])
+        self.assertNotIn("コピー", step["resume_when"])
+        rows[:] = [{"severity": "critical", "id": "MANUAL-READINESS-MISSING", "title": "Missing"}]
+        step = current()
+        self.assertEqual("owner", step["owner"])
+        self.assertIn("ひな形", step["resume_when"])
+        self.assertIn(".app-review-readiness.json", step["resume_when"])
+        self.assertEqual("report", step["output"])
+
     def test_the_next_step_keeps_the_output_for_the_text_handed_to_an_assistant(self):
         found = steps(("source", "blocked", test_audit_text.GUARD))
         following = journey.journey("production", [found["source"]], workflow.NON_GATING, False)["next"]

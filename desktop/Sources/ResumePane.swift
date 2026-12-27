@@ -275,6 +275,7 @@ struct ApprovalPacketBody: View {
     var body: some View {
         if let baseline = packet.baseline_at {
             Text("比べる相手: \(displayTime(baseline)) に保存した内容").foregroundStyle(Color.subtle)
+                .launchTowerCheckID("packet-baseline-saved")
             if packet.changes.isEmpty { Text("保存した内容から変更はありません") } else { changes }
         } else if let changesTitle, !packet.changes.isEmpty {
             Text(changesTitle).font(.headline)

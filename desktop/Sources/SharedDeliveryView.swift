@@ -2160,14 +2160,22 @@ struct SharedDeliveryView: View {
             } else if step.code == "source", step.owner == "owner", let repo = release.repo {
                 let folder = URL(fileURLWithPath: repo, isDirectory: true)
                 let record = folder.appendingPathComponent(".app-review-readiness.json")
+                let missing = release.checks?.contains { check in
+                    check.name == "source" && check.findings?.contains { $0.id == "MANUAL-READINESS-MISSING" } == true
+                } == true
                 FittingRow {
-                    Button("記録をFinderで表示") {
+                    if missing, let template = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/templates/app-review-readiness.json") {
+                        Button("ひな形をFinderで表示") { NSWorkspace.shared.activateFileViewerSelecting([template]) }
+                            .launchTowerCheckID("manual-template")
+                    }
+                    Button(missing ? "保存先を開く" : "記録をFinderで表示") {
                         if FileManager.default.fileExists(atPath: record.path) {
                             NSWorkspace.shared.activateFileViewerSelecting([record])
-                        } else {
-                            NSWorkspace.shared.open(folder)
+                        } else if !NSWorkspace.shared.open(folder) {
+                            report("アプリのフォルダを開けません。保存場所を確認してください。", release: release)
                         }
                     }
+                    .launchTowerCheckID("manual-location")
                     Button("再点検") { perform(["prepare", release.id]) }
                         .launchTowerCheckID("resume-run")
                 }
