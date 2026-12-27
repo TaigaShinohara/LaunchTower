@@ -665,6 +665,9 @@ struct SharedDeliveryUIChecks {
         try await click("approval-packet", in: window)
         _ = try await anchor("packet-content")
         try await click("packet-baseline", in: window)
+        // The CLI shares the app lock. Read back only after the saved timestamp reached the sheet.
+        _ = try await anchor("packet-baseline-saved")
+        _ = try await anchor("delivery-idle")
         let stored = try cli(workspace, ["approval-packet", ios])["approval_packet"] as? [String: Any]
         guard stored?["baseline_at"] is String else {
             throw Failure(description: "確認票の比較基準が保存されていません")
@@ -765,7 +768,7 @@ struct SharedDeliveryUIChecks {
             throw Failure(description: "操作位置が確定しません \(id) busy=\(DeliveryCheckAnchor.views["delivery-busy"] != nil) visible=\(String(describing: DeliveryCheckAnchor.views[id]?.visibleRect))")
         }
         let number = (window.attachedSheet ?? window).windowNumber
-        print("UI click \(id) at \(location)")
+        FileHandle.standardError.write(Data("UI click \(id)\n".utf8))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
@@ -812,7 +815,7 @@ struct SharedDeliveryUIChecks {
         return result?["history"] as? [[String: Any]] ?? []
     }
 
-    private static func cli(_ workspace: URL, _ argv: [String]) throws -> [String: Any] {
+    private static func cli(_ workspace: URL, _ argv: [String], line: Int = #line) throws -> [String: Any] {
         guard let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py") else {
             throw Failure(description: "検証用の配信エンジンがありません")
         }
@@ -826,7 +829,7 @@ struct SharedDeliveryUIChecks {
         process.waitUntilExit()
         guard process.terminationStatus == 0,
               let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw Failure(description: "配信エンジンを読み戻せません \(argv.first ?? "")")
+            throw Failure(description: "配信エンジンを読み戻せません \(argv.first ?? "") (line \(line), status \(process.terminationStatus))")
         }
         return result
     }
