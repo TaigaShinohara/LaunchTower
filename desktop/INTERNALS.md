@@ -38,10 +38,10 @@ macOSでGUIの回帰確認を実行する場合は `bash desktop/check-delivery-
 
 ### CIが確かめることと、確かめないこと
 
-CIの macos ジョブは、このアプリをビルドし、`bash desktop/build.sh --test` を実行します。次のことは確かめません。
+CIの macos ジョブは、アプリをビルドし、`bash desktop/build.sh --test` でSwiftの動作を確認します。署名の整合性、同梱の版とひな形、空の作業場所での一覧の読み込みを確認し、`bash desktop/check-delivery-ui.sh` で架空の案件を操作します。手動確認では、ひな形が必要な場合の表示と、再開後に選択した版だけを再点検することも確認します。次のことは確かめません。
 
 - `desktop/Sources` に対するセキュリティ監査やソース監査。
-- 実際の画面の操作。`desktop/check-delivery-ui.sh` は Mac で手で実行します。
+- 実機での動作、Finderでのファイル操作、ストアへのログインや提出、配布用の署名と公証。
 - VoiceOver での読み上げ、文字の拡大。
 
 macos ジョブは、GitHub 側で Mac の実行環境が割り当てられず、始まらないまま取り消されることがあります。そのときの結果は「成功」ではなく「取り消し」です。`desktop/` を変えたときは、そのコミットで macos ジョブが最後まで成功したことを確かめてからマージします。取り消されたジョブは、Actions の画面からやり直せます。

@@ -189,8 +189,17 @@ def audit_words(task, check):
                 if row["severity"] in ("critical", "high") and "resolution" not in row
                 and not row["id"].startswith("MANUAL-"))
         if manual_only(check):
-            task.update(owner="owner", title="手動確認の記録を見直す",
-                        resume_when="対象ビルドで確認し、アプリの .app-review-readiness.json を更新して再点検してください。")
+            stops = [row for row in check["findings"] if "resolution" not in row
+                     and row["severity"] in ("critical", "high")]
+            first = min(stops, key=lambda row: row["severity"] != "critical")
+            headline = audit_text.NAMES.get(first["id"], "手動確認の記録を見直してください")
+            if len(stops) > 1:
+                headline += f"（ほか{len(stops) - 1}件）"
+            missing = any(row["id"] == "MANUAL-READINESS-MISSING" for row in stops)
+            task.update(owner="owner", title="手動確認の記録を用意する" if missing else "手動確認の記録を見直す",
+                        reason=headline + "\n" + said,
+                        resume_when=("ひな形をアプリのフォルダに .app-review-readiness.json としてコピーし、対象版の確認結果を記録して再点検してください。"
+                                     if missing else "対象ビルドで確認し、アプリの .app-review-readiness.json を更新して再点検してください。"))
     return task
 
 

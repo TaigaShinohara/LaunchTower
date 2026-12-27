@@ -36,6 +36,12 @@ def overlay(output):
             if fixture.exists():
                 journey = json.loads(fixture.read_text())
                 workflow["journey"] = {phase: journey for phase in workflow["phases"]}
+                if journey.get("manual_fixture"):
+                    # The next action and the matching phase row must describe the same check.
+                    for phase, steps in workflow["phases"].items():
+                        workflow["phases"][phase] = [journey["next"], *(s for s in steps if s["code"] != "source")]
+                    release["checks"] = [{"name": "source", "state": "blocked", "message": "fixture",
+                                          "findings": [{"id": journey["manual_fixture"], "severity": "critical"}]}]
                 # 表示する工程を指定できる（その工程を持つ版だけ）。
                 if journey.get("phase") in workflow["phases"]:
                     workflow["default_phase"] = journey["phase"]
