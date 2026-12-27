@@ -3149,6 +3149,7 @@ struct SharedDeliveryView: View {
                     "upload-build", "verify-publication", "record-readback"
                 ]
                 let oneRelease = arguments.count >= 2 && releases.contains(where: { $0.id == arguments[1] })
+                let sent = releases.first { arguments.count >= 2 && $0.id == arguments[1] }?.operations?.first { $0.action == arguments[0] }?.id
                 if arguments[0] == "list" {
                     // 応答が途切れたなどで一覧がないときは、いまの表示を消さない。
                     if decoded.error == nil, let fresh = decoded.releases {
@@ -3175,6 +3176,12 @@ struct SharedDeliveryView: View {
                           let index = releases.firstIndex(where: { $0.id == arguments[1] }) {
                     updated.start_checks = decoded.resume?.environment ?? updated.start_checks ?? releases[index].start_checks
                     releases[index] = updated
+                    // 読み直した記録で分かるときだけ、ストアに届いたかを添える。
+                    if let failure = decoded.error, DeliveryCommandText.sends(arguments), let rows = updated.operations {
+                        let now = rows.first { $0.action == arguments[0] }
+                        message = [failure, DeliveryCommandText.failedSending(arguments[0], recorded: now?.id == sent ? nil : now?.state)]
+                            .compactMap { $0 }.joined(separator: " ")
+                    }
                 } else {
                     // 1件の読み直しができなかったときも、全件の読み直しで表示を実際の状態に合わせる。
                     switch await Self.readList(script, folder) {

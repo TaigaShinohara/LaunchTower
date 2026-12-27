@@ -46,6 +46,24 @@ enum DeliveryCommandText {
             + "使う前なら、「その他の操作」の「\(StoredApprovalConfirmation.withdrawLabel("submit"))」で取り消せます。"
     }
 
+    /// ストアへ提出か公開を送る操作か。確認票を出すだけの操作や、承認の保存と取り消しは含まない。
+    static func sends(_ arguments: [String]) -> Bool {
+        ["submit", "publish"].contains(arguments.first ?? "") && !Set(arguments).isDisjoint(with: ["--approve", "--use-approval"])
+    }
+
+    /// 提出や公開が失敗で終わったとき、ストアに届いたかを1文で言う。配信エンジンは送る直前に記録を残すので、
+    /// 失敗の前後で記録が増えていなければ、送る前に止まっている。言い切れないときは確かめる場所を言う。
+    /// - Parameter state: 失敗の後に増えた記録の状態。増えていなければ nil。
+    static func failedSending(_ action: String, recorded state: String?) -> String? {
+        let done = action == "publish" ? "公開" : "審査への提出"
+        switch state {
+        case nil: return action == "publish" ? "公開していません。" : "審査には提出していません。"
+        case "rejected": return "\(done)は完了していません。"
+        case "running", "unknown": return "ストアに届いたかは分かりません。やり直す前に、ストアの画面で確かめてください。"
+        default: return nil
+        }
+    }
+
     /// 保存した承認を取り消した結果の文。ほかの状態では nil。ストアには何も送っていないことを言う。
     static func approvalWithdrawn(_ action: String, state: String?) -> String? {
         let what = action == "publish" ? "公開" : "審査への提出"

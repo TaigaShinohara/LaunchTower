@@ -443,6 +443,16 @@ struct DeliveryCommandTextChecks {
                && takeBack.message.contains("すでに送った操作は取り消されません") && !takeBack.message.contains("すぐにストアへ送ります")
                && use.message.contains("すぐにストアへ送ります") && use.confirmLabel == "審査に提出",
                "withdraw: the confirmation says what happens, and using an approval reads as before")
+        expect(DeliveryCommandText.sends(["submit", "a", "--approve", "x"]) && DeliveryCommandText.sends(["publish", "a", "--use-approval"])
+               && !DeliveryCommandText.sends(["submit", "a"]) && !DeliveryCommandText.sends(["submit", "a", "--save-approval", "x"])
+               && !DeliveryCommandText.sends(["submit", "a", "--withdraw-approval"]), "failed sending: only what goes to the store")
+        expect(DeliveryCommandText.failedSending("submit", recorded: nil) == "審査には提出していません。"
+               && DeliveryCommandText.failedSending("publish", recorded: nil) == "公開していません。"
+               && DeliveryCommandText.failedSending("submit", recorded: "rejected") == "審査への提出は完了していません。"
+               && DeliveryCommandText.failedSending("publish", recorded: "rejected") == "公開は完了していません。"
+               && DeliveryCommandText.failedSending("submit", recorded: "unknown")?.hasPrefix("ストアに届いたかは分かりません。") == true
+               && DeliveryCommandText.failedSending("submit", recorded: "running")?.hasPrefix("ストアに届いたかは分かりません。") == true
+               && DeliveryCommandText.failedSending("submit", recorded: "received") == nil, "failed sending: says what did and did not reach the store")
         let gone = DeliveryCommandText.approvalWithdrawn("submit", state: "approval_withdrawn") ?? ""
         expect(gone.contains("保存した審査への提出の承認を取り消しました。") && gone.contains("ストアには何も送っていません")
                && gone.contains("承認し直します"), "withdraw: the result says nothing was sent")
