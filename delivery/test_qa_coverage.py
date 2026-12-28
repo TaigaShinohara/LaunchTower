@@ -1,8 +1,45 @@
 import unittest
-from workflow import qa_coverage, test_record_progress as progress
+from workflow import qa_coverage, test_record_progress as progress, test_steps as steps, workflows
 
 
 class Coverage(unittest.TestCase):
+    def test_records_are_scanned_by_stage_not_by_device(self):
+        class Rows(list):
+            scans = 0
+
+            def __iter__(self):
+                self.scans += 1
+                return super().__iter__()
+
+        devices = [f"phone-{i:03d}" for i in range(40)]
+        stages = {"distribution": [{"outcome": "pass"}]}
+        for name in ("participation", "availability", "installation", "qa"):
+            stages[name] = Rows({"device": d, "outcome": "pass", "operation": "save", "version": "1", "build": "1"}
+                                for d in reversed(devices))
+        release = {"id": "sample/ios/1/1/production", "app": "sample", "platform": "ios", "version": "1", "build": "1",
+                   "track": "production", "test_plan": {d: ["save"] for d in devices}}
+        state = {"checks": [], "testing": {"stages": stages}, "regions": []}
+        result = workflows(release, state, {})
+        self.assertEqual(result["flight"]["test"]["state"], "hopped")
+        self.assertEqual(stages["qa"].scans, 1)
+        self.assertEqual(stages["participation"].scans, 1)
+        # A new reading must see a failure even on a device with a previous deferral.
+        stages["qa"][0]["outcome"] = "blocked"
+        state["testing"]["qa_decisions"] = [{"device": devices[-1], "operation": "save"}]
+        task = workflows(release, state, {})["phases"]["test"][0]
+        self.assertEqual((task["device"], task["code"], task["state"]), (devices[-1], "qa", "blocked"))
+
+    def test_plan_and_readback_use_their_own_device_sets(self):
+        release = {"id": "sample/ios/1/1/production", "platform": "ios", "version": "1", "build": "1"}
+        testing = {"stages": {"distribution": [{"outcome": "pass"}], "participation": [],
+                              "availability": [], "installation": [], "qa": []}}
+        readbacks = {"devices": {"b": {}}, "running_apps": {"a": {}}}
+        self.assertEqual([t["device"] for t in steps(release, testing, readbacks)], ["a", "b"])
+        self.assertEqual(progress(release, testing), [])
+        release["test_plan"] = {"z": ["save"]}
+        self.assertEqual([t["device"] for t in steps(release, testing, readbacks)], ["z"])
+        self.assertEqual(progress(release, testing), ["pending"] * 4)
+
     def test_held_then_passed(self):
         plan = {"test_plan": {"phone": ["open", "save"]}}
         save = {"device": "phone", "operation": "save"}

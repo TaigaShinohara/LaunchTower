@@ -19,17 +19,14 @@ final class OnboardingStore: ObservableObject {
         workspaceHealthy && !hasProjects && !loadFailed && !state.isComplete
     }
 
-    /// 一覧の応答に、アプリのバージョンが1件以上あるか。応答を読めないとき・エラーのときは「ない」として扱う（案内を下げない）。
-    /// 台帳のファイルがあるだけでは判定しない（一覧を一度読むだけで、空の台帳ができる）。
+    /// `list --has-releases` が明示的に true を返したときだけ案内を下げる。空の台帳やエラーでは下げない。
     nonisolated static func listHasApps(_ answer: Data) -> Bool {
-        guard let object = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], object["error"] == nil,
-              let releases = object["releases"] as? [Any] else { return false }
-        return !releases.isEmpty
+        (try? JSONDecoder().decode([String: Bool].self, from: answer)) == ["has_releases": true]
     }
 
-    /// 自動で出した案内を、共通の台帳にアプリがあるときに下げてよいか。一覧を読んでいる間に本人がページを進めていたら下げない。
-    func lowersForExistingApps(listed: Bool, askedOn page: OnboardingPage) -> Bool {
-        listed && state.page == page
+    /// 手動で開いた案内や、判定を待つ間に操作した案内は automaticPage が nil になる。
+    func lowersForExistingApps(listed: Bool, automaticPage: OnboardingPage?) -> Bool {
+        listed && state.page == automaticPage
     }
 
     func reload() {

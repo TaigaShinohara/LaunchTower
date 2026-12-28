@@ -218,8 +218,8 @@ private struct LaunchTowerEntry: View {
     @State private var startAdding = false
     /// Mac専用の一覧から開いた案内か。閉じたら、開いた元の一覧へ戻す。
     @State private var guideFromMac = false
-    /// 起動時に自動で出した案内か（本人が開いた案内は、台帳にアプリがあっても下げない）。
-    @State private var guideIsAutomatic: Bool
+    /// 起動時に自動で出したページ。本人が操作したら、同じページに戻っても案内を下げない。
+    @State private var automaticGuidePage: OnboardingPage?
     let workspace: URL
 
     init(delivery: DeliveryStore, sample: ReleaseStore, onboarding: OnboardingStore, workspace: URL) {
@@ -231,16 +231,15 @@ private struct LaunchTowerEntry: View {
             hasProjects: !delivery.workspace.projects.isEmpty, workspaceHealthy: delivery.loadProblem == nil
         )
         _showingOnboarding = State(initialValue: automatic)
-        _guideIsAutomatic = State(initialValue: automatic)
+        _automaticGuidePage = State(initialValue: automatic ? onboarding.state.page : nil)
     }
 
     var body: some View {
         Group {
             if showingOnboarding {
-                // 練習はページを送らずに開く。遅れて一覧が読めても、開いた練習を閉じない。
-                OnboardingView(store: onboarding, startedPractice: { guideIsAutomatic = false }) { destination in
+                OnboardingView(store: onboarding, onInteraction: { automaticGuidePage = nil }) { destination in
                     showingOnboarding = false
-                    guideIsAutomatic = false
+                    automaticGuidePage = nil
                     if guideFromMac {
                         // Mac専用の一覧から開いた案内は、そこへ戻す。追加も Mac専用の手順で始める（見本と同じ「配信の設定」に続く）。
                         guideFromMac = false
@@ -306,7 +305,7 @@ private struct LaunchTowerEntry: View {
     private func openGuide(at page: OnboardingPage) {
         startNewProject = false
         guideFromMac = !showingShared
-        guideIsAutomatic = false
+        automaticGuidePage = nil
         // 進み具合を保存・読込できないときも、入口のページから読めるようにする（記録はしない）。
         if !onboarding.restart(at: page) { onboarding.browse(to: page) }
         showingOnboarding = true
@@ -314,22 +313,22 @@ private struct LaunchTowerEntry: View {
 
     /// 共通の台帳にアプリが1件以上あれば、自動で出した初回案内を下げる（待っている作業を案内で覆わない）。
     /// 台帳のファイルがない保存先では、配信エンジンを起動しない（初めての人の案内の裏で何も動かさない）。
-    /// 読んでいる間に本人がページを進めたら、下げない。案内は「その他」から見返せる。
+    /// アプリの有無だけを調べ、版ごとの点検を含む一覧は本画面で1回だけ読む。
     private func lowerGuideIfAppsExist() async {
-        guard guideIsAutomatic, showingOnboarding,
+        guard automaticGuidePage != nil, showingOnboarding,
               FileManager.default.fileExists(atPath: workspace.appendingPathComponent("delivery.sqlite3").path) else { return }
-        let page = onboarding.state.page
         let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
         let folder = workspace.path
         let listed = await Task.detached { () -> Bool in
-            guard let data = try? LaunchTowerBridge.shared.call(script: script, workspace: folder, arguments: ["list"]) else { return false }
+            guard let data = try? LaunchTowerBridge.shared.call(script: script, workspace: folder,
+                                                               arguments: ["list", "--has-releases"]) else { return false }
             return OnboardingStore.listHasApps(data)
         }.value
-        guard !Task.isCancelled, guideIsAutomatic, showingOnboarding,
-              onboarding.lowersForExistingApps(listed: listed, askedOn: page) else { return }
+        guard !Task.isCancelled, showingOnboarding,
+              onboarding.lowersForExistingApps(listed: listed, automaticPage: automaticGuidePage) else { return }
         // 次の起動で案内を一瞬出さないよう、省いたものとして記録する。保存できなくても、今回は下げる。
         _ = onboarding.finish(.skipped)
-        guideIsAutomatic = false
+        automaticGuidePage = nil
         showingOnboarding = false
         showingShared = true
     }

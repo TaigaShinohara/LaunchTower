@@ -80,46 +80,45 @@ struct ReleaseListKey {
     let version: String
     let build: String
     let tone: ReleaseTone
-
-    /// 空白で区切った語がすべて含まれる行を残す。
-    func matches(_ query: String) -> Bool {
-        query.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedStandardContains($0) }
-    }
 }
 
 enum ReleaseListArrangement {
     private static let urgency: [ReleaseTone] = [.attention, .hold, .approval, .preparing, .waiting, .tested, .published]
 
+    /// 検索語を一度だけ分ける。順序と担当は既に確定している。
+    static func filter(_ ordered: [ReleaseListKey], query: String,
+                       include: (ReleaseListKey) -> Bool = { _ in true }) -> [ReleaseListKey] {
+        let words = query.split(whereSeparator: \.isWhitespace)
+        return ordered.filter { key in
+            include(key) && words.allSatisfy { key.text.localizedStandardContains($0) }
+        }
+    }
+
     /// 同じ順位の行は、自分で並べた順のままにする。並べた記録がない行は後ろに登録順で置く。
     static func arrange(_ keys: [ReleaseListKey], query: String, sort: ReleaseSort, order: [String]) -> [ReleaseListKey] {
         let place = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        let manual = keys.enumerated().sorted {
+        let manual = order.isEmpty ? keys : keys.enumerated().sorted {
             (place[$0.element.id] ?? order.count + $0.offset) < (place[$1.element.id] ?? order.count + $1.offset)
         }.map(\.element)
-        let sorted = manual.enumerated().sorted { left, right in
-            let a = left.element, b = right.element
-            let result: ComparisonResult = switch sort {
-            case .manual: .orderedSame
-            case .name: a.name.localizedStandardCompare(b.name)
-            case .version: "\(b.version) \(b.build)".localizedStandardCompare("\(a.version) \(a.build)")
-            case .status:
-                compare(urgency.firstIndex(of: a.tone) ?? 0, urgency.firstIndex(of: b.tone) ?? 0)
+        // Swift の sorted は安定。同順位では先に用意した手動順を保つ。
+        let sorted: [ReleaseListKey]
+        switch sort {
+        case .manual: sorted = manual
+        case .name: sorted = manual.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .version:
+            sorted = manual.sorted { a, b in
+                "\(b.version) \(b.build)".localizedStandardCompare("\(a.version) \(a.build)") == .orderedAscending
             }
-            return result == .orderedSame ? left.offset < right.offset : result == .orderedAscending
-        }.map(\.element)
-        return sorted.filter { $0.matches(query) }
-    }
-
-    private static func compare(_ a: Int, _ b: Int) -> ComparisonResult {
-        a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
+        case .status:
+            sorted = manual.sorted { (urgency.firstIndex(of: $0.tone) ?? 0) < (urgency.firstIndex(of: $1.tone) ?? 0) }
+        }
+        return query.isEmpty ? sorted : filter(sorted, query: query)
     }
 
     /// 確認日順。確認日の近い行を先にし、確認日のない行は隠さずに、元の順のまま後ろに残す。
     static func byCheckDate(_ keys: [ReleaseListKey], dates: [String: Date]) -> [ReleaseListKey] {
-        keys.enumerated().sorted { left, right in
-            let a = dates[left.element.id] ?? .distantFuture, b = dates[right.element.id] ?? .distantFuture
-            return a == b ? left.offset < right.offset : a < b
-        }.map(\.element)
+        guard !dates.isEmpty else { return keys }
+        return keys.sorted { (dates[$0.id] ?? .distantFuture) < (dates[$1.id] ?? .distantFuture) }
     }
 }
 

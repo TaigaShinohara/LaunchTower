@@ -405,6 +405,12 @@ struct SimpleStatusChecks {
         }
         data = SimpleStatus.Handoffs(data).saving(.arranged, for: a)
         expect(SimpleStatus.Handoffs(data).state(a) == .arranged, "handoff: a new explicit request can follow a recheck")
+        let duplicated = Data(#"[{"key":"a","via":"arranged"},{"key":"b","via":"opened"},{"key":"a","via":"received"}]"#.utf8)
+        let history = SimpleStatus.Handoffs(duplicated)
+        let lookup = history.byKey
+        expect(lookup["a"] == .received && ["a", "b", "c"].allSatisfy { lookup[$0] == history.state($0) },
+               "handoff: the list and the selected release use the same latest record")
+        expect(SimpleStatus.Handoffs(Data("broken".utf8)).byKey.isEmpty, "handoff: unreadable data assigns no task")
         let rejected = SimpleStatus.Handoffs(data).saving(.opened, for: "private text")
         expect(!String(decoding: rejected, as: UTF8.self).contains("private text"), "handoff: only opaque keys persist")
     }

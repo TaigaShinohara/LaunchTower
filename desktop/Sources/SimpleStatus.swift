@@ -93,6 +93,11 @@ enum SimpleStatus {
             items.last { $0.key == key }?.via
         }
 
+        /// 一覧では全行から同じ記録を引く。重複があっても単独の参照と同じく最後の記録を採用する。
+        var byKey: [String: Handed] {
+            Dictionary(items.map { ($0.key, $0.via) }, uniquingKeysWith: { _, last in last })
+        }
+
         func saving(_ via: Handed, for key: String) -> Data {
             let valid = key.utf8.count == 64 && key.allSatisfy { $0.isHexDigit && $0.isASCII }
             var updated = items

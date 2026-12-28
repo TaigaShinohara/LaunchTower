@@ -372,31 +372,20 @@ struct SharedDeliveryView: View {
     }
 
     /// 一覧で誰の番として並べるか。工程を読めないものは、状況の色で分ける。
-    private func turn(_ key: ReleaseListKey, _ item: ListItem) -> ReleaseTurn {
+    private func turn(_ key: ReleaseListKey, _ item: ListItem,
+                      handoffStates: [String: SimpleStatus.Handed]) -> ReleaseTurn {
         if case .release(let release) = item, let workflow = release.workflow, let phase = workflow.default_phase,
            let step = Self.orderedSteps(release, phase: phase).next {
-            let request = handoffKey(release, phase: phase, next: workflow.journey?[phase]?.next)
+            let request = handoffStates.isEmpty ? "" : handoffKey(release, phase: phase, next: workflow.journey?[phase]?.next)
             let owner = step.category == "device_wait" ? "tester" : step.owner
             return ReleaseTurn(code: step.code, owner: owner, state: step.state, category: step.category,
-                               arranged: handoffs.state(request) == .arranged,
+                               arranged: handoffStates[request] == .arranged,
                                heldQA: release.testing?.coverage?.counts?.held ?? 0)
         }
         switch key.tone {
         case .published, .tested: return .done
         case .waiting: return .elsewhere
         default: return .mine
-        }
-    }
-
-    private func matchesScope(_ key: ReleaseListKey, _ item: ListItem) -> Bool {
-        switch scopeFilter {
-        // 確認日順は並べ替えだけ。確認日のない行は隠さず、後ろに残す。
-        case "確認日順", "すべて": return true
-        default:
-            if case .release = item {
-                return turn(key, item) == (scopeFilter == "任せている" ? .elsewhere : .mine)
-            }
-            return scopeFilter == "自分の番" && [.attention, .hold, .approval].contains(key.tone)
         }
     }
 
@@ -593,8 +582,7 @@ struct SharedDeliveryView: View {
     @State private var icons: [String: NSImage] = [:]
     @State private var releasesRevision = 0
     @State private var cachedVisibleItems: [(id: String, item: ListItem)] = []
-    @State private var cachedAllIDs: [String] = []
-    @State private var cachedTurns: [String: ReleaseTurn] = [:]
+    @State private var listIndex = ListIndex()
     @AppStorage("showJourneyRail") private var showJourney = true
     /// 表示をまだ選んでいないときはシンプル表示。保存済みの選択を優先する。
     @AppStorage("simpleStatus") private var simple = true
@@ -774,27 +762,46 @@ struct SharedDeliveryView: View {
         let aliases: [String: String]
         let order: [String]
         let sort: ReleaseSort
-        let query: String
+        let dates: [String: Date]
+        let handoffData: Data
     }
 
     private var arrangeTrigger: ArrangeTrigger {
         ArrangeTrigger(releasesRevision: releasesRevision, projects: delivery.workspace.projects,
-                       aliases: aliases.values, order: order.ids, sort: sort, query: query)
+                       aliases: aliases.values, order: order.ids, sort: sort, dates: dates, handoffData: handoffData)
+    }
+
+    /// 操作の対象は ID で結び付ける。検索・絞り込みで並び順や担当を作り直さない。
+    private struct ListIndex {
+        var ordered: [ReleaseListKey] = []
+        var byDate: [ReleaseListKey] = []
+        var items: [String: ListItem] = [:]
+        var turns: [String: ReleaseTurn] = [:]
+
+        func visible(query: String, scope: String) -> [(id: String, item: ListItem)] {
+            let source = scope == "確認日順" ? byDate : ordered
+            let keys = ReleaseListArrangement.filter(source, query: query) { key in
+                if scope == "すべて" || scope == "確認日順" { return true }
+                if case .project? = items[key.id] {
+                    return scope == "自分の番" && [.attention, .hold, .approval].contains(key.tone)
+                }
+                return turns[key.id] == (scope == "任せている" ? .elsewhere : .mine)
+            }
+            return keys.compactMap { key in items[key.id].map { (key.id, $0) } }
+        }
     }
 
     private func recomputeArranged() {
         let items = listItems
         let byID = Dictionary(items.map { ($0.key.id, $0.item) }, uniquingKeysWith: { first, _ in first })
-        let keys = items.map(\.key)
-        let all = ReleaseListArrangement.arrange(keys, query: "", sort: sort, order: order.ids)
-        cachedAllIDs = all.map(\.id)
-        cachedTurns = Dictionary(items.map { ($0.key.id, turn($0.key, $0.item)) }, uniquingKeysWith: { first, _ in first })
-        flightSeen.learn(Dictionary(releases.compactMap { listFlight($0).map { ($0.key, $0.flight.snapshot) } },
-                                    uniquingKeysWith: { first, _ in first }))
-        // 並べ替えは1回だけ。検索は、並んだ結果から残す行を選ぶ。
-        var visibleKeys = all.filter { key in key.matches(query) && (byID[key.id].map { matchesScope(key, $0) } ?? false) }
-        if scopeFilter == "確認日順" { visibleKeys = ReleaseListArrangement.byCheckDate(visibleKeys, dates: dates) }
-        cachedVisibleItems = visibleKeys.compactMap { key in byID[key.id].map { (key.id, $0) } }
+        let all = ReleaseListArrangement.arrange(items.map(\.key), query: "", sort: sort, order: order.ids)
+        let states = handoffs.byKey
+        let turns = Dictionary(items.map { ($0.key.id, turn($0.key, $0.item, handoffStates: states)) },
+                               uniquingKeysWith: { first, _ in first })
+        let fresh = ListIndex(ordered: all, byDate: ReleaseListArrangement.byCheckDate(all, dates: dates),
+                              items: byID, turns: turns)
+        listIndex = fresh
+        cachedVisibleItems = fresh.visible(query: query, scope: scopeFilter)
     }
 
     /// 絞り込み中や読み込めていないときは一部しか見えないので、並べ替えは全件が見えるときだけ。
@@ -810,7 +817,7 @@ struct SharedDeliveryView: View {
             message = "ほかのウインドウで並び順が変わっていたので、読み直しました。もう一度動かしてください。"
             return
         }
-        var ids = cachedAllIDs
+        var ids = listIndex.ordered.map(\.id)
         ids.move(fromOffsets: offsets, toOffset: destination)
         if !order.set(ids) {
             messageRelease = nil
@@ -856,10 +863,10 @@ struct SharedDeliveryView: View {
     @ViewBuilder private func rowMenu(id: String, app: String) -> some View {
         Button("別名を付ける…") { aliasTarget = AliasTarget(id: id, name: app) }
         if canReorder {
-            if let index = cachedAllIDs.firstIndex(of: id) {
+            if let index = listIndex.ordered.firstIndex(where: { $0.id == id }) {
                 Divider()
                 Button("上へ移動") { move(from: [index], to: index - 1) }.disabled(index == 0)
-                Button("下へ移動") { move(from: [index], to: index + 2) }.disabled(index == cachedAllIDs.count - 1)
+                Button("下へ移動") { move(from: [index], to: index + 2) }.disabled(index == listIndex.ordered.count - 1)
             }
         }
     }
@@ -961,7 +968,7 @@ struct SharedDeliveryView: View {
                 List(selection: $selectedID) {
                     if sort == .status, scopeFilter == "すべて" {
                         ForEach(ReleaseTurn.allCases, id: \.self) { turn in
-                            let rows = visibleItems.filter { cachedTurns[$0.id] == turn }
+                            let rows = visibleItems.filter { listIndex.turns[$0.id] == turn }
                             if !rows.isEmpty {
                                 Section("\(turn.heading)　\(rows.count)") {
                                     ForEach(rows, id: \.id) { listRow($0.id, $0.item) }
@@ -1247,10 +1254,15 @@ struct SharedDeliveryView: View {
         }
         .task(id: iconSources) { await loadIcons() }
         .onAppear { dates = UserDefaults.standard.dictionary(forKey: location + ".dates") as? [String: Date] ?? [:] }
-        .onChange(of: dates) { _, value in UserDefaults.standard.set(value, forKey: location + ".dates"); recomputeArranged() }
-        .onChange(of: handoffData) { _, _ in recomputeArranged() }
-        .onChange(of: scopeFilter) { _, _ in recomputeArranged() }
+        .onChange(of: dates) { _, value in UserDefaults.standard.set(value, forKey: location + ".dates") }
+        .onChange(of: releasesRevision, initial: true) { _, _ in
+            flightSeen.learn(Dictionary(releases.compactMap { listFlight($0).map { ($0.key, $0.flight.snapshot) } },
+                                        uniquingKeysWith: { first, _ in first }))
+        }
         .onChange(of: arrangeTrigger, initial: true) { _, _ in recomputeArranged() }
+        .onChange(of: [query, scopeFilter]) { _, _ in
+            cachedVisibleItems = listIndex.visible(query: query, scope: scopeFilter)
+        }
     }
 
     private var registrationView: some View {

@@ -4,6 +4,7 @@ A view reuses a recorded full verification of a signed artifact only while nothi
 and reads each repository once. A command that gates a store step never reads the record. The views must show exactly
 what they showed before the reuse existed."""
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -15,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+import assets
 import launchtower
 from builds import Artifact
 from jdk import JDK
@@ -265,6 +267,114 @@ class ViewReuseTests(unittest.TestCase):
             listed = execute(self.folder, self.db, argparse.Namespace(command="list"))
         self.assertEqual(len(listed["releases"]), 3)
         self.assertEqual((source.call_count, declared.call_count), (1, 1))
+
+    def test_shared_pack_is_inspected_once_but_required_sizes_are_checked_for_each_version(self):
+        from test_delivery import png
+        pack = self.folder / "pack"
+        shot = pack / "02_images/screenshots/apple/iphone/shot-01.png"
+        shot.parent.mkdir(parents=True)
+        data = png()
+        shot.write_bytes(data)
+        manifest = pack / assets.MANIFEST
+        manifest.parent.mkdir()
+        image = {"file": shot.relative_to(pack).as_posix(), "width": 320, "height": 480,
+                 "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        manifest.write_text(json.dumps({"images": [image]}))
+        for version in ("1.0", "2.0"):
+            save_config(self.db, "releases", {"id": f"view/ios/{version}/1/production", "app": "view", "platform": "ios",
+                                              "version": version, "build": "1", "track": "production", "pack": str(pack)})
+
+        def sizes(target, release, images):
+            return {"gaps": ["iPad"]} if release["version"] == "2.0" else {}
+
+        def listed():
+            rows = execute(self.folder, self.db, argparse.Namespace(command="list"))["releases"]
+            return [row for row in rows if row["platform"] == "ios"]
+
+        def screenshots(row):
+            return next(check["state"] for check in row["checks"] if check["name"] == "screenshots")
+
+        with patch.object(launchtower, "repo_reads", return_value=("src", "decl")), \
+                patch.object(launchtower, "required_sizes", side_effect=sizes), \
+                patch.object(assets, "inspect_png", wraps=assets.inspect_png) as inspected:
+            first, second = listed()
+            self.assertEqual(inspected.call_count, 1)
+            self.assertEqual([screenshots(first), screenshots(second)], ["pass", "blocked"])
+            self.assertEqual(first["images"], second["images"])
+            self.assertIsNot(first["images"], second["images"])
+            self.assertIsNot(first["images"][0], second["images"][0])
+            shot.write_bytes(b"broken")
+            self.assertTrue(all(not row["images"] and screenshots(row) == "blocked" for row in listed()))
+            self.assertEqual(inspected.call_count, 3, "a failure must not prevent another version from trying")
+
+    def test_a_pack_reading_is_specific_to_the_registered_path_platform_and_ordered_settings(self):
+        memo = {"images": {}}
+        target = dict(TARGET, locales=["ja", "en", "fr"], slots={"iphone": 1, "ipad": 1})
+        release = {"pack": "/pack"}
+        with patch.object(launchtower, "inspect_images", return_value=([{"slot": "iphone"}], [])) as inspect:
+            launchtower.snapshot_images(target, release, memo)
+            launchtower.snapshot_images(target, release, memo)
+            inspect.assert_called_once_with("/pack", "ios", target["locales"], "ja", target["slots"])
+            for changed in ({"platform": "macos"}, {"locales": ["en", "ja", "fr"]}, {"locales": ["ja", "fr", "en"]},
+                            {"slots": {"ipad": 1, "iphone": 1}}, {"slots": {"iphone": 2, "ipad": 1}}):
+                with self.subTest(changed=changed):
+                    inspect.reset_mock()
+                    launchtower.snapshot_images({**target, **changed}, release, memo)
+                    inspect.assert_called_once()
+            inspect.reset_mock()
+            launchtower.snapshot_images(target, {"pack": "/pack/."}, memo)
+            inspect.assert_called_once()
+            for outside_list in (None, {}):
+                inspect.reset_mock()
+                launchtower.snapshot_images(target, release, outside_list)
+                inspect.assert_called_once()
+
+    def test_missing_pack_and_unsupported_settings_keep_the_original_inspection_result(self):
+        memo = {"images": {}}
+        for pack, slots in ((None, {}), (str(self.folder), None), (str(self.folder), {"iphone": []})):
+            expected = assets.inspect_images(pack, "ios", ["ja"], "ja", slots)
+            self.assertEqual(launchtower.snapshot_images(dict(TARGET, slots=slots), {"pack": pack}, memo), expected)
+        self.assertFalse(memo["images"])
+
+    def test_qa_holds_follow_the_verified_bundle_on_both_tracks_and_only_views_reuse_it(self):
+        target = launchtower.fetch(self.db, "profiles", "view")["targets"]["android"]
+        bundle = self.folder / "app.aab"
+        bundle.write_bytes(b"signed bytes")
+        jdk = JDK(self.folder / "jdk", "21.0.1", "aarch64", "java_home")
+        artifact = Artifact(target["bundle"], "1.0", "1", "35", "ab" * 32, {}, jdk.details())
+        test = launchtower.fetch(self.db, "releases", "view/android/1.0/1/internal")
+        production = launchtower.fetch(self.db, "releases", "view/android/1.0/1/production")
+        test["test_plan"] = {"phone": ["save"]}
+        test["qa_gaps"] = [{"scope": launchtower.qa_gap_scope(target, test, {"sha256": artifact.sha256}),
+                            "device": "phone", "operation": "save", "note": "held on phone", "decided_at": "2026-01-01"}]
+        for release in (test, production):
+            save_config(self.db, "releases", {**release, "artifact": str(bundle)})
+
+        def listed():
+            rows = execute(self.folder, self.db, argparse.Namespace(command="list"))["releases"]
+            return next(row["testing"] for row in rows if row["id"] == test["id"])
+
+        with patch.object(launchtower, "repo_reads", return_value=("src", "decl")) as source, \
+                patch.object(launchtower, "DIGEST_SETTLED_NS", 0), patch("builds.resolve_jdk", return_value=jdk), \
+                patch.object(launchtower, "file_identity", return_value=artifact) as verify:
+            testing = listed()
+            self.assertEqual(testing["coverage"]["held"], 1)
+            self.assertEqual(listed(), testing)
+            self.assertEqual(execute(self.folder, self.db, argparse.Namespace(command="status", id=test["id"]))["testing"], testing)
+            source.side_effect = ValueError(launchtower.NO_GIT)
+            self.assertEqual(listed(), testing)
+            source.side_effect = None
+            self.assertEqual(verify.call_count, 1)
+            with patch.object(launchtower, "saved_artifact_check", side_effect=AssertionError("read a view record")):
+                args = argparse.Namespace(command="approval-packet", id=production["id"], action="submit", baseline=False)
+                packet = execute(self.folder, self.db, args)
+                self.assertIn("held on phone", launchtower.encoded(packet))
+            self.assertGreater(verify.call_count, 1)
+            verify.reset_mock()
+            bundle.write_bytes(b"another signed bundle")
+            verify.return_value = artifact._replace(sha256="cd" * 32)
+            self.assertEqual(listed()["coverage"]["held"], 0)
+            self.assertEqual(verify.call_count, 1)
 
     def test_list_and_status_show_what_they_showed_without_reuse(self):
         def unshared(memo, repo):
