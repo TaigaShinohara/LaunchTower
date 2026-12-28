@@ -101,6 +101,21 @@ struct ReleaseListChecks {
         let dated = ReleaseListArrangement.byCheckDate(keys, dates: ["c": now, "b": now.addingTimeInterval(86_400)]).map(\.id).joined()
         check(dated == "cba", "確認日の近い順、確認日のない行は後ろ \(dated)")
         check(ReleaseListArrangement.byCheckDate(keys, dates: [:]).map(\.id).joined() == "abc", "確認日がなければ元の順")
+        let manual = ReleaseListArrangement.arrange(keys, query: "", sort: .manual, order: ["c", "b", "a"])
+        let sameDate = ReleaseListArrangement.byCheckDate(manual, dates: ["c": now, "a": now])
+        check(sameDate.map(\.id) == ["c", "a", "b"], "日付が並んだときも手動順を保つ")
+        for phrase in ["", "  ", "gOoGlE   play", "gAm　plAy", "beta", "zzz"] {
+            let found = ReleaseListArrangement.filter(sameDate, query: phrase) { $0.id != "a" }
+            let expected = sameDate.filter { row in
+                row.id != "a" && phrase.split(whereSeparator: \.isWhitespace).allSatisfy { row.text.localizedStandardContains($0) }
+            }
+            check(found.map(\.id) == expected.map(\.id), "検索と担当の絞り込みを重ねても順序を保つ")
+        }
+        for sort in ReleaseSort.allCases {
+            let tied = [key("1", "同名", "10", .hold), key("2", "同名", "10", .hold), key("3", "同名", "10", .hold)]
+            let sorted = ReleaseListArrangement.arrange(tied, query: "同名", sort: sort, order: ["2", "2"])
+            check(sorted.map(\.id) == ["2", "1", "3"], "同順位は先に保存した位置と登録順を保つ")
+        }
 
         // Play Console で読んだ対象国だけの保存。押せない理由を1行で言う。メモがあるときは保存させない（黙って捨てない）。
         let console = "https://play.google.com/console/u/0/developers/123/app/456/app-dashboard"

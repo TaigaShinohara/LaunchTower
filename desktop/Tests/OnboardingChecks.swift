@@ -100,14 +100,19 @@ struct OnboardingChecks {
         precondition(completedAgain.state.counters["leave.welcome"] == 1 && completedAgain.state.isComplete)
 
         // 共通の台帳にアプリが1件以上あるときだけ、自動で出した案内を下げる。空の台帳・読めない応答・エラーでは下げない。
-        precondition(OnboardingStore.listHasApps(Data(#"{"releases":[{"id":"demo/ios/1.0/1/production"}]}"#.utf8)))
-        for answer in [#"{"releases":[]}"#, #"{"start_drafts":[{"id":"a"}]}"#, #"{"error":"x","releases":[{"id":"a"}]}"#, "", "not JSON"] {
+        precondition(OnboardingStore.listHasApps(Data(#"{"has_releases":true}"#.utf8)))
+        for answer in [#"{"has_releases":false}"#, #"{"has_releases":1}"#, #"{"has_releases":"true"}"#,
+                       #"{"has_releases":null}"#, #"{"error":"x","has_releases":true}"#, #"{"releases":[{"id":"a"}]}"#,
+                       #"{"start_drafts":[{"id":"a"}]}"#, "{}", "", "not JSON"] {
             precondition(!OnboardingStore.listHasApps(Data(answer.utf8)), "no apps: \(answer)")
         }
         let waiting = OnboardingStore(url: root.appendingPathComponent("ledger/onboarding-state.json"))
-        precondition(waiting.lowersForExistingApps(listed: true, askedOn: .welcome))
-        precondition(!waiting.lowersForExistingApps(listed: false, askedOn: .welcome))
-        precondition(waiting.advance(from: .welcome) && !waiting.lowersForExistingApps(listed: true, askedOn: .welcome))
+        waiting.visit()
+        precondition(waiting.lowersForExistingApps(listed: true, automaticPage: .welcome))
+        precondition(!waiting.lowersForExistingApps(listed: false, automaticPage: .welcome))
+        precondition(!waiting.lowersForExistingApps(listed: true, automaticPage: nil), "練習を開いてもページは変わらない")
+        precondition(waiting.advance(from: .welcome) && !waiting.lowersForExistingApps(listed: true, automaticPage: .welcome))
+        precondition(waiting.back() && !waiting.lowersForExistingApps(listed: true, automaticPage: nil), "元のページに戻っても案内を閉じない")
 
         let resumeURL = root.appendingPathComponent("resume.json")
         let resume = OnboardingStore(url: resumeURL)

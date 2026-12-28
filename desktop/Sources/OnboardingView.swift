@@ -6,7 +6,7 @@ enum OnboardingDestination: Equatable { case projects, createProject }
 @MainActor
 struct OnboardingView: View {
     @ObservedObject var store: OnboardingStore
-    let startedPractice: () -> Void
+    let onInteraction: () -> Void
     let finish: (OnboardingDestination) -> Void
     @AccessibilityFocusState private var headingFocused: Bool
     @State private var closed = false
@@ -61,7 +61,7 @@ struct OnboardingView: View {
             if page.offersPractice {
                 FittingRow {
                     Button(practicePhase.entryTitle) {
-                        startedPractice()
+                        onInteraction()
                         demo = true
                     }
                     .launchTowerCheckID("onboarding-practice")
@@ -99,9 +99,10 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 8) {
             WorkNotice(text: problem)
             FittingRow {
-                Button("進み具合を読み直す") { store.reload() }
+                Button("進み具合を読み直す") { onInteraction(); store.reload() }
                 if store.loadFailed {
                     Button("進み具合のファイルをFinderで表示") {
+                        onInteraction()
                         NSWorkspace.shared.activateFileViewerSelecting([store.file])
                     }
                 }
@@ -118,6 +119,7 @@ struct OnboardingView: View {
         VStack(spacing: 12) {
             ForEach(OnboardingFocus.allCases, id: \.self) { choice in
                 Button {
+                    onInteraction()
                     guard pending != choice else { return }
                     NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { pending = choice }
@@ -144,6 +146,7 @@ struct OnboardingView: View {
     private var header: some View {
         HStack {
             Button("戻る", systemImage: "chevron.left") {
+                onInteraction()
                 pending = nil
                 if store.problem != nil || !store.back() { store.browse(forward: false) }
             }
@@ -172,6 +175,7 @@ struct OnboardingView: View {
             .accessibilityLabel(store.state.progressSpokenText)
             Spacer()
             Button(store.problem == nil ? "スキップ" : "保存せず閉じる") {
+                onInteraction()
                 if store.problem != nil || store.finish(.skipped) { close(.projects) }
             }
             .buttonStyle(.borderless)
@@ -196,16 +200,18 @@ struct OnboardingView: View {
         if page == .concern {
             if store.problem != nil {
                 // 選択は保存できないので記録しない。選ばずに先を読める。
-                Button("選ばずに次へ") { pending = nil; store.browse(forward: true) }
+                Button("選ばずに次へ") { onInteraction(); pending = nil; store.browse(forward: true) }
                     .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(.launchTowerFill)
             } else {
                 Button("この選択で次へ") {
+                    onInteraction()
                     if let choice = pending ?? store.state.focus, store.choose(choice) { pending = nil }
                 }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(.launchTowerFill)
                     .disabled(pending == nil && store.state.focus == nil)
             }
         } else if page == .practice {
             Button("あとで試す") {
+                onInteraction()
                 if store.finish(.deferred) { close(.projects) }
             }
             .buttonStyle(.borderless)
@@ -231,6 +237,7 @@ struct OnboardingView: View {
     }
 
     private func addApp() {
+        onInteraction()
         // 保存できないときは、完了の記録だけ見送って追加へ進む。
         guard !closed, store.problem != nil || store.finish(page.addCompletion) else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
@@ -239,12 +246,14 @@ struct OnboardingView: View {
 
     /// 保存できるときは進み具合を記録して進む。保存できないときは、記録せず画面の中だけで進む（案内を読めなくしない）。
     private func readNext() {
+        onInteraction()
         if (store.problem == nil && store.advance(from: page)) || store.browse(forward: true) {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }
     }
 
     private func practice() {
+        onInteraction()
         if store.problem == nil, store.practice() {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             _ = store.advance(from: .practice)

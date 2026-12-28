@@ -47,6 +47,39 @@ class InProcessWorkerTests(unittest.TestCase):
         self.assertEqual(answers[0], launchtower.WORKER_HELLO)
         self.assertEqual(answers[1:], [{"legacy": [], "releases": []}] * 2)
 
+    def test_onboarding_checks_only_for_an_unarchived_release(self):
+        probe = {"args": ["list", "--has-releases"]}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(launchtower, "list_releases") as full_list, \
+                patch.object(launchtower, "open_start_drafts") as drafts, \
+                patch.object(launchtower, "migrate") as migrate:
+            def check(expected):
+                _, answers = self.serve(lines([probe]), folder)
+                self.assertEqual(answers[1:], [{"has_releases": expected}])
+                self.assertIs(answers[1]["has_releases"], expected)
+
+            check(False)
+            with launchtower.database(Path(folder)) as db:
+                launchtower.save_config(db, "profiles", {"id": "demo"})
+                launchtower.save_config(db, "releases", {"id": "old", "app": "demo", "archived": "2026-12-01"})
+            check(False)
+            with launchtower.database(Path(folder)) as db:
+                launchtower.save_config(db, "releases", {"id": "current", "app": "demo"})
+            check(True)
+        full_list.assert_not_called()
+        drafts.assert_not_called()
+        migrate.assert_not_called()
+
+    def test_onboarding_probe_leaves_legacy_import_and_warnings_to_the_normal_list(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(launchtower.ledger_backup, "warning", return_value="warning"):
+            legacy = {"projects": [{"id": "legacy", "name": "Demo"}]}
+            (Path(folder) / "delivery-workspace.json").write_text(json.dumps(legacy))
+            _, answers = self.serve(lines([{"args": ["list", "--has-releases"]}, {"args": ["list"]}]), folder)
+        self.assertEqual(answers[1], {"has_releases": False})
+        self.assertEqual(answers[2]["releases"], [])
+        self.assertEqual(answers[2]["legacy"][0]["id"], "legacy")
+        self.assertEqual(answers[2]["ledger_warning"], "warning")
+
     def test_bad_requests_are_answered_and_the_worker_goes_on(self):
         bad = [b"{not json", b"\xff\xfe", b"[1, 2]", {"args": "list"}, {"args": []}, {"args": ["list", 3]},
                {"args": ["list"], "workspace": 3}, {"args": ["list"], "workspace": "  "},

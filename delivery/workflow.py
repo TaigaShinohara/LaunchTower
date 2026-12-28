@@ -265,13 +265,27 @@ def distribution_step(release, testing, receipt):
                 "公式画面で対象トラックまたはテストグループの配信を確認して記録する。")
 
 
-def tester_step(release, device, stages, operations, receipt, running):
+DEVICE_STAGES = ("participation", "availability", "installation", "qa")
+
+
+def device_records(testing):
+    """1回の表示に限り、端末ごとの記録を次の作業と発射台の両方から参照する。記録順も保つ。"""
+    stages = testing.get("stages", {})
+    records = {}
+    for name in DEVICE_STAGES:
+        for row in stages.get(name, ()):
+            records.setdefault(row["device"], {}).setdefault(name, []).append(row)
+    return records
+
+
+def tester_step(release, device, records, operations, receipt, running):
     for name, resume_when in (
         ("participation", "招待または参加リンクをテスト端末で開き、対象アカウントで参加結果を記録する。"),
         ("availability", "参加したアカウントで配布ページを開き直し、入手できるか記録する。"),
         ("installation", "配布ページから対象版をインストールし、版と確認元を記録する。"),
     ):
-        recorded = next((row for row in stages[name] if row["device"] == device), None)
+        entries = records.get(name)
+        recorded = entries[0] if entries else None
         if name == "availability" and recorded and recorded["outcome"] == "waiting":
             return step("availability", "端末への反映待ち", "store", "waiting", recorded["note"],
                         "反映後、参加済みアカウントで配布リンクを開き直して結果を記録する。", device=device)
@@ -296,7 +310,7 @@ def tester_step(release, device, stages, operations, receipt, running):
         return step("running_app_mismatch", "起動中アプリのバージョンを確かめる", "tester", "blocked",
                     f"アプリ内表示は {actual}、対象は {expected} です。",
                     "テスト配布画面で対象ビルドと表示された操作を確認し、更新後にアプリを開き直して版を記録する。", device=device)
-    qa = {row["operation"]: row for row in stages["qa"] if row["device"] == device}
+    qa = {row["operation"]: row for row in records.get("qa", ())}
     missing = [name for name in operations if name not in qa or qa[name]["outcome"] != "pass"]
     failures = [name for name, row in qa.items() if row["outcome"] == "blocked"]
     remaining = list(dict.fromkeys([*failures, *missing]))
@@ -327,17 +341,21 @@ def test_audience(intake):
     return None
 
 
-def held_operations(testing):
+def held_operations(testing, passed=None):
     """保留した後で実施して合格した操作は、保留に数えない。"""
-    passed = {(row["device"], row["operation"]) for row in testing.get("stages", {}).get("qa", [])
-              if row["outcome"] == "pass"}
-    return {(item["device"], item["operation"]) for item in testing.get("qa_decisions", [])} - passed
+    held = {(item["device"], item["operation"]) for item in testing.get("qa_decisions", [])}
+    if not held:
+        return held
+    if passed is None:
+        passed = {(row["device"], row["operation"]) for row in testing.get("stages", {}).get("qa", [])
+                  if row["outcome"] == "pass"}
+    return held - passed
 
 
 def qa_coverage(release, testing):
     planned = {(device, op) for device, ops in release.get("test_plan", {}).items() for op in ops}
     passed = {(row["device"], row["operation"]) for row in testing["stages"]["qa"] if row["outcome"] == "pass"}
-    held = held_operations(testing) & planned
+    held = held_operations(testing, passed) & planned
     missing = planned - passed
     title = (f"実機QA　合格 {len(planned & passed)}/{len(planned)}・保留 {len(held)}・残り {len(missing - held)}"
              if planned else "実機QAの計画なし")
@@ -346,16 +364,16 @@ def qa_coverage(release, testing):
             "remaining": [f"{d} · {op}" + ("（保留）" if (d, op) in held else "") for d, op in sorted(missing)]}
 
 
-def test_record_progress(release, testing):
+def test_record_progress(release, testing, *, records=None):
     """テスト記録の進み具合。計画した端末ごとに、参加・入手・インストール・操作確認の各段階の最新結果を並べる。"""
-    stages = testing.get("stages", {})
+    if records is None:
+        records = device_records(testing)
     plan = release.get("test_plan", {})
-    names = ("participation", "availability", "installation", "qa")
-    devices = sorted(plan or {row["device"] for name in names for row in stages.get(name, [])})
+    devices = sorted(plan or records)
     result = []
-    for name in names:
+    for name in DEVICE_STAGES:
         for device in devices:
-            rows = [row for row in stages.get(name, []) if row["device"] == device]
+            rows = records.get(device, {}).get(name, ())
             if name == "qa" and plan.get(device):
                 # 保留は次の作業からは外すが、実施済みの証拠にはならない。
                 verified = {row["operation"] for row in rows if row["outcome"] == "pass"}
@@ -373,17 +391,17 @@ def testing_started(release, testing):
                 or any(testing.get("stages", {}).get(name) for name in TEST_LABELS))
 
 
-def test_steps(release, testing, readbacks, intake=None, results=None):
+def test_steps(release, testing, readbacks, intake=None, results=None, *, records=None):
     receipt = readbacks.get("test_store", {})
     if processing := apple_build_step(release, current_results(results, receipt), "test"):
         return [processing]
     distribution = distribution_step(release, testing, receipt)
     if distribution:
         return [distribution]
-    stages = testing["stages"]
+    if records is None:
+        records = device_records(testing)
     matrix = release.get("test_plan", {})
-    observed = {row["device"] for name in ("participation", "availability", "installation", "qa") for row in stages[name]}
-    devices = sorted(matrix or (observed | readbacks.get("devices", {}).keys() | readbacks.get("running_apps", {}).keys()))
+    devices = sorted(matrix or (records.keys() | readbacks.get("devices", {}).keys() | readbacks.get("running_apps", {}).keys()))
     if not devices:
         if handoff := test_audience(intake):
             return [handoff]
@@ -394,10 +412,11 @@ def test_steps(release, testing, readbacks, intake=None, results=None):
     for device in devices:
         planned = matrix.get(device, [])
         active = [operation for operation in planned if (device, operation) not in decisions]
-        failures = any(item["device"] == device and item["outcome"] == "blocked" for item in stages["qa"])
+        current = records.get(device, {})
+        failures = any(item["outcome"] == "blocked" for item in current.get("qa", ()))
         if planned and not active and not failures:
             continue
-        task = tester_step(release, device, stages, active, readbacks.get("devices", {}).get(device, {}),
+        task = tester_step(release, device, current, active, readbacks.get("devices", {}).get(device, {}),
                            readbacks.get("running_apps", {}).get(device, {}))
         if task:
             if task["code"] == "participation" and (handoff := test_audience(intake)):
@@ -756,8 +775,11 @@ def test_prerequisites(release, state, steps, audits):
 
 def workflows(release, state, readbacks):
     phases = {}
+    records = None
     if "testing" in state:
-        phases["test"] = test_steps(release, state["testing"], readbacks, state.get("intake"), state.get("apple_results"))
+        records = device_records(state["testing"])
+        phases["test"] = test_steps(release, state["testing"], readbacks, state.get("intake"), state.get("apple_results"),
+                                    records=records)
         checks = {item["name"]: item for item in state["checks"]}
         if release["platform"] == "android" and phases["test"][0]["code"] in {"distribution", "test_approval"}:
             needed = [step(name, CHECK_LABELS[name], "operator" if name == "store_declarations" else "owner", "blocked",
@@ -813,7 +835,7 @@ def workflows(release, state, readbacks):
              and not held_operations(testing))
     return {"default_phase": "production" if published and "production" in phases else default, "phases": phases,
             "flight": {phase: flight(phase, steps, state["checks"], NON_GATING, flown, published, journeys[phase]["next"],
-                                     test_record_progress(release, testing) if phase == "test" else None)
+                                     test_record_progress(release, testing, records=records) if phase == "test" else None)
                        for phase, steps in phases.items()},
             "journey": journeys,
             "pending_audits": audits,

@@ -485,12 +485,15 @@ def artifact_status(target, release, db=None, memo=None):
         return finding("artifact", "blocked", message)
 
 
-def testing_status(db, target, release, scope):
+def testing_status(db, target, release, scope, *, memo=None):
     invite = observe(db, release, "test-invite", scope, "").get("url")
     channel = "TestFlight" if target["platform"] == "ios" else f"Google Play · {release['track']}"
     fields = {item["key"]: item["value"] for item in checklist(release, target)["fields"]}
     decisions = []
-    artifact = artifact_status(target, release) if release.get("qa_gaps") else {}
+    artifact = {}
+    if release.get("qa_gaps"):
+        # A view can use the same verification record as its artifact check, also for a linked test track.
+        artifact = artifact_status(target, release, db, memo) if memo is not None else artifact_status(target, release)
     if artifact.get("state") == "pass":
         valid_scope = qa_gap_scope(target, release, artifact)
         entries = {(entry["device"], entry["operation"]): entry for entry in release["qa_gaps"] if entry["scope"] == valid_scope}
@@ -527,9 +530,9 @@ def record_qa_gap(db, target, release, args):
     return testing_status(db, target, release, scope)
 
 
-def testing_section(db, target, release):
+def testing_section(db, target, release, *, memo=None):
     scope = testing_scope(target, release)
-    return {"testing": testing_status(db, target, release, scope)} if scope else {}
+    return {"testing": testing_status(db, target, release, scope, memo=memo)} if scope else {}
 
 
 APPLE_WAIT_INTERVAL = 60
@@ -1690,7 +1693,7 @@ def observed_intake(release, target, conditions):
     return report
 
 
-def attach_workflow(db, target, release, state, keys=None):
+def attach_workflow(db, target, release, state, keys=None, *, memo=None):
     readbacks = saved_readbacks(db, target, release)
     edit = history(db, release, "play-edit") if release["platform"] == "android" else []
     artifact = next((item for item in state["checks"] if item["name"] == "artifact"), {})
@@ -1789,7 +1792,7 @@ def attach_workflow(db, target, release, state, keys=None):
             state["checks"].append(finding("production_access", "pending",
                                             "初回配信の製品版アクセスをPlay Consoleの対象アプリで照合してください。", **access))
     if release["track"] == "production":
-        tests = [state["testing"]] if "testing" in state else linked_test_statuses(db, target, release)
+        tests = [state["testing"]] if "testing" in state else linked_test_statuses(db, target, release, memo=memo)
         issues = [f"{test['channel']} · {item['device']} · {item['operation']}"
                   for test in tests for item in latest_qa_issues(test) if item["severity"] in {"critical", "high"}]
         if issues:
@@ -1875,13 +1878,13 @@ def attach_requests(db, target, release, state, keys=None):
                 step["question"] = found
 
 
-def incomplete_snapshot(db, target, release, message):
+def incomplete_snapshot(db, target, release, message, *, memo=None):
     # The audits read the source through Git. Without it nothing was found: the step says what makes it readable.
     cause = ({"cause": "no_git"} if message == NO_GIT else
              {"cause": "no_folder"} if message.startswith(("アプリのフォルダが見つかりません", "アプリのフォルダを読めません")) else {})
     state = {"checks": [finding("source", "not_checked", message, **cause)], "regions": release.get("regions", []),
-             "can_run_qa": False, **testing_section(db, target, release)}
-    return attach_workflow(db, target, release, state)
+             "can_run_qa": False, **testing_section(db, target, release, memo=memo)}
+    return attach_workflow(db, target, release, state, memo=memo)
 
 
 def update_basis(release, source, artifact):
@@ -2081,6 +2084,25 @@ def read_repos(memo, repos):
             list(pool.map(read, repos))
 
 
+def snapshot_images(target, release, memo):
+    """Share a successful pack inspection across releases in one list. Each release checks its own required sizes."""
+    pack, platform = release.get("pack"), target["platform"]
+    locales, slots = target["locales"], target.get("slots", {})
+    cache = memo.get("images") if memo is not None else None
+    if (cache is None or not pack or not isinstance(slots, dict)
+            or any(type(count) is not int for count in slots.values())
+            or any(not isinstance(locale, str) for locale in locales)):
+        return inspect_images(pack, platform, locales, locales[0], slots)
+    # Both orders matter to the messages, and the first locale is the default for images without a language.
+    key = (pack, platform, tuple(locales), locales[0], tuple(slots.items()))
+    if key not in cache:
+        images, problems = inspect_images(pack, platform, locales, locales[0], slots)
+        if problems:
+            return images, problems
+        cache[key] = images
+    return [image.copy() for image in cache[key]], []
+
+
 def snapshot(db, profile, release, *, rules=None, memo=None):
     """The state of one release. `memo` is for views only (list, status): it lets the view reuse one reading of a
     repository and a recorded full verification of an unchanged artifact. Gating commands pass none."""
@@ -2089,8 +2111,7 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
         raise ValueError(f"このバージョンのストア（{autopilot.STORE_OF.get(release['platform'], release['platform'])}）が、"
                          "アプリの登録にありません。アプリを追加し直すときに、対象ストアにこのストアも選んでください。")
     target = profile["targets"][release["platform"]]
-    images, problems = inspect_images(release.get("pack"), target["platform"], target["locales"],
-                                      target["locales"][0], target.get("slots", {}))
+    images, problems = snapshot_images(target, release, memo)
     required = required_sizes(target, release, images)
     problems = problems + required.get("gaps", [])
     notes = required.get("warnings", []) + required.get("unverified", [])
@@ -2215,8 +2236,8 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
             "regions": release.get("regions", []), "images": images, "checks": stages, "operations": operation_statuses(db, release),
             "can_run_qa": bool(target.get("qa_command")),
             "next": blocked or "対象版のストア状態を照会してください。",
-            **testing_section(db, target, release)}
-    return attach_workflow(db, target, release, state, keys), keys
+            **testing_section(db, target, release, memo=memo)}
+    return attach_workflow(db, target, release, state, keys, memo=memo), keys
 
 
 def expand(argv, release):
@@ -2523,7 +2544,7 @@ def signing_gaps(output):
 def list_releases(db, folder=None):
     registered = []
     rules = None
-    memo = {}
+    memo = {"images": {}}
     releases = [json.loads(row["data"]) for row in db.execute(
         "SELECT data FROM releases WHERE COALESCE(json_extract(data,'$.archived'),0)=0 ORDER BY id")]
     used = {release["app"] for release in releases}
@@ -2548,7 +2569,7 @@ def list_releases(db, folder=None):
                      "regions": release.get("regions", []), "next": str(exc), "checks": [], "images": []}
             target = profile["targets"].get(release["platform"]) if profile else None
             if target:
-                state.update(incomplete_snapshot(db, target, release, str(exc)))
+                state.update(incomplete_snapshot(db, target, release, str(exc), memo=memo))
                 state["console"] = STORES[release["platform"]][1]
         if events := capture_history(db, release, limit=VIEW_HISTORY):
             state["capture_history"] = events
@@ -2587,7 +2608,7 @@ def require_ready(state, excluded=()):
         raise Blocked("対象版の必須項目が残っています。先に済ませる点検: " + "、".join(names) + "。済ませてから、もう一度進めてください。", state)
 
 
-def linked_test_statuses(db, target, release):
+def linked_test_statuses(db, target, release, *, memo=None):
     if release["platform"] != "android" or release["track"] != "production":
         return []
     prefix = "/".join(release[name] for name in ("app", "platform", "version", "build")) + "/"
@@ -2596,7 +2617,7 @@ def linked_test_statuses(db, target, release):
     for row in rows:
         sibling = json.loads(row["data"])
         if scope := testing_scope(target, sibling):
-            tests.append(testing_status(db, target, sibling, scope))
+            tests.append(testing_status(db, target, sibling, scope, memo=memo))
     return tests
 
 
@@ -3820,6 +3841,10 @@ def execute(folder, db, args, *, already_locked=False):
     if command == "migrate":
         return {"imported": migrate(db, folder / "delivery-workspace.json")}
     if command == "list":
+        if getattr(args, "has_releases", False):
+            # 初回案内の判定だけ。案件の点検、下書きの取得、旧Mac案件の取り込みは本画面の一覧で行う。
+            row = db.execute("SELECT 1 FROM releases WHERE COALESCE(json_extract(data,'$.archived'),0)=0 LIMIT 1").fetchone()
+            return {"has_releases": row is not None}
         drafts = open_start_drafts(db)
         drafts = {"start_drafts": drafts} if drafts else {}
         if warned := ledger_backup.warning(folder):
