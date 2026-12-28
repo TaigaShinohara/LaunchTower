@@ -14,11 +14,23 @@ struct SimpleStatusChecks {
         let restored = DeliveryPractice(rawValue: DeliveryPractice.held.rawValue)
         expect(restored?.next == .corrected && restored?.next.next.display.kind == .done, "practice: resume and recheck")
         expect(DeliveryPractice.finished.next == .check, "practice: restart")
+        expect(DeliveryPractice.check.entryTitle == "架空のアプリで試す", "practice: first visit")
+        let payload = FlightProgress.Part(id: "payload", status: "pending", passed: 0, total: 1)
+        expect(FlightProgress.spoken([payload], names: DeliveryPractice.partNames) == "残り1分野、掲載画像"
+               && FlightProgress.spoken([payload]) == "残り1分野、説明と申告", "practice: only the picture is checked")
+        for phase in [DeliveryPractice.decide, .held, .corrected] {
+            expect(phase.entryTitle == "練習を再開する" && !phase.canAddApp, "practice: resume without starting a real app")
+        }
+        expect(!DeliveryPractice.check.canAddApp && restored?.display.attention != nil,
+               "practice: a held problem is still open")
+        expect(DeliveryPractice.finished.canAddApp && DeliveryPractice.finished.display.detail?.contains("実機") == true,
+               "practice: one picture checked, other work still open")
         checkWorkingTitles()
         checkConcerns()
         checkFirstLine()
         checkWorking()
         checkTurnAndWaiting()
+        checkResumedPhase()
         checkDone()
         checkLastResult()
         try checkAsk()
@@ -50,10 +62,10 @@ struct SimpleStatusChecks {
                         step: SimpleStatus.Step? = step(), fallback: String? = nil, launched: Bool = false,
                         phase: String? = "test", last: SimpleStatus.Last = .none,
                         handed: SimpleStatus.Handed? = nil, stage: SimpleStatus.Stage? = nil, store: String? = nil,
-                        storeOpened: Bool = false) -> SimpleStatus.Display {
+                        storeOpened: Bool = false, openAfterLaunch: Bool = false) -> SimpleStatus.Display {
         SimpleStatus.display(release: release, busy: busy, running: running, askIntake: askIntake, step: step,
                              fallback: fallback, launched: launched, phase: phase, last: last, handed: handed, stage: stage,
-                             store: store, storeOpened: storeOpened)
+                             store: store, storeOpened: storeOpened, openAfterLaunch: openAfterLaunch)
     }
 
     /// 作業中の言葉は短い「〜中」。配信エンジンのコマンド名や引数は出さない。
@@ -142,6 +154,26 @@ struct SimpleStatusChecks {
                                        reason: "審査中です。", resumeWhen: "審査が終わると、次へ進めます。"))
         expect(store == SimpleStatus.Display(kind: .waiting, title: "審査の結果を待つ", detail: "審査が終わると、次へ進めます。",
                                              attention: nil, note: nil, locked: false), "waiting: the store's turn")
+        expect(SimpleStatus.turnWord(store) == "ストアの番", "waiting: only a store wait offers monitoring")
+
+        let task = "確認する操作は 保存、再起動 です。"
+        let instructions = "操作ごとの結果を記録する。"
+        var test = step("対象端末での操作確認 · Phone", state: "waiting", category: "device_wait",
+                        reason: task, resumeWhen: instructions, code: "qa")
+        let tester = display(step: test)
+        expect(tester.kind == .turn && SimpleStatus.turnWord(tester) == "テスターの番"
+               && tester.detail == task + "\n" + instructions && tester.attention == nil,
+               "tester: the named operations stay visible without enabling the store watch")
+        test = step(state: "blocked", category: nil, reason: task, resumeWhen: instructions, code: "qa")
+        test.owner = "tester"
+        let old = display(step: test)
+        expect(SimpleStatus.turnWord(old) == "テスターの番" && old.attention == task && old.detail == instructions,
+               "tester: an older reply has an owner but no category, and the reason is said once")
+        let failed = display(step: test, last: .init(message: "読み取り失敗", failed: true))
+        expect(failed.attention == "読み取り失敗" && failed.detail?.contains(task) == true,
+               "tester: a newer failure does not hide the next operation")
+        expect(SimpleStatus.turnWord(display(step: step(code: "qa"))) == "あなたの番",
+               "tester: a runnable automated QA command is not a tester's turn")
 
         let intake = display(askIntake: true, step: nil)
         expect(intake.kind == .turn && intake.title == "最初の質問に答える", "turn: the first questions")
@@ -168,7 +200,7 @@ struct SimpleStatusChecks {
         let recheck = display(step: step("予定地域での入手を確認", state: "ready", category: "owner_action", code: "publication"),
                               launched: true, phase: "production")
         expect(recheck == SimpleStatus.Display(kind: .done, title: "打ち上げ成功", detail: "公開を確認しました。", attention: nil,
-                                               note: SimpleStatus.launchedOpenNote, locked: false),
+                                               note: nil, locked: false, publicationNote: SimpleStatus.launchedOpenNote),
                "done: a confirmed publication stays a success, and what is open again is a note")
         let recheckFailed = display(step: step(state: "blocked", code: "store_build"), launched: true, phase: "production",
                                     last: SimpleStatus.Last(message: "公開を確認できませんでした。", failed: true))
@@ -176,7 +208,12 @@ struct SimpleStatusChecks {
                "done: a failed recheck is the reason under the success")
         let recheckResult = display(step: step(state: "ready"), launched: true, phase: "production",
                                     last: SimpleStatus.Last(message: "ストアを読み取りました。", failed: false))
-        expect(recheckResult.note == "ストアを読み取りました。", "done: the last result comes before the standing note")
+        expect(recheckResult.note == "ストアを読み取りました。" && recheckResult.publicationNote == SimpleStatus.launchedOpenNote,
+               "done: the last result does not hide an open check")
+        let stale = display(step: step(state: "complete"), launched: true, phase: "production",
+                            last: .init(message: "読み取れません。", failed: true), openAfterLaunch: true)
+        expect(stale.publicationNote == SimpleStatus.launchedOpenNote && stale.attention == "読み取れません。"
+               && stale.title == launched.title && launched.publicationNote == nil, "done: a stale part and a failed read coexist")
         // テストの工程では、打ち上げの言葉にしない。最初の質問と作業中は、打ち上げ成功より先。
         let testPhase = display(step: step(state: "ready"), launched: true, phase: "test")
         expect(testPhase.kind == .turn && testPhase.title == "ビルドを作る", "done: a test phase with work left is not a launch")
@@ -204,7 +241,38 @@ struct SimpleStatusChecks {
         expect(doneNote.kind == .done && doneNote.note == "公開を確認しました", "last: a finished version keeps the note")
     }
 
-    /// AIアシスタントに頼める作業。最初は頼むか自分でやるかを選び、どちらかを押した後は「できた」が主ボタンになる。
+    static func checkResumedPhase() {
+        let both = ["test", "production"]
+        for (current, other) in [("production", "test"), ("test", "production")] {
+            expect(SimpleStatus.phase(simple: true, selected: other, defaultPhase: current, available: both) == current,
+                   "phase: opening the list or a notification follows the engine")
+            expect(SimpleStatus.phase(simple: false, selected: other, defaultPhase: current, available: both) == other,
+                   "phase: a manual choice in details still works")
+            expect(SimpleStatus.phase(simple: false, selected: other, defaultPhase: current, available: both, linked: current) == current,
+                   "phase: a linked record or task temporarily takes precedence over the saved selection")
+            expect(SimpleStatus.phase(simple: true, selected: other, defaultPhase: current, available: both, linked: other) == current,
+                   "phase: returning to the simple screen ignores the old link")
+            expect(SimpleStatus.phase(simple: false, selected: other, defaultPhase: current, available: [current]) == current,
+                   "phase: a removed phase is no longer selected")
+        }
+        func target(_ phase: String, _ stage: String, count: Int? = nil, launched: Bool = false, open: Bool = false) -> String? {
+            SimpleStatus.publicationDetails(phase: phase, stage: stage, beforePublish: count, launched: launched,
+                                            openAfterLaunch: open)
+        }
+        expect(target("production", "publish", count: 2) == "section-checks"
+               && target("production", "prepare", launched: true, open: true) == "section-checks",
+               "phase: unresolved checks before or after launch lead to the production checks")
+        expect(target("production", "publish", launched: true) == "section-next"
+               && target("production", "review") == "section-next",
+               "phase: the current review or publication status remains visible")
+        expect(target("production", "prepare") == nil && target("test", "test") == nil,
+               "phase: a regular details switch restores the manual choice")
+        expect(SimpleStatus.phase(simple: true, selected: nil, defaultPhase: nil, available: ["test"]) == "test"
+               && SimpleStatus.phase(simple: true, selected: nil, defaultPhase: nil, available: both) == nil,
+               "phase: an older response with one phase is unambiguous")
+    }
+
+    /// AIアシスタントに頼める作業。コピーは依頼、受領は合格の証拠にならない。
     static func checkAsk() throws {
         func labels(_ buttons: [SimpleStatus.AskButton]) -> [String] {
             buttons.map { "\($0.action.rawValue):\($0.label):\($0.main ? "main" : "quiet")" }
@@ -219,7 +287,8 @@ struct SimpleStatusChecks {
                == ["copy:頼む文面をコピー:main", "open:自分で書く:quiet"], "ask: copy the request, or do it yourself")
 
         let copied = display(step: listing, handed: .copied)
-        expect(copied.note == SimpleStatus.copiedNote && copied.attention == nil, "ask: copying is answered at once")
+        expect(copied.note == SimpleStatus.copiedNote && copied.note?.contains("ほかの操作") == true && copied.attention == nil,
+               "ask: copying is answered at once and the person can find the separate request action")
         expect(labels(SimpleStatus.askButtons(both, code: "metadata", title: "ストアの紹介文", handed: .copied))
                == ["done:紹介文ができた:main", "copy:もう一度コピー:quiet"], "ask: after copying, done is the main button")
         let opened = display(step: listing, handed: .opened)
@@ -264,8 +333,26 @@ struct SimpleStatusChecks {
                              handed: .copied)
         expect(unread.note == "このバージョンの再点検の結果を確認できませんでした。", "ask: a result comes before the note of what was pressed")
         let arranged = display(step: listing, handed: .arranged)
-        expect(arranged.note == SimpleStatus.arrangedNote && arranged.note?.contains("「ほかの操作」の「成果を受け取った」") == true,
-               "ask: after arranging, the note names where receiving is recorded")
+        expect(arranged.kind == .turn && arranged.title == "成果を待っています"
+               && SimpleStatus.turnWord(arranged) == "外部に依頼済み" && SimpleStatus.turnWord(copied) == "あなたの番・AIに頼めます",
+               "ask: only a recorded request waits for the external result, without watching the store")
+        expect(labels(SimpleStatus.askButtons(both, code: "metadata", title: "紹介文", handed: .arranged))
+               == ["receive:成果を受け取った:main", "copy:もう一度コピー:quiet", "open:フォルダを開く:quiet"],
+               "ask: recording receipt is the single main action while waiting")
+        let received = display(step: listing, handed: .received)
+        expect(received.kind == .turn && SimpleStatus.turnWord(received) == "あなたの番"
+               && received.title.contains("再点検") && received.detail?.contains("ストアには何も送りません") == true,
+               "ask: receipt returns the turn and does not claim the check passed")
+        for via in [SimpleStatus.Handed.received, .checked] {
+            let primary = SimpleStatus.askButtons(both, code: "metadata", title: "紹介文", handed: via).filter(\.main)
+            expect(labels(primary) == ["done:このバージョンを再点検:main"], "ask: after receipt the check is primary")
+        }
+        for via in [SimpleStatus.Handed.arranged, .received, .checked] {
+            let original = display(step: listing, handed: via)
+            let retry = display(step: listing, last: .init(message: "操作に失敗しました。", failed: true), handed: via)
+            expect(retry.attention == "操作に失敗しました。" && original.title == retry.title && original.detail == retry.detail
+                   && SimpleStatus.turnWord(original) == SimpleStatus.turnWord(retry), "ask: a failure keeps the handoff context")
+        }
         // 始めなかった文は1行目に置かれるので、シンプル表示に出る。
         let dropped = display(step: listing, last: SimpleStatus.Last(message: "開始していません。\n自動でできるところまで進めました。", failed: false))
         expect(dropped.note == "開始していません。", "last: only the first line is shown, so what must be read comes first")
@@ -300,7 +387,7 @@ struct SimpleStatusChecks {
         expect(folder == folderOnly, "ask: decodes a folder alone")
     }
 
-    /// 続けて行う作業の途中では、いまの部分の言葉を出す。配信エンジンが知らせた名前（`launchtower.STAGES`）を使う。
+    /// 開き直したとき・依頼文をもう一度コピーしたときも、記録した段階に戻る。
     static func checkHandoffs() {
         let a = String(repeating: "a", count: 64)
         let b = String(repeating: "b", count: 64)
@@ -311,7 +398,13 @@ struct SimpleStatusChecks {
             let reopened = SimpleStatus.Handoffs(data)
             expect(reopened.state(a) == status && reopened.state(b) == .console, "handoff: independent after reopening")
             expect(reopened.state(String(repeating: "c", count: 64)) == nil, "handoff: changed inputs never match")
+            for action in [SimpleStatus.Handed.copied, .opened] {
+                data = SimpleStatus.Handoffs(data).saving(action, for: a)
+                expect(SimpleStatus.Handoffs(data).state(a) == status, "handoff: reviewing inputs preserves \(status)")
+            }
         }
+        data = SimpleStatus.Handoffs(data).saving(.arranged, for: a)
+        expect(SimpleStatus.Handoffs(data).state(a) == .arranged, "handoff: a new explicit request can follow a recheck")
         let rejected = SimpleStatus.Handoffs(data).saving(.opened, for: "private text")
         expect(!String(decoding: rejected, as: UTF8.self).contains("private text"), "handoff: only opaque keys persist")
     }
@@ -507,11 +600,11 @@ struct SimpleStatusChecks {
             [Part(id: "airframe", status: build, passed: passed, total: 3), Part(id: "payload", status: "waiting", passed: 0, total: 2),
              Part(id: "control", status: "none", passed: 0, total: 0), Part(id: "trial", status: trial, passed: 0, total: 1)]
         }
-        expect(FlightProgress.remaining(parts("waiting", "waiting")) == "残り3つ"
-               && FlightProgress.remaining(parts("complete", "waiting")) == "残り2つ"
+        expect(FlightProgress.remaining(parts("waiting", "waiting")) == "残り3分野"
+               && FlightProgress.remaining(parts("complete", "waiting")) == "残り2分野"
                && FlightProgress.remaining([Part(id: "airframe", status: "complete", passed: 1, total: 1)]) == nil,
                "progress: parts that do not apply are not counted")
-        expect(FlightProgress.spoken(parts("complete", "waiting")) == "残り2つ、説明と申告、実機"
+        expect(FlightProgress.spoken(parts("complete", "waiting")) == "残り2分野、説明と申告、実機"
                && FlightProgress.spoken([]) == "点検はこれからです", "progress: spoken as a number and names")
 
         func shot(_ state: String, _ list: [Part]) -> FlightProgress.Snapshot { .init(state: state, label: state, parts: list) }
@@ -523,6 +616,22 @@ struct SimpleStatusChecks {
         expect(FlightProgress.change(from: built, to: first) == "ビルドは、確かめ直しになりました", "change: going back is said too")
         expect(FlightProgress.change(from: first, to: shot("preparing", parts("waiting", "waiting", passed: 2))) == "確認が2つ済みました",
                "change: smaller steps are counted")
+        let full = shot("countdown", parts("complete", "complete", passed: 3))
+        let reopened = shot("reviewing", parts("waiting", "complete", passed: 2))
+        expect(FlightProgress.change(from: full, to: reopened) == "ビルドは、確かめ直しになりました",
+               "change: reopening a check during review is not a second review")
+        expect(FlightProgress.change(from: reopened, to: full) == "ビルドがそろいました",
+               "change: rechecking a part does not restart review")
+        let partial = shot("preparing", parts("partial", "waiting", passed: 2))
+        let swapped = shot("hold", [Part(id: "airframe", status: "blocked", passed: 1, total: 3),
+                                    Part(id: "trial", status: "complete", passed: 1, total: 1)])
+        expect(FlightProgress.change(from: partial, to: swapped) == "ビルドの確認済みの項目が減りました",
+               "change: a new success cannot cancel a regression in another part")
+        let legacy = try JSONDecoder().decode(FlightProgress.Snapshot.self,
+            from: Data(#"{"state":"preparing","label":"preparing","done":[],"passed":2}"#.utf8))
+        expect(FlightProgress.change(from: legacy, to: partial) == nil &&
+               FlightProgress.change(from: legacy, to: first) == "確認済みの項目が減りました",
+               "change: old snapshots still give an honest aggregate")
         expect(FlightProgress.change(from: built, to: shot("launched", built.done.map { Part(id: $0, status: "complete", passed: 0, total: 0) }))
                == "公開を確認しました", "change: the store's answer comes first")
 
@@ -605,6 +714,9 @@ struct SimpleStatusChecks {
             try String(contentsOf: desktop.appendingPathComponent(path), encoding: .utf8)
         }
         let screen = try read("Sources/SharedDeliveryView.swift")
+        expect(screen.contains("SimpleStatus.phase(simple: simple, selected: selectedPhase, defaultPhase: $0.default_phase")
+               && screen.contains("owner: next.owner, ask: ask"),
+               "screen: use the phase selector and preserve the engine's owner")
         expect(screen.contains("@AppStorage(\"simpleStatus\") private var simple = true"),
                "screen: simple view is the default and the choice is remembered")
         expect(screen.contains("SimpleStatus.display(") && screen.contains("primaryButton(release, phase: phase, step: step, quiet:"),
@@ -615,6 +727,9 @@ struct SimpleStatusChecks {
         expect(screen.contains("SimpleStatus.askButtons("), "screen: the request buttons come from the model")
         if let start = screen.range(of: "private func runAsk("), let end = screen.range(of: "\n    }\n", range: start.upperBound..<screen.endIndex) {
             let body = String(screen[start.lowerBound..<end.upperBound])
+            expect(body.contains("case .receive:") && body.contains("handoffData = handoffs.saving(.received, for: key)")
+                   && screen.contains("via == .copied || via == .received || via == .checked"),
+                   "screen: recording receipt changes a local state and a new request needs an explicit action")
             expect(body.contains("recheck(release, code: code, key: key)") && screen.contains("perform([\"prepare\", release.id], inlineReview: false, handoff:"), "screen: done runs the local checks again")
             for forbidden in ["toStore: true", "perform(", "\"submit\"", "\"publish\"", "--to-store"] {
                 expect(!body.contains(forbidden), "screen: a request button sends nothing to a store (\(forbidden))")
@@ -634,6 +749,14 @@ struct SimpleStatusChecks {
             return String(screen[from.lowerBound..<to.upperBound])
         }
         let sending = ["toStore: true", "\"submit\"", "\"publish\"", "--to-store", "--approve", "--use-approval", "--submit", "--run"]
+        let details = body(of: "private func openTaskDetails(")
+        expect(details?.contains("linkedPhase = phase") == true && details?.contains("selectedPhase =") == false
+               && details?.contains("UserDefaults") == false && screen.contains("linked: linkedPhase")
+               && screen.contains("if enabled { linkedPhase = nil; jump = Jump() }")
+               && screen.contains("if let publication { openTaskDetails(phase: phase, target: publication) }")
+               && screen.contains("openTaskDetails(phase: phase, target: \"section-test\")")
+               && screen.contains("openTaskDetails(phase: phase, target: \"section-tasks\", step: step.id)"),
+               "screen: opening a specific record or task follows that phase without overwriting the preference")
         if let answer = body(of: "private func answer(") {
             expect(answer.contains("[\"start\", \"--app\", SimpleStatus.app(of: release.id), \"--missing\", \"--answers-json\","),
                    "screen: an answer is saved the way the later questions are, and never changes a decided value")

@@ -13,6 +13,10 @@ struct ReleaseListChecks {
         check(queue.filter { $0 == .mine }.count == 2, "未手配の1件と本人承認の1件を取り出す")
         check(ReleaseTurn(code: "test_complete", owner: "none", state: "complete", category: nil, arranged: false) == .done,
               "完了した版を要対応に数えない")
+        check(ReleaseTurn(code: "test_complete", owner: "none", state: "complete", category: nil, arranged: false, heldQA: 1) == .deferred
+              && ReleaseTone(flightState: "recorded", label: "保留を記録") != .tested, "実機の保留を済んだ欄に入れない")
+        check(ReleaseTurn(code: "approval", owner: "owner", state: "waiting", category: nil, arranged: false, heldQA: 1) == .mine,
+              "追加の実機確認を保留しても本番の本人承認を隠さない")
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("release-list-\(UUID().uuidString)")
         defer { try? manager.removeItem(at: root) }

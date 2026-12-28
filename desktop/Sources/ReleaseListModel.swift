@@ -10,8 +10,8 @@ enum ReleaseTone: Equatable {
         case "hold": .hold
         case _ where label.contains("要対応"): .attention
         case "go": .approval
-        case "countdown", "reviewing", "confirming": .waiting
-        case "hopped", "recorded": .tested
+        case "countdown", "reviewing", "confirming", "recorded": .waiting
+        case "hopped": .tested
         default: .preparing
         }
     }
@@ -283,19 +283,22 @@ enum AppIconFinder {
 
 /// 依頼文を作っただけでは他の人の番にならない。承認と公開は常に版ごとの本人判断。
 enum ReleaseTurn: Equatable, CaseIterable {
-    case mine, elsewhere, done
+    case mine, elsewhere, deferred, done
 
     /// 一覧の見出し。
     var heading: String {
         switch self {
         case .mine: "あなたの番"
         case .elsewhere: "待っている"
+        case .deferred: "実機の確認を保留中"
         case .done: "済んだ"
         }
     }
 
-    init(code: String, owner: String, state: String, category: String?, arranged: Bool) {
-        if state == "complete" { self = .done }
+    init(code: String, owner: String, state: String, category: String?, arranged: Bool, heldQA: Int = 0) {
+        // 記録が終わっていても、実施を保留した操作は完了に含めない。
+        if code == "test_complete" && heldQA > 0 { self = .deferred }
+        else if state == "complete" { self = .done }
         else if ["approval", "play_publish", "play_resubmit"].contains(code) { self = .mine }
         else if arranged || owner == "store" || owner == "tester" || category == "store_wait" { self = .elsewhere }
         else { self = .mine }

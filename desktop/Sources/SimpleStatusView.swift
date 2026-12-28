@@ -14,10 +14,14 @@ struct SimpleStatusView<Action: View>: View {
     let seed: String
     /// 発射台の状況。読み取れないときは nil で、アイコンだけを出す。
     var flight: Flight? = nil
+    /// 練習で画像を見比べる間は、絵の場所を比較用に空ける。未確認の数は常に出す。
+    var compactFlight = false
+    var partNames: [String: String] = [:]
     /// 公開を確認したバージョンの、打ち上げの場面。
     var launch: Launch? = nil
     /// 前に見たときから変わったこと。
     var change: String? = nil
+    var beforePublish: Int? = nil
     /// 閉じてよいかの1文。
     var rest: String? = nil
     let cancelling: Bool
@@ -95,16 +99,21 @@ struct SimpleStatusView<Action: View>: View {
                     .id(launch.key)
                     .launchTowerCheckID("simple-launch")
             } else if let flight {
-                pad(flight, scale: sceneScale(height))
-                FlightParts(flight: flight).launchTowerCheckID("simple-parts")
+                if !compactFlight { pad(flight, scale: sceneScale(height)) }
+                FlightParts(flight: flight, names: partNames).launchTowerCheckID("simple-parts")
                 if let change {
-                    Label("前に見たときから：" + change, systemImage: "arrow.up.forward.circle.fill")
+                    Label("前に見たときから：" + change, systemImage: "clock.arrow.circlepath")
                         .font(.callout).foregroundStyle(Color.launchTower)
                         .multilineTextAlignment(.center)
                         .launchTowerCheckID("simple-change")
                 }
             } else {
                 emblem
+            }
+            if let beforePublish, beforePublish > 0 {
+                Label("審査通過・公開前の点検\(beforePublish)件", systemImage: "checklist")
+                    .font(.callout.weight(.medium))
+                    .launchTowerCheckID("simple-before-publish")
             }
             if let turn = SimpleStatus.turnWord(display) {
                 Label(turn, systemImage: turnSymbol).font(.callout.weight(.medium)).foregroundStyle(turnColor)
@@ -158,6 +167,12 @@ struct SimpleStatusView<Action: View>: View {
                 .padding(.vertical, 6)
                 .readingGlass(radius: 16)
                 .launchTowerCheckID("simple-store-list")
+            }
+            if let publicationNote = display.publicationNote {
+                Label(publicationNote, systemImage: "info.circle")
+                    .font(.callout).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .launchTowerCheckID("simple-publication-note")
             }
             controls.padding(.top, 8)
             if let note = display.note {
@@ -320,12 +335,12 @@ struct NextButtonLook: ViewModifier {
 }
 
 extension DeliveryPractice {
-    /// 練習の発射台。実案件の確認結果には触れない。点検が通ると、説明と画像の部分だけがそろう。
+    /// 練習の発射台。自分で確認したときにだけ掲載画像の部分がそろう。
     var flight: Flight {
         let ready = self == .finished
         return Flight(state: "preparing", label: "", headline: "", reason: "", systems: [
             .init(id: "airframe", title: "機体（ビルド）", status: "complete", passed: 1, total: 1),
-            .init(id: "payload", title: "積み荷（ストアの説明と申告）", status: ready ? "complete" : "pending",
+            .init(id: "payload", title: "積み荷（練習の掲載画像）", status: ready ? "complete" : "pending",
                   passed: ready ? 1 : 0, total: 1),
             .init(id: "control", title: "管制（アカウントと配信条件）", status: "pending", passed: 0, total: 1),
             .init(id: "trial", title: "試験（実機での動作）", status: "pending", passed: 0, total: 1),
@@ -335,6 +350,7 @@ extension DeliveryPractice {
 
 /// 練習の段階だけを専用の設定に保存する。実案件のストア・配信エンジンには接続しない。
 struct DeliveryPracticePane: View {
+    var addApp: () -> Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage("practice.common.v1") private var phase: DeliveryPractice = .check
     @State private var details = false
@@ -347,39 +363,97 @@ struct DeliveryPracticePane: View {
                 Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text("練習の進み具合だけをこのMacに保存します。実際のアプリの変更やストアへの送信はありません。")
-                .font(.callout)
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
             Divider()
             SimpleStatusView(display: phase.display, name: "色メモ（練習）", scope: "Google Play・内部テスト・1.0（ビルド 3）",
-                             icon: nil, seed: "practice", flight: phase.flight, cancelling: false, cancel: nil, back: nil,
+                             icon: nil, seed: "practice", flight: phase.flight, compactFlight: phase.comparesImages,
+                             partNames: DeliveryPractice.partNames,
+                             cancelling: false, cancel: nil, back: nil,
                              openDetails: { details.toggle() }) {
-                VStack(spacing: 10) {
-                    Button(label) { phase = phase.next }
-                        .buttonStyle(.borderedProminent).tint(.launchTowerFill).controlSize(.large)
-                        .launchTowerCheckID("practice-next")
-                    if phase == .decide {
-                        Button("保留して閉じる") { phase = .held; dismiss() }
-                        Text("同じ練習をもう一度開くと続きから再開できます。").font(.caption)
-                    } else if phase == .finished {
-                        Button("練習を終える") { phase = .check; dismiss() }
-                    }
-                }
+                controls(for: phase)
             }
-            if details {
-                Text("掲載文　色でメモを整理\n1枚目　" + ((phase == .corrected || phase == .finished) ? "赤と青のメモ一覧" : "白紙"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("詳細を閉じる") { details = false }
+            .id(phase)
+            .popover(isPresented: $details) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("色メモの掲載情報（練習）").font(.headline)
+                    Text("紹介文　色でメモを整理")
+                    Text(phase == .corrected || phase == .finished ? "1枚目　赤と青のメモ一覧" : "1枚目　白紙")
+                    Button("詳細を閉じる") { details = false }
+                }
+                .padding(20)
             }
         }
         .padding(20)
-        .frame(width: 580, height: 540)
+        .frame(minWidth: 420, idealWidth: 580, maxWidth: 640, minHeight: 400, idealHeight: 540, maxHeight: 640)
     }
 
-    private var label: String {
-        switch phase {
-        case .check: "点検する"
-        case .decide, .held: "メモ一覧の画像に差し替える"
-        case .corrected: "再点検する"
-        case .finished: "もう一度練習する"
+    private func controls(for shown: DeliveryPractice) -> some View {
+        VStack(spacing: 10) {
+            if shown.comparesImages {
+                FittingRow {
+                    PracticeImage(title: shown == .corrected ? "差し替え前" : "現在の1枚目", blank: true)
+                    PracticeImage(title: shown == .corrected ? "新しい1枚目" : "差し替え候補", blank: false)
+                }
+            }
+            if shown.canAddApp {
+                // 明示的に選んだときだけ、練習を閉じた後で登録画面を開く。
+                Button(shown.primaryTitle) {
+                    guard phase == shown else { return }
+                    addApp()
+                    dismiss()
+                }
+                .modifier(NextButtonLook(quiet: false))
+                .launchTowerCheckID("practice-add")
+                Button("もう一度練習する") { phase = .check }
+                    .launchTowerCheckID("practice-again")
+            } else {
+                Button(shown.primaryTitle) {
+                    guard phase == shown else { return }
+                    phase = shown.next
+                }
+                .modifier(NextButtonLook(quiet: false))
+                .launchTowerCheckID("practice-next")
+                if shown == .decide || shown == .held {
+                    Button("保留して閉じる") {
+                        guard phase == shown else { return }
+                        phase = .held
+                        dismiss()
+                    }
+                    .launchTowerCheckID("practice-hold")
+                    Text("「練習を再開する」でここに戻れます。").font(.callout).foregroundStyle(Color.subtle)
+                } else if shown == .corrected {
+                    Button("差し替えをやり直す") { phase = .decide }
+                }
+            }
         }
+    }
+}
+
+/// 白紙と色分けされたメモの見本。色に加えて、文字と形でも区別する。
+private struct PracticeImage: View {
+    let title: String
+    let blank: Bool
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 154
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(title).font(.callout.weight(.medium))
+            VStack(alignment: .leading, spacing: 6) {
+                Label { Text("赤　買い物").foregroundStyle(.black) } icon: {
+                    Image(systemName: "circle.fill").foregroundStyle(.red)
+                }
+                Label { Text("青　読書").foregroundStyle(.black) } icon: {
+                    Image(systemName: "square.fill").foregroundStyle(.blue)
+                }
+            }
+            .font(.body.weight(.medium))
+            .opacity(blank ? 0 : 1)
+            .padding(12)
+            .frame(idealWidth: width, maxWidth: width)
+            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.gray, lineWidth: 1) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title + (blank ? "、白紙" : "、赤の買い物メモと青の読書メモが並ぶ画面"))
     }
 }

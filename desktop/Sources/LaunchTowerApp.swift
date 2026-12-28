@@ -237,7 +237,8 @@ private struct LaunchTowerEntry: View {
     var body: some View {
         Group {
             if showingOnboarding {
-                OnboardingView(store: onboarding) { destination in
+                // 練習はページを送らずに開く。遅れて一覧が読めても、開いた練習を閉じない。
+                OnboardingView(store: onboarding, startedPractice: { guideIsAutomatic = false }) { destination in
                     showingOnboarding = false
                     guideIsAutomatic = false
                     if guideFromMac {

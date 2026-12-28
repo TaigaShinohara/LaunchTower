@@ -18,19 +18,19 @@ enum FlightProgress {
 
     static let words = ["airframe": "ビルド", "payload": "説明と申告", "control": "アカウントと条件", "trial": "実機"]
 
-    /// 済んでいない部分の数と名前。対象外は数えない。全部済んでいれば nil。
+    /// 公開前の個別の点検件数と区別する。対象外は数えない。全部済んでいれば nil。
     static func remaining(_ parts: [Part]) -> String? {
         let open = parts.filter { $0.status != "none" && !$0.done }
-        return open.isEmpty ? nil : "残り\(open.count)つ"
+        return open.isEmpty ? nil : "残り\(open.count)分野"
     }
 
     /// 読み上げ用。数と名前を1文で言う。
-    static func spoken(_ parts: [Part]) -> String {
+    static func spoken(_ parts: [Part], names: [String: String] = [:]) -> String {
         let counted = parts.filter { $0.status != "none" }
         let open = counted.filter { !$0.done }
         guard !counted.isEmpty else { return "点検はこれからです" }
-        guard !open.isEmpty else { return "\(counted.count)つすべて点検済み" }
-        return "残り\(open.count)つ、" + open.map(\.word).joined(separator: "、")
+        guard !open.isEmpty else { return "\(counted.count)分野すべて点検済み" }
+        return "残り\(open.count)分野、" + open.map { names[$0.id] ?? $0.word }.joined(separator: "、")
     }
 
     /// ある時点の発射台。見た記録として保存する。アプリの中身や指摘の文は入れない。
@@ -39,21 +39,40 @@ enum FlightProgress {
         let label: String
         let done: [String]
         let passed: Int
+        /// 古い記録には合計だけがある。対象外になった系統は再確認として扱わない。
+        let passedByPart: [String: Int]?
 
         init(state: String, label: String, parts: [Part]) {
             self.state = state
             self.label = label
             done = parts.filter(\.done).map(\.id)
             passed = parts.reduce(0) { $0 + $1.passed }
+            passedByPart = Dictionary(parts.filter { $0.status != "none" }.map { ($0.id, $0.passed) },
+                                      uniquingKeysWith: { _, latest in latest })
         }
     }
 
     /// 前に見たときから変わったこと。変わっていなければ nil。悪くなったことも隠さない。
     static func change(from old: Snapshot?, to new: Snapshot) -> String? {
         guard let old, old != new else { return nil }
-        if old.state != new.state { return state(old, new) }
-        let lost = old.done.filter { !new.done.contains($0) }
+        let lost = old.done.filter { id in
+            !new.done.contains(id) && (new.passedByPart == nil || new.passedByPart?[id] != nil)
+        }
         if !lost.isEmpty { return names(lost) + "は、確かめ直しになりました" }
+        // 途中の確認が減った場合、別の系統が進んで合計が同じでも知らせる。
+        if let before = old.passedByPart, let after = new.passedByPart {
+            let fewer = after.keys.filter { id in
+                !new.done.contains(id) && after[id, default: 0] < before[id, default: 0]
+            }.sorted()
+            if !fewer.isEmpty { return names(fewer) + "の確認済みの項目が減りました" }
+        } else if new.passed < old.passed {
+            return "確認済みの項目が減りました"
+        }
+        // 点検の増減だけで審査が始まったようには見せない。
+        let review = ["reviewing", "countdown"]
+        if old.state != new.state && !(review.contains(old.state) && review.contains(new.state)) {
+            return state(old, new)
+        }
         let gained = new.done.filter { !old.done.contains($0) }
         if !gained.isEmpty { return names(gained) + "がそろいました" }
         return new.passed > old.passed ? "確認が\(new.passed - old.passed)つ済みました" : nil

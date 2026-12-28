@@ -445,8 +445,9 @@ struct StartGuidePane: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("ロケットが発射台に立ちました").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     let name = report.confirmation?.first { $0.title.hasPrefix("アプリ名") }?.value ?? "アプリ"
-                    Text("\(name)を預かりました。点検はもう始まっています。")
-                    Text("終わると、あなたがすることが1つだけ出ます。待たずに閉じて大丈夫です。").foregroundStyle(Color.subtle)
+                    Text("「\(name)」をこのMacに追加しました。")
+                    Text("追加したバージョンが一覧に表示されると、点検とビルドを自動で始めます。発射台で進み具合と次の作業を確認できます。")
+                        .foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -615,6 +616,7 @@ struct StartGuidePane: View {
         case "in_progress" where report.round?.questions.contains(where: { $0.key == "repo" }) == true:
             Button("アプリのフォルダを選ぶ…") { chooseFolder() }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy)
+                .launchTowerCheckID("guide-folder")
         case "in_progress":
             // 押せない理由を黙らせない。答えが1つもないときは、何をすれば進めるかを書く。
             if !busy && encodedAnswers() == "{}" {

@@ -290,6 +290,43 @@ struct SharedDeliveryUIChecks {
         try await checkSimpleQuestion(window, workspace: workspace)
         try await checkSimpleStore(window, workspace: workspace)
         try await checkSimpleReview(window, workspace: workspace)
+        try await checkPractice(window, workspace: workspace)
+    }
+
+    /// 一覧が空のときに練習を中断。画面を作り直し、明示的に選んだときだけ追加画面に移る。
+    private static func checkPractice(_ window: NSWindow, workspace: URL) async throws {
+        let empty = workspace.appendingPathComponent("list-fault.json")
+        let key = "practice.common.v1"
+        let defaults = UserDefaults.standard
+        let previous = defaults.string(forKey: key)
+        defer {
+            defaults.set(previous, forKey: key)
+            try? FileManager.default.removeItem(at: empty)
+        }
+        defaults.removeObject(forKey: key)
+        try Data(#"{"releases":[],"legacy":[]}"#.utf8).write(to: empty)
+        show(window, workspace: workspace)
+        try await click("practice-open", in: window)
+        try await click("practice-next", in: window)
+        try await click("practice-hold", in: window)
+        try await waitForSheetToClose(window)
+        guard defaults.string(forKey: key) == DeliveryPractice.held.rawValue else {
+            throw Failure(description: "保留した画像の確認に戻れません")
+        }
+        show(window, workspace: workspace)
+        try await click("practice-open", in: window)
+        try await visible("simple-attention")
+        try await capture(window.attachedSheet ?? window, workspace: workspace, name: "practice-held")
+        try await click("practice-next", in: window)
+        guard defaults.string(forKey: key) == DeliveryPractice.corrected.rawValue,
+              DeliveryCheckAnchor.views["practice-add"] == nil else {
+            throw Failure(description: "差し替えだけで確認済みになりました")
+        }
+        try await click("practice-next", in: window)
+        try await click("practice-add", in: window)
+        _ = try await anchor("guide-folder")
+        try await closeSheet(window)
+        try await visible("list-empty")
     }
 
     /// 実際のローカル確認票と合成したストア応答を組み合わせ、承認の対象と引数を照合する。
@@ -442,16 +479,25 @@ struct SharedDeliveryUIChecks {
         try? manager.removeItem(at: live)
         var document = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as! [String: Any]
         var next = document["next"] as! [String: Any]
-        next["handoff_key"] = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+        let key = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+        let saved = UserDefaults.standard.data(forKey: "handoffStates.v1")
+        next["handoff_key"] = key
+        next["before_publish"] = 2
+        document["phase"] = "production"
+        document["current"] = "publish"
+        document["stages"] = [["key": "publish", "title": "公開", "state": "attention", "owner": "operator"]]
         document["next"] = next
         try JSONSerialization.data(withJSONObject: document).write(to: live)
         defer {
+            UserDefaults.standard.set(saved, forKey: "handoffStates.v1")
             try? manager.removeItem(at: live)
             try? manager.removeItem(at: answer)
         }
         show(window, workspace: workspace)
+        try await click("release-\(ios)", in: window)
         _ = try await anchor("simple-ask-copy")
         _ = try await anchor("simple-ask-open")
+        try await visible("simple-before-publish")
         guard DeliveryCheckAnchor.views["simple-ask-done"] == nil else {
             throw Failure(description: "頼む前から「できた」が出ています")
         }
@@ -464,17 +510,35 @@ struct SharedDeliveryUIChecks {
         try await gone("simple-ask-open")
         try await capture(window, workspace: workspace, name: "simple-ask-copied")
 
+        // 外部に依頼した状態から再開する。再コピーと受領の記録では作業を起動しない。
+        let arranged = SimpleStatus.Handoffs(saved ?? Data()).saving(.arranged, for: key)
+        UserDefaults.standard.set(arranged, forKey: "handoffStates.v1")
+        // 擬似応答がある間だけ、テスト用エンジンが prepare と go の呼び出しを記録する。
         try Data(#"""
         {"go":{"state":"in_progress","app":"fixture","releases":[],"left":{"person":[],"agent":[],"store":[]},"next":""}}
         """#.utf8).write(to: answer)
+        show(window, workspace: workspace)
+        try await click("release-\(ios)", in: window)
+        _ = try await anchor("simple-ask-receive")
+        let previous = calls()
+        try await click("simple-ask-copy", in: window)
+        try await gone("simple-ask-done")
+        try await click("simple-ask-receive", in: window)
+        _ = try await anchor("simple-ask-done")
+        let received = SimpleStatus.Handoffs(UserDefaults.standard.data(forKey: "handoffStates.v1") ?? Data())
+        guard calls() == previous, received.state(key) == .received else {
+            throw Failure(description: "再コピーと受領だけで作業が始まったか、受領の記録が残っていません")
+        }
         let before = calls().count
         try await click("simple-ask-done", in: window)
         for _ in 0..<100 where calls().count == before { try await Task.sleep(for: .milliseconds(100)) }
-        guard let sent = calls().dropFirst(before).first, sent.count == 2, sent[0] == "prepare" else {
+        _ = try await anchor("delivery-idle")
+        guard Array(calls().dropFirst(before)) == [["prepare", ios]] else {
             throw Failure(description: "「できた」で、点検のやり直し以外が呼ばれたか、何も呼ばれていません")
         }
-        // 終わると、頼む前のボタンに戻る。
+        // 合成した点検結果に掲載原稿の項目がない。受領済みのまま再試行できる。
         _ = try await anchor("simple-ask-copy")
+        _ = try await anchor("simple-ask-done")
     }
 
     private static func checkManualRecheck(_ window: NSWindow, workspace: URL) async throws {
