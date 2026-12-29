@@ -435,7 +435,7 @@ struct SimpleStatusChecks {
         // 審査に提出する呼び出しの前の知らせは、保存済みの承認の確認。送ったとは言わない。
         let approval = SimpleStatus.workingTitle(["resume", ios, "--run", "--store", "--submit"], stage: stage("approval", ios), release: ios)
         expect(approval == "承認を確認中" && !approval.contains("提出") && !approval.contains("送"), "stage: checking an approval is not a submission")
-        for name in ["store", "device", "build_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa", "local_draft",
+        for name in ["release_checks", "update_diff", "store", "device", "build_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa", "local_draft",
                      "publication", "upload_build", "apple_draft", "review_draft", "play_edit", "approval"] {
             let title = SimpleStatus.stageTitle(name) ?? ""
             expect(!title.isEmpty && title.count <= 12 && !title.contains(name) && !title.contains("%"), "stage: \(name) has a short word")
