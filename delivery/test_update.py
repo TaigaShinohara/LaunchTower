@@ -442,6 +442,9 @@ class UpdateTests(unittest.TestCase):
                 self.assertNotIn("example.com", str(refused.exception))
 
     # P3-D: what was typed is checked before anything is recorded, so a refused Play reading leaves the steps as they were.
+    # Compare ledger effects under the same host conditions. A concurrent build can stop between these reads.
+    @patch("preflight.running_build_problem", new=lambda: None)
+    @patch("preflight.memory_problem", new=lambda: None)
     def test_a_play_reading_refused_for_what_was_typed_leaves_no_failed_reading(self):
         (self.repo / "android").mkdir()
         play = self.adopt(name="Play Bar", platform="android", version="1.0", published_version="0.9", store_id=None,
