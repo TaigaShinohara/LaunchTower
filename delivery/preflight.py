@@ -263,7 +263,9 @@ def auth_checks(target, release):
                                   "App Store ConnectのAPIキーが見つかりました。Launch Towerが実行のたびにトークンを発行します"
                                   "(鍵は外部へ送らず、記録もしません)。対象アプリを照会して読み取り権限を確認してください。")
         else:
-            authentication["message"] = apple_screen.KEY_ADVICE + (
+            # Preserve the Finder/Dock explanation when a configured reference is unavailable.
+            advice = authentication["message"] + " " if reference else ""
+            authentication["message"] = advice + apple_screen.KEY_ADVICE + (
                 f" {appleauth.KEY_ID_ENV}・{appleauth.ISSUER_ENV}・{appleauth.KEY_CONTENT_ENV} を環境変数で渡す"
                 f"(例 op run)か、APIキー(AuthKey_<キーID>.p8)を {appleauth.KEY_PATH_ENV} で指定すると、認証ランナーなしで実行できます。")
     result = [authentication]

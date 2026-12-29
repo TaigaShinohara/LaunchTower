@@ -2849,7 +2849,7 @@ struct SharedDeliveryView: View {
             }
             if let plan = release.apple_screen {
                 if plan.preferred == "screen" && !plan.active && release.checks?.contains(where: { $0.name == "artifact" && $0.state != "pass" }) == true {
-                    Text("APIキーが未設定です。本人がキーを用意してAPIで進める方法を優先します。キーなしでも下の手順で進められます。")
+                    Text("この実行環境ではAPIキーを確認できません。本人がキーを用意してAPIで進める方法を優先します。キーなしでも下の手順で進められます。")
                 }
                 AppleReadbackForm(release: release, plan: plan, busy: busy,
                                   open: { openPacket(release, action: "submit") }, perform: { perform($0) })

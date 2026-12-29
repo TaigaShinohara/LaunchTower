@@ -8,7 +8,7 @@ from requirements import console_source
 from workflow import REVIEW_APPROVED, REVIEW_WAIT, PUBLISHED
 
 OPERATIONS = ("upload", "draft", "build_selection", "submission")
-KEY_ADVICE = ("APIキーは未設定です。本人がキーを用意してAPIで進める方法を優先します。"
+KEY_ADVICE = ("この実行環境ではAPIキーを確認できません。本人がキーを用意してAPIで進める方法を優先します。"
               "キーがなくても、TransporterとApp Store Connectで進め、読み戻した結果をここに記録できます。")
 GUIDE = [
     "登録先と署名済みファイルを照合。本人がサインイン・利用許諾を済ませ、未送信の場合だけTransporterで投入。"
