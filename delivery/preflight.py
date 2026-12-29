@@ -13,7 +13,7 @@ import apple_signing
 import appleauth
 import apple_screen
 import envnames
-from builds import BUILD_FREE_BYTES, disk_for, memory_problem, run, running_build_problem, temporary_path
+from builds import BUILD_FREE_BYTES, GIT_READ, disk_for, memory_problem, run, running_build_problem, temporary_path
 from intake import DEVICE_KEYS
 from jdk import resolve_jdk
 
@@ -93,7 +93,7 @@ def missing_path(label, value, kind, repo, search):
     message = f"{label} が指す {path} がありません。"
     if path.is_relative_to(repo):
         try:
-            if run(["git", "check-ignore", "-q", "--", str(path)], repo).returncode == 0:
+            if run([*GIT_READ, "check-ignore", "-q", "--", str(path)], repo).returncode == 0:
                 message += "（Gitの管理対象外の場所なので、掃除やクローンし直しで消えます。）"
         except (OSError, subprocess.TimeoutExpired):
             pass

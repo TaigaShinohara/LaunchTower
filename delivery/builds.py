@@ -112,10 +112,14 @@ def tree_digest(path):
 # The folder is not under Git, or has no commit yet. Said in one place, so what reads it can tell this cause apart.
 NO_GIT = "Git管理下のソースを確認してください。"
 
+# An unresponsive filesystem monitor can block index reads until the subprocess timeout.
+# Scan the worktree directly for these reads only. Never change the user's config or refresh the index on disk.
+GIT_READ = ("git", "--no-optional-locks", "-c", "core.fsmonitor=false")
+
 
 def git_source(repo):
-    tree = run(["git", "rev-parse", "HEAD^{tree}", "--show-toplevel"], repo)
-    changes = run(["git", "--no-optional-locks", "status", "--porcelain=v1", "-z",
+    tree = run([*GIT_READ, "rev-parse", "HEAD^{tree}", "--show-toplevel"], repo)
+    changes = run([*GIT_READ, "status", "--porcelain=v1", "-z",
                    "--no-renames", "--untracked-files=all"], repo)
     if tree.returncode or changes.returncode:
         raise ValueError(NO_GIT)
@@ -173,7 +177,7 @@ def declaration_file(name):
 def declaration_source(repo):
     """A digest of the files a store declaration can depend on (declaration_file), committed or not, untracked included.
     Ignored files are left out, as git_source leaves them out."""
-    listed = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], repo)
+    listed = run([*GIT_READ, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], repo)
     if listed.returncode:
         raise ValueError(NO_GIT)
     result = hashlib.sha256()

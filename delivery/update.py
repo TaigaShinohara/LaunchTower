@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from approval import LISTING_FIELDS, public_listing
+from builds import GIT_READ
 from intake import identity, prefill
 from screenshot_sizes import required_gaps
 import privacy_text
@@ -41,7 +42,7 @@ def settings(value):
 
 
 def git(repo, *argv):
-    result = subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, timeout=60, check=False)
+    result = subprocess.run([*GIT_READ, "-C", str(repo), *argv], capture_output=True, timeout=60, check=False)
     if result.returncode:
         raise ValueError(UNREADABLE)
     return result.stdout.decode("utf-8", errors="replace")
