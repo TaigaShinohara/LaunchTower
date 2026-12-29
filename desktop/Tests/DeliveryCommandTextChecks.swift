@@ -572,8 +572,13 @@ struct DeliveryCommandTextChecks {
                && app.contains("(unsavedInput ? \"\\n\\n終了すると、開いている画面に入力した内容は消えます。\" : \"\")")
                && app.contains("(working ? \"\\n\\n\" + runningWorkNotice(writesToStore: writesToStore) : \"\")"),
                "quit: the one confirmation for unsaved changes also says that typed input is lost and running work goes on")
-        expect(view.contains(".disabled(!confirmed || busy)") && view.contains("}.disabled(busy)\n                        Button(item.arguments[0] == \"submit\""),
-               "screen: approval buttons cannot be pressed while the list is being read again")
+        expect(view.contains("}.disabled(!confirmed || busy)\n                        Button(item.arguments[0] == \"submit\"")
+               && view.contains(".tint(.launchTowerFill).disabled(!confirmed || busy)")
+               && view.contains(".disabled(!ready)\n                                        .launchTowerCheckID(\"simple-review-save\")"),
+               "screen: saving and sending both require confirmation and an idle screen")
+        expect(DeliveryCommandText.operationStatus("needs_owner") == "本人の再承認が必要"
+               && DeliveryCommandText.operationStatus("superseded") == "履歴のみ",
+               "screen: distinguish an old approval and a superseded history entry")
         expect(view.contains(".sheet(item: $evidenceTarget)") && view.contains("saveEvidence([\"attest\", releaseID, evidenceCheck")
                && !view.contains("showEvidence") && view.contains("evidenceTarget = nil\n            }\n        })"),
                "screen: a record goes to the version the sheet was opened for, and the sheet closes only after it was saved")
