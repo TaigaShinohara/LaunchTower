@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import appleauth
+import apple_screen
 import envnames
 import ledger_backup
 from assets import EMPTY_PACK, inspect_images
@@ -40,7 +41,7 @@ from requirements import CONDITIONS as STORE_CONDITIONS, console_source, product
 from screenshot_sizes import PLATFORM_KINDS as APPLE_SCREENSHOT_PLATFORMS, report as size_report, required_gaps
 from testing import latest_qa_issues, save_observation, test_progress, validate_invite
 from workflow import (
-    manual_only, qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
+    cleared, manual_only, qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
     workflows)
 # These moved out of this file. They stay importable from here, where the commands and the tests look them up.
 from ledger import (
@@ -164,7 +165,7 @@ def dropped_by(old, new):
 LISTENER = None
 # The parts `announce` names. The Mac app has a short working word for each (`SimpleStatus.stageTitle`); a name it does not
 # know keeps the word of the whole command, so a new one works before it has words.
-STAGES = ("store", "device", "build_wait", "memory_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
+STAGES = ("update_diff", "release_checks", "store", "device", "build_wait", "memory_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
           "local_draft", "publication", "upload_build", "apple_draft", "review_draft", "play_edit", "approval")
 
 
@@ -387,7 +388,7 @@ def rules_update(check, rules):
             "記録は有効なままです。この版に関係する変更か、提出前チェックリストを見直してください。")}
 
 
-ARTIFACT_VERIFIER_FILES = ("delivery/builds.py", "delivery/jdk.py", "scripts/validate-privacy-manifest.py")
+ARTIFACT_VERIFIER_FILES = ("delivery/builds.py", "delivery/build_settings.py", "delivery/jdk.py", "scripts/validate-privacy-manifest.py")
 
 
 def artifact_signature(path):
@@ -467,6 +468,15 @@ def artifact_status(target, release, db=None, memo=None):
     import zipfile
     try:
         path = Path(release["artifact"])
+        if target["platform"] == "ios" and path.exists() and db is not None:
+            try:
+                row = db.execute("SELECT data FROM profiles WHERE id=?", (release["app"],)).fetchone()
+            except sqlite3.Error:
+                # No cache or profile. Full verification still refuses an unknown iOS declaration.
+                row = None
+                db = None
+            if row:
+                target = {**target, "ios_declarations": build_settings.ios_declarations(json.loads(row["data"])["repo"], target["bundle"])}
         artifact = verified_identity(path, target, db, memo)
         if (artifact.bundle, artifact.version, artifact.build) != (target["bundle"], release["version"], release["build"]):
             def shown(value):
@@ -493,7 +503,7 @@ def testing_status(db, target, release, scope, *, memo=None):
     artifact = {}
     if release.get("qa_gaps"):
         # A view can use the same verification record as its artifact check, also for a linked test track.
-        artifact = artifact_status(target, release, db, memo) if memo is not None else artifact_status(target, release)
+        artifact = artifact_status(target, release, db, memo)
     if artifact.get("state") == "pass":
         valid_scope = qa_gap_scope(target, release, artifact)
         entries = {(entry["device"], entry["operation"]): entry for entry in release["qa_gaps"] if entry["scope"] == valid_scope}
@@ -512,7 +522,7 @@ def record_qa_gap(db, target, release, args):
     scope = testing_scope(target, release)
     if scope is None or args.operation not in release.get("test_plan", {}).get(args.device, ()):
         raise ValueError("対象版のQA計画に登録された端末と操作を指定してください。")
-    artifact = artifact_status(target, release)
+    artifact = artifact_status(target, release, db)
     if artifact["state"] != "pass" or not args.note.strip():
         raise ValueError("署名済み成果物を照合し、本人判断と残るリスクを記録してください。")
     privacy_text.refuse(args.note, "本人判断のメモ")
@@ -848,6 +858,10 @@ def register_start(folder, db, draft, confirmation=None, kept=None):
                 kept.extend(carried)
     identifiers = set()
     for name in releases:
+        platform = files[name]["platform"]
+        if (not guide.standard_flutter(checked["targets"][platform], platform)
+                and files[name].get("artifact_pattern") == releases[name].get("artifact_pattern")):
+            files[name].pop("artifact_pattern", None)
         identifier = release_from(target_folder / name, checked, dict(files[name]))["id"]
         if identifier in identifiers:
             raise ValueError("設定ファイルに同じ配信先・版・ビルドが重複しています。登録前に設定を直してください。")
@@ -1690,6 +1704,10 @@ def observed_intake(release, target, conditions):
     if value:
         field = next(item for item in report["fields"] if item["key"] == "account_setup")
         field.update(value=value, state="observed")
+    if release["platform"] != "android":
+        for field in report["fields"]:
+            if field["key"] == "encryption":
+                field["hint"] = apple_screen.comparison(release, conditions)["france"] + "。" + field["hint"]
     return report
 
 
@@ -1845,6 +1863,12 @@ def attach_workflow(db, target, release, state, keys=None, *, memo=None):
             links = [item["url"] for item in proof.get("storefronts", []) if item.get("matches") and item.get("url")]
             state["arrival"] = {"date": row["time"], "regions": proof.get("regions") or [],
                                 "page": links[0] if links else None}
+    if release.get("update"):
+        state["previous_review"] = apple_screen.previous_review(db, release, target)
+    if release["platform"] != "android":
+        state["region_comparison"] = apple_screen.comparison(release, conditions)
+        if release["track"] == "production" and keys:
+            state["apple_screen"] = apple_screen.route(db, target, release, state, keys)
     state["workflow"] = workflows(release, state, readbacks)
     attach_requests(db, target, release, state, keys)
     return state
@@ -1891,7 +1915,8 @@ def update_basis(release, source, artifact):
     metadata = release.get("metadata")
     pack = release.get("pack")
     return {"source": source, "artifact": artifact.get("sha256"),
-            "listing": [tree_digest(Path(path)) if path and Path(path).is_dir() else None for path in (metadata, pack)]}
+            "listing": tree_digest(Path(metadata)) if metadata and Path(metadata).is_dir() else None,
+            "images": tree_digest(Path(pack)) if pack and Path(pack).is_dir() else None}
 
 
 def apple_size_classes(platform, images):
@@ -2103,7 +2128,7 @@ def snapshot_images(target, release, memo):
     return [image.copy() for image in cache[key]], []
 
 
-def snapshot(db, profile, release, *, rules=None, memo=None):
+def snapshot(db, profile, release, *, rules=None, memo=None, update_details=None, audit_inputs=False):
     """The state of one release. `memo` is for views only (list, status): it lets the view reuse one reading of a
     repository and a recorded full verification of an unchanged artifact. Gating commands pass none."""
     if release["platform"] not in profile["targets"]:
@@ -2116,12 +2141,13 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
     problems = problems + required.get("gaps", [])
     notes = required.get("warnings", []) + required.get("unverified", [])
     artifact = artifact_status(target, release, db, memo)
+    manifest_notes(profile["repo"], target, artifact)
     source, declared = repo_reads(memo, Path(profile["repo"]))
     rules = rule_digests() if rules is None else rules
     keys, legacy = context_keys(profile, target, release, source, images, artifact, declared=declared, rules=rules)
-    # 指摘ごとの判定は、その指摘（名前に含む）と、署名済み成果物と、確認リストの入力に結びつける。
-    # ソース監査の入力（アプリ全体のツリーと検査ルール）は入れない。監査をやり直して同じ指摘が出れば、判定はそのまま使える。
-    keys["finding_review"] = fingerprint([keys["checklist"], artifact.get("sha256")])
+    # 判定は同じ指摘・成果物・申告・配信条件に限る。従来の記録は掲載内容まで一致する間にだけ移す。
+    previous_review = fingerprint([keys["checklist"], artifact.get("sha256")])
+    keys["finding_review"] = fingerprint([release["id"], keys["declarations"], artifact.get("sha256")])
     legacy["finding_review"] = fingerprint([keys["source"], legacy["checklist"], artifact.get("sha256")])
     # 素材パックが未登録なのは未着手。登録した内容の不備だけを要対応にする。
     composed = composer.composed_report(release.get("pack"))
@@ -2175,21 +2201,35 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
             # A recorded manual failure needs a new check. A package inspection cannot clear it.
             if item["id"].startswith("MANUAL-"):
                 continue
-            carry_forward(db, release, "finding-" + item["finding_key"], keys["finding_review"], legacy["finding_review"])
+            if item["severity"] == "high" and artifact["state"] == "pass" and source_check.get("audit_complete"):
+                item["risk_confirmation"] = fingerprint(["owner-risk", keys["finding_review"], item["finding_key"]])
+            for old in (previous_review, legacy["finding_review"]):
+                carry_forward(db, release, "finding-" + item["finding_key"], keys["finding_review"], old)
             decision = observe(db, release, "finding-" + item["finding_key"], keys["finding_review"], "")
             if decision["state"] == "stale" and "resolution" not in item:
                 item["review_stale"] = True
             if decision["state"] == "reviewed":
-                if decision["decision"]["outcome"] == "confirmed_issue":
+                detail = decision["decision"]
+                if detail["outcome"] == "accepted_risk":
+                    if (item.get("risk_confirmation") and detail.get("owner_confirm") == item["risk_confirmation"]
+                            and detail.get("checked_by") == "person" and detail.get("release") == release["id"]
+                            and detail.get("artifact_sha256") == artifact.get("sha256") and detail.get("checked_at")):
+                        item["accepted_risk"] = detail
+                        item.pop("resolution", None)
+                elif detail["outcome"] == "confirmed_issue":
                     item["confirmed_issue"] = decision["decision"]
                     if "resolution" in item:
                         item["automated_resolution"] = item.pop("resolution")
                 elif "resolution" not in item:
                     item["resolution"] = decision["decision"]
         if source_check.get("audit_complete"):
-            source_check["state"] = "blocked" if any(
-                item["severity"] in {"critical", "high"} and "resolution" not in item for item in source_check["findings"]
-            ) else "pass"
+            open_items = [item for item in source_check["findings"]
+                          if item["severity"] in {"critical", "high"} and "resolution" not in item]
+            accepted = [item for item in open_items if "accepted_risk" in item]
+            source_check["state"] = ("blocked" if len(open_items) != len(accepted) else
+                                     "acknowledged" if accepted else "pass")
+            if accepted:
+                source_check["message"] = f"未対応（承知のうえ） 高 {len(accepted)}件。本人の判断はこの版と成果物だけに有効です。\n" + source_check["message"]
         unresolved = dict.fromkeys(("critical", "high", "medium"), 0)
         resolved = 0
         for item in source_check["findings"]:
@@ -2221,13 +2261,16 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
                           "required" if target.get("qa_required", bool(target.get("qa_command"))) else
                           "unverified_risk" if qa["state"] == "not_checked" else "additional_qa")
         stages.append(qa)
-    if release.get("update"):
-        stages.append(updating.readiness(db, profile["repo"], target, release,
-                                         update_basis(release, source, artifact), images))
+    if release.get("update") and not audit_inputs:
+        basis = update_basis(release, source, artifact)
+        evaluation = updating.evaluate(db, profile["repo"], target, release, basis, images)
+        stages.append(updating.readiness(db, profile["repo"], target, release, basis, images, evaluation=evaluation))
+        if update_details is not None:
+            update_details.update(basis=basis, images=images, evaluation=evaluation)
     store, console = STORES[target["platform"]]
 
     publication = next((item for item in stages if item["name"] == "publication"), None)
-    blocked = next((item["message"] for item in stages if item["state"] != "pass"), None)
+    blocked = next((item["message"] for item in stages if not cleared(item)), None)
     if publication and publication["state"] == "pass":
         blocked = "予定地域で対象版の公開を確認しました。"
     state = {"id": release["id"], "app": profile["name"], "platform": target["platform"], "store": store,
@@ -2243,6 +2286,17 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
 def expand(argv, release):
     values = {key: release.get(key) or "" for key in ("version", "build", "artifact", "pack")}
     return [re.sub(r"\{(version|build|artifact|pack)\}", lambda match: values[match[1]], arg) for arg in argv]
+
+
+def manifest_notes(repo, target, artifact):
+    if target["platform"] != "ios" or artifact["state"] != "pass" or artifact.get("format") != ".ipa":
+        return
+    root = Path(repo).resolve()
+    for raw, resource in target.get("privacy_manifest_sources", {}).items():
+        source = root / raw
+        if not source.resolve().is_relative_to(root) or not source.is_file() or not artifact.get("privacy_manifests", {}).get(resource):
+            artifact.setdefault("unused_manifest_sources", []).append(raw)
+            artifact["message"] = artifact.get("message", "") + f"\n未使用のPrivacy Manifest対応（元または同梱先がありません）　{raw} → {resource}"
 
 
 def privacy_corrections(repo, target, artifact):
@@ -2309,15 +2363,28 @@ def review_finding(db, profile, release, args):
         raise ValueError("指摘ごとの判断理由と、照合した根拠の参照先を入力してください。")
     privacy_text.refuse(note, "判断理由")
     privacy_text.refuse(evidence, "点検記録の場所")
-    record(db, release, "finding-" + args.finding, keys["finding_review"], "reviewed", {"message": note, "decision": {
-        "outcome": args.outcome, "note": note, "evidence": evidence, "artifact_sha256": checks["artifact"]["sha256"],
-    }})
+    if args.outcome not in ("accepted_risk", "not_applicable", "verified_fixed", "confirmed_issue"):
+        raise ValueError("指摘の判断を選んでください。")
+    by = updating.proof(args, "pass", note, now())["checked_by"]
+    decision = {"outcome": args.outcome, "note": note, "evidence": evidence, "checked_by": by,
+                "checked_at": now(), "release": release["id"], "artifact_sha256": checks["artifact"]["sha256"]}
+    if args.outcome == "accepted_risk":
+        expected = items[0].get("risk_confirmation")
+        if by != "person" or not expected:
+            raise ValueError("未対応を承知して進める判断は、本人が「高」の指摘に限って記録できます。")
+        if not getattr(args, "owner_confirm", None):
+            return {"risk": {**decision, "title": items[0]["title"], "finding": args.finding, "confirmation": expected,
+                             "message": "高・未対応のまま進めます。本人が内容と理由を確認し、承知した場合だけ --owner-confirm で記録します。提出や公開は別に承認が必要です。"}}
+        if args.owner_confirm != expected:
+            raise ValueError("指摘・版・成果物・配信条件が変わりました。確認し直してください。")
+        decision["owner_confirm"] = expected
+    record(db, release, "finding-" + args.finding, keys["finding_review"], "reviewed", {"message": note, "decision": decision})
     return snapshot(db, profile, release)[0]
 
 
 def audit(db, profile, release, folder=None):
     target = profile["targets"][release["platform"]]
-    state, keys = snapshot(db, profile, release)
+    state, keys = snapshot(db, profile, release, audit_inputs=True)
     artifact = next(item for item in state["checks"] if item["name"] == "artifact")
     if target.get("preflight"):
         audit_build_preflight(db, profile, release, target, keys["build_preflight"], folder)
@@ -2444,14 +2511,16 @@ def build(db, profile, release, folder):
                 raise BuildStopped("artifact_unidentified", "今回生成した成果物を一意に特定できません。",
                                    "登録した出力パスを確認してください。", wait="decision", log=log.path)
             release["artifact"] = changed[0]
-            result = artifact_status(target, release)
+            result = artifact_status(target, release, db)
             if result["state"] != "pass":
                 raise BuildStopped("artifact_refused", result["message"], "成果物と登録内容を確認してください。",
                                    wait="decision", log=log.path)
         except BuildStopped as exc:
             record_build(db, release, "failed", exc.info)
             raise
-        save_config(db, "releases", release)
+        latest = fetch(db, "releases", release["id"])
+        latest["artifact"] = release["artifact"]
+        save_config(db, "releases", latest)
         record_build(db, release, "verified", {"log": str(log.path)} if log.path else {})
     state, _ = snapshot(db, profile, release)
     return state
@@ -2496,7 +2565,11 @@ def run_logged(log, title, argv, repo, timeout, environment, code, cause):
         if gaps := signing_gaps(result.stdout):
             raise BuildStopped(code, f"{cause.format(code=result.returncode)}{gaps[0]}", gaps[1],
                                wait="decision", excerpt=log.excerpt, log=log.path)
-        raise BuildStopped(code, cause.format(code=result.returncode), look, excerpt=log.excerpt, log=log.path)
+        message = cause.format(code=result.returncode)
+        if getattr(log, "diagnostic", ""):
+            message += " 検査の出力「" + log.diagnostic + "」"
+            look = "検査の出力とログを確認してください。"
+        raise BuildStopped(code, message, look, excerpt=log.excerpt, log=log.path)
 
 
 # Messages a 1Password step prints when it could not read the vault: the signing wrapper's own code and the
@@ -2600,7 +2673,7 @@ class Blocked(ValueError):
 
 
 def require_ready(state, excluded=()):
-    open_checks = [item for item in state["checks"] if item["state"] != "pass" and item["name"] not in excluded
+    open_checks = [item for item in state["checks"] if not cleared(item) and item["name"] not in excluded
                    and item.get("category") not in NON_GATING]
     if open_checks:
         # Named, so a refusal after an approval says what to finish first instead of only that something is left.
@@ -2624,6 +2697,15 @@ def linked_test_statuses(db, target, release, *, memo=None):
 def review_sections(db, target, release, state, action, metadata_digest):
     sections = packet_sections(release, target, state, state["readbacks"], action, metadata_digest,
                                linked_test_statuses(db, target, release))
+    if comparison := state.get("region_comparison"):
+        sections.append(section("regions", "配信地域の照合", [("予定との差", comparison["message"]),
+                                                   ("暗号化の申告", comparison["france"])]))
+    if screen := state.get("apple_screen"):
+        if screen["records"]:
+            sections.append(section("screen", "管理画面での読み戻し", [
+                ({"upload": "投入", "draft": "下書き", "build_selection": "ビルド選択"}[row["item"]],
+                 " · ".join([{"person": "本人", "ai": "AI", "automatic": "自動検査"}[row["checked_by"]],
+                             row["checked_at"], row["source"]])) for row in screen["records"]]))
     if action == "submit" and (fix := rejection_fix(db, target, release)):
         rows = [] if release["platform"] == "android" else [("指摘番号", "、".join(fix["guidelines"]) or "なし")]
         if fix.get("note"):
@@ -3056,7 +3138,9 @@ def attest(db, profile, release, args):
         item["name"] == "artifact" and item["state"] != "pass" for item in state["checks"]
     ):
         raise ValueError("対象成果物の署名と版を照合してから記録してください。")
-    evidence = {"message": args.note.strip()}
+    if args.check == "declarations" and args.outcome == "pass" and getattr(args, "checked_by", None) != "person":
+        raise ValueError("申告の確定は本人が行ってください。")
+    evidence = {"message": args.note.strip(), **updating.proof(args, args.outcome, args.note, now())}
     if args.check == "checklist":
         # 確認したときのルールを残す。あとでルールだけが変わったら、記録は消さずに見直しをすすめる（rules_update）。
         evidence["rules"] = rule_digests()
@@ -3085,8 +3169,8 @@ def attest(db, profile, release, args):
                 raise ValueError("対象版が配信中であることをストアAPIから確認できません。")
         for code in args.region:
             plan["countries"][code] = {"state": region_state or "confirmed", "note": args.note.strip(),
-                                        "source": "manual", "observed_at": now()}
-        save_publication(db, target, release, keys["publication"], plan, "manual", remote)
+                                        "source": "manual", "observed_at": now(), **evidence}
+        save_publication(db, target, release, keys["publication"], plan, "manual", remote, proof=evidence)
         return snapshot(db, profile, release)[0]
     record(db, release, args.check, keys[args.check], args.outcome, evidence)
     return snapshot(db, profile, release)[0]
@@ -3197,6 +3281,61 @@ def verify_publication(db, profile, release):
     return save_publication(db, target, release, digest, plan, source, remote, storefronts=rows)
 
 
+def screen_plan(db, target, release, state, keys, args=None):
+    if "apple_screen" not in state:
+        raise ValueError("App Storeの製品版を指定してください。")
+    plan = {**state["apple_screen"], "scopes": dict(state["apple_screen"]["scopes"])}
+    sections = review_sections(db, target, release, state, "submit", keys["metadata"])
+    plan.update(sections=sections, regions=state["region_comparison"], previous_review=state.get("previous_review"))
+    if plan["next"] == "submission" and not state["region_comparison"]["matches"]:
+        plan["hold"] = "配信地域を再照合してください。提出前の場合は、先に承認を取り消してください。"
+    if plan["next"] in {"approval", "submission"} and not plan["hold"]:
+        try:
+            require_ready(state, ("publication",))
+        except Blocked as exc:
+            plan["hold"] = str(exc)
+        else:
+            digest = fingerprint(["screen-submit", release["id"], plan["scopes"], sections, plan["records"]])
+            if plan["next"] == "approval":
+                plan["confirmation"] = digest
+                if plan["automatic"]:
+                    plan["publication_confirmation"] = fingerprint(["automatic-publication", digest])
+            else:
+                approved = apple_screen.active(db, release, "approval")
+                if approved["digest"] != digest:
+                    plan["hold"] = "承認後に内容が変わりました。再送せず、未提出を確認して承認を取り消してください。"
+                plan["scopes"]["submission"] = digest
+    if args and getattr(args, "approve", None):
+        if args.approve != plan.get("confirmation") or (plan["automatic"] and
+                getattr(args, "approve_publication", None) != plan["publication_confirmation"]):
+            raise ValueError(plan["hold"] or "今回の確認票への本人承認が必要です。自動公開には別途、公開の承認が必要です。")
+        save_operation(db, release, "screen-approval", args.approve, "approved",
+                       {"checked_by": "person", "checked_at": now(), "sections": sections,
+                        "publication_confirmation": plan.get("publication_confirmation")})
+        plan.update(next="submission")
+        plan.pop("confirmation", None)
+    elif args and getattr(args, "withdraw", False):
+        row = apple_screen.active(db, release, "approval")
+        if not row or row["state"] != "approved" or plan["next"] == "received":
+            raise ValueError("取り消せる画面提出の承認はありません。")
+        save_operation(db, release, "screen-approval", row["digest"], "withdrawn",
+                       {**json.loads(row["data"]), "withdrawn_at": now()})
+        plan.update(next="approval", hold="承認を取り消しました。提出済みかどうかは管理画面で確認してください。")
+    return plan
+
+
+def screen_readback(db, profile, release, args):
+    target = profile["targets"][release["platform"]]
+    state, keys = snapshot(db, profile, release)
+    plan = screen_plan(db, target, release, state, keys)
+    data = apple_screen.save_reading(db, release, target, plan, args)
+    if args.item == "submission":
+        record_identity(db, target, release, argparse.Namespace(
+            surface="production_store", device=None, source=data["source"], state=args.value.upper(),
+            build=args.build, version=args.version, note=None))
+    return {"recorded": data, "message": "管理画面で読み戻した結果を保存しました。Launch Towerからの送信はありません。"}
+
+
 def approval_packet(db, profile, release, action, save_baseline):
     state, keys = snapshot(db, profile, release)
     target = profile["targets"][release["platform"]]
@@ -3215,22 +3354,25 @@ def approval_packet(db, profile, release, action, save_baseline):
         packet["play_console_ready"] = bool(steps and steps[0]["code"] == "play_publish")
     if action == "submit" and release["track"] == "production":
         packet["review_summary"] = review_summary(db, release, sections, previous)
+    if action == "submit" and state.get("apple_screen", {}).get("active"):
+        plan = screen_plan(db, target, release, state, keys)
+        packet["screen"] = {k: plan[k] for k in ("next", "hold", "confirmation", "publication_confirmation") if k in plan}
     return {"approval_packet": packet}
 
 
 UPLOAD_DESTINATION = {"android": "Play Consoleの対象トラックのリリース画面（App bundleのアップロード欄）"}
 
 
-def upload_plan(release, files=None, readable_roots=None, stage_dir=None):
+def upload_plan(release, files=None, readable_roots=None, stage_dir=None, *, verified=None):
     """Size and place of what must go through a store screen, and the planned manual step if a browser tool cannot carry it.
     Read-only, except that `stage_dir` copies the non-secret files into that folder."""
     paths = list(files or ([release["artifact"]] if release.get("artifact") else []))
     if not paths:
         return {"route": "none", "summary": "アップロードする成果物が未登録です。署名済み成果物を登録してください。"}
     destination = UPLOAD_DESTINATION.get(release["platform"], "ストアのアップロード画面")
-    result = uploads.plan(paths, destination, readable_roots or None)
+    result = uploads.plan(paths, destination, readable_roots or None, verified=verified)
     if stage_dir:
-        result["staged"] = uploads.stage(paths, stage_dir)
+        result["staged"] = uploads.stage(paths, stage_dir, verified=verified)
         result["staged"]["note"] = ("コピーで解決するのは読める範囲の問題だけです。10MB以上は手動のドラッグ＆ドロップが必要です。鍵・認証情報とリンクはコピーせず、"
                                     "同じ名前のファイルは元の場所の構造のまま置き、既にあるファイルには上書きしません（collided）。")
     return result
@@ -3261,6 +3403,8 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
     if inspect_devices and (inventory := device_inventory(target)) is not None:
         environment.append(inventory)
     results = None
+    if state.get("apple_screen", {}).get("active") and not args.store:
+        environment = [row for row in environment if row["name"] not in {"authentication", "transporter", "review_contact"}]
     if args.store:
         announce("store", release)
         result = store_readback(target, release, phase)
@@ -3410,6 +3554,7 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
     return {"resume": {"id": release["id"], "phase": phase, "state": steps[0]["state"], "steps": steps,
                        **({"locale_warnings": locale_problems} if locale_problems else {}),
                        "progress": progress, "workflow": workflow, "readbacks": state["readbacks"],
+                       **{key: state[key] for key in ("previous_review", "apple_screen", "region_comparison") if key in state},
                        "checks": state["checks"], "runnable": runnable, "local_issue": local_issue,
                        "intake": state["intake"], "environment": environment, "store_conditions": state["store_conditions"],
                        "publication_plan": state.get("publication_plan"),
@@ -3422,17 +3567,23 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
                        **({"testing": state["testing"]} if "testing" in state else {})}}
 
 
-def update_report(db, profile, release, audits=()):
+def update_report(db, profile, release, audits=(), *, state=None, details=None):
     target = profile["targets"][release["platform"]]
-    images, _ = inspect_images(release.get("pack"), target["platform"], target["locales"],
-                               target["locales"][0], target.get("slots", {}))
-    state, _ = snapshot(db, profile, release)
-    artifact = next(item for item in state["checks"] if item["name"] == "artifact")
+    if state is None:
+        details = {}
+        state, _ = snapshot(db, profile, release, update_details=details)
     rows = audits or [{"name": item["name"], "state": item["state"]} for item in state["checks"]
                       if item["name"] in ("source", "metadata", "build_preflight")]
-    return updating.report(db, profile["repo"], target, release,
-                           update_basis(release, git_source(Path(profile["repo"])), artifact), images,
-                           [item["title"] for item in open_questions(checklist(release, target))], rows)
+    report = updating.report(db, profile["repo"], target, release,
+                           open_titles=[item["title"] for item in open_questions(checklist(release, target))],
+                           audits=rows, **details)
+    report.update({k: state[k] for k in ("previous_review", "region_comparison", "apple_screen") if k in state})
+    if audits and state.get("apple_screen", {}).get("preferred") == "screen" and not state["apple_screen"]["active"]:
+        scope = readback_scope(target)
+        if observe(db, release, "apple-route-notice", scope, "")["state"] != "shown":
+            report["apple_screen"]["advice"] = apple_screen.KEY_ADVICE
+            record(db, release, "apple-route-notice", scope, "shown", {"message": apple_screen.KEY_ADVICE})
+    return report
 
 
 def older_version(version, published):
@@ -3538,8 +3689,10 @@ def adopt_update(folder, db, args):
         source = inputs / (f"release-{platform}-{version}-{build_number}.json" if parent else f"release-{platform}.json")
         value = {"app": app, "platform": platform, "version": version, "build": build_number,
                  "track": "production", "first": False, "update": update, **paths}
-        if profile["targets"][platform]["build_method"] == "flutter" and platform in guide.COMMANDS:
+        if guide.standard_flutter(profile["targets"][platform], platform):
             value["artifact_pattern"] = str(Path(profile["repo"]) / guide.COMMANDS[platform][1])
+        elif profile["targets"][platform]["build_method"] == "flutter":
+            notes.append("独自のビルド手順です。開始前に署名済み成果物の受け取り先を artifact_pattern で指定してください。")
         if not parent:
             source.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
         execute(folder, db, argparse.Namespace(command="release", file=source, reviewed_release=value, new_only=bool(parent)))
@@ -3548,12 +3701,15 @@ def adopt_update(folder, db, args):
         profile, release = fetch(db, "profiles", app), fetch(db, "releases", identifier)
         # The audits are part of starting an update, so an update can never proceed without them having been tried.
         try:
+            announce("source", release)
             audit(db, profile, release)
         except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
             failed = str(exc) if isinstance(exc, ValueError) else "監査を完了できません。ツールと設定を確認してください。"
         else:
             failed = ""
-        state, _ = snapshot(db, profile, release)
+        details = {}
+        announce("update_diff", release)
+        state, _ = snapshot(db, profile, release, update_details=details)
         audits = [{"name": item["name"], "state": item["state"]} for item in state["checks"]
                   if item["name"] in ("source", "metadata", "build_preflight")]
         if not release.get("metadata"):
@@ -3561,7 +3717,7 @@ def adopt_update(folder, db, args):
             audits.append({"name": "metadata", "state": "pending", "message": "--metadata で掲載原稿を指定すると監査します。"})
         if failed:
             audits.append({"name": "audit", "state": "not_checked", "message": failed})
-        return {"update": {**update_report(db, profile, release, audits), **({"notes": notes} if notes else {})}}
+        return {"update": {**update_report(db, profile, release, audits, state=state, details=details), **({"notes": notes} if notes else {})}}
 
 
 def record_update(db, profile, release, args):
@@ -3587,9 +3743,21 @@ def record_update(db, profile, release, args):
         if args.item == "store.listing_text" and args.outcome == "ok":
             raise ValueError("掲載文の一致は --values-json で画面の文を渡して照合してください。")
         outcome, message = args.outcome, updating.checked_note(args.note)
-    source = console_source(args.source, target) if args.source else None
+    timestamp = now()
+    details = updating.proof(args, outcome, message, timestamp)
+    if item.get("who") == "person" and outcome in updating.RESOLVED and details["checked_by"] != "person":
+        raise ValueError("サインイン・署名の準備は本人が確認してください。")
+    if args.item == "store.public_pages":
+        details.update(updating.page_evidence(release, target, args, outcome))
+        source = args.source
+    else:
+        if getattr(args, "page", None) or getattr(args, "point", None):
+            raise ValueError("公開ページのURL・確認点は store.public_pages だけに記録できます。")
+        source = console_source(args.source, target, app_required=True) if args.source else None
+        if item.get("who") == "browser" and outcome == "ok" and not args.values_json and not source:
+            raise ValueError("確認した対象アプリの管理画面URLを --source で指定してください。")
     updating.save(db, target, release, update_basis(release, git_source(Path(profile["repo"])), artifact),
-                  args.item, outcome, message, now(), source)
+                  args.item, outcome, message, timestamp, source, details=details)
     return {"recorded": {"item": args.item, "state": outcome, "note": message},
             "update": update_report(db, profile, release)}
 
@@ -3893,10 +4061,12 @@ def execute(folder, db, args, *, already_locked=False):
                     f"アーカイブ済みのため一覧には出ていません。`archive {release['id']} --restore` で戻せます。"
                     if json.loads(previous_row["data"]).get("archived") else ""))
             previous = json.loads(previous_row["data"]) if previous_row else None
+            path_fields = {"metadata", "pack", "artifact", "artifact_pattern"}
+            preserve = set()
             target = profile["targets"][release["platform"]]
             identity = intake_identity(target)
             if previous and previous.get("registration_identity", previous.get("intake", {}).get("identity", identity)) == identity:
-                preserve = {"price", "first", "purchases", "publication", "test_plan"} - supplied
+                preserve = (path_fields | {"price", "first", "purchases", "publication", "test_plan", "play_track"}) - supplied
                 if not supplied & {"regions", "region_scope", "region_excludes"}:
                     preserve.update(("regions", "region_scope", "region_excludes"))
                 preserve.update({"intake", "qa_gaps", "archived"} | ({"update"} - supplied))
@@ -3910,7 +4080,10 @@ def execute(folder, db, args, *, already_locked=False):
             release["registered_at"] = (previous or {}).get("registered_at") or now()
             save_config(db, "releases", release)
         target = profile["targets"][release["platform"]]
+        announce("release_checks", release)
         return {"id": release["id"], "intake": checklist(release, target),
+                "paths": {"kept": sorted(k for k in path_fields & preserve if release.get(k)),
+                          "cleared": sorted(k for k in path_fields if (previous or {}).get(k) and not release.get(k))},
                 "environment": environment_checks(folder, profile, target, release),
                 **version_warnings(profile, release)}
     if command == "prepare" and not args.id:
@@ -3931,7 +4104,13 @@ def execute(folder, db, args, *, already_locked=False):
     if command == "status":
         return snapshot(db, profile, release, memo={})[0]
     if command == "upload-plan":
-        return {"upload_plan": upload_plan(release, args.file, args.readable_root, args.stage_dir)}
+        path = release.get("artifact")
+        verified = None
+        if path and uploads.secret_name(Path(path)) and not Path(path).is_symlink() and Path(path).suffix in (".ipa", ".aab", ".pkg"):
+            target = profile["targets"][release["platform"]]
+            if registration_matches(release, target) and artifact_status(target, release, db)["state"] == "pass":
+                verified = path
+        return {"upload_plan": upload_plan(release, args.file, args.readable_root, args.stage_dir, verified=verified)}
     if command == "apple-results":
         # 読み取りだけで、待つ間に他の作業を止めないよう、案件のロックは取らない。
         return {"apple_results": read_apple_results(db, profile, release, args.phase, args.wait)}
@@ -3939,7 +4118,14 @@ def execute(folder, db, args, *, already_locked=False):
         if not release.get("update"):
             raise ValueError("公開中アプリの更新として登録した版を指定してください（`update`）。")
         return {"update": update_report(db, profile, release)}
-    with (nullcontext() if already_locked else lock(folder / (profile["id"] + ".lock"))):
+    # A local build owns the release configuration, but unrelated update notes live in separate evidence rows.
+    independent = command == "update-record" and any(
+        row["id"] == args.item and row.get("depends") != "artifact" for row in updating.checks_for(release["platform"]))
+    local_resume = (command == "resume" and getattr(args, "build_missing", False) and not args.store)
+    shared = command == "build" or independent or local_resume
+    busy = ValueError("ビルドが実行中か、設定を更新中です。終了を待って再実行してください。")
+    with (nullcontext() if already_locked else lock(folder / (profile["id"] + ".lock"), busy, shared=shared)), (
+            lock(folder / (profile["id"] + ".building"), busy) if local_resume else nullcontext()):
         release = fetch(db, "releases", args.id)
         profile = fetch(db, "profiles", release["app"])
         target = profile["targets"][release["platform"]]
@@ -3959,7 +4145,12 @@ def execute(folder, db, args, *, already_locked=False):
                     **version_warnings(profile, release, args.version)}
         if command == "review-finding":
             return review_finding(db, profile, release, args)
+        if command == "apple-screen":
+            state, keys = snapshot(db, profile, release)
+            return {"apple_screen": screen_plan(db, target, release, state, keys, args)}
         if command == "record-store-state":
+            if args.item in apple_screen.OPERATIONS:
+                return screen_readback(db, profile, release, args)
             if args.item and storestate.canonical(args.item) == storestate.RELEASE and not (args.version and args.build):
                 raise ValueError("release は画面で見た --version と --build も指定してください。")
             return record_store_state(db, target, release, args)
@@ -4034,6 +4225,8 @@ def execute(folder, db, args, *, already_locked=False):
             return {**Google(target).send_safety_labels(labels), **report,
                     "next": "Play Console の App content > Data safety で内容と提出状態を確認してください。"}
         if command == "suggest-answers":
+            from suggest import purchase_check
+            purchase = purchase_check(profile["repo"], target.get("build_command", []))
             health = health_terms.report(profile["repo"])
             suggested = suggestions(profile["repo"])
             # Both the health words and the suggested `regulated` codes (VPN, background location...) are weighed
@@ -4042,7 +4235,7 @@ def execute(folder, db, args, *, already_locked=False):
                      *(code for row in suggested if row["key"] == "regulated" for code in row["value"].split(",") if code)]
             account = (play_account.assess(target.get("play_account"), ",".join(dict.fromkeys(codes)) or None)
                        if release["platform"] == "android" else {"state": "ok"})
-            return {"suggestions": suggested, "health_candidates": health,
+            return {"suggestions": suggested, "health_candidates": health, **({"purchase_check": purchase} if purchase else {}),
                     "dependencies": dependencies.scan(profile["repo"], release["platform"]),
                     **({"play_account_restriction": {**account, "message": "（候補に基づく参考）" + account["message"]}} if account["state"] != "ok" else {}),
                     "rule": "根拠を本人と確認してから `intake` で保存する。見つからないことは「なし」の根拠にしない。"}
@@ -4142,7 +4335,21 @@ def execute(folder, db, args, *, already_locked=False):
             audit(db, profile, release, folder)
             return snapshot(db, profile, release)[0]
         if command == "build":
-            return build(db, profile, release, folder)
+            minutes = getattr(args, "wait", 0) or 0
+            if not 0 <= minutes <= 120:
+                raise ValueError("待つ時間（--wait）は、0から120分の整数で指定してください。")
+            with lock(folder / (profile["id"] + ".building"), busy):
+                if minutes:
+                    wait_for_host(minutes * 60, waiting=lambda code: announce(
+                        "memory_wait" if code == "memory_pressure" else "build_wait", release))
+                announce("build", release)
+                try:
+                    return build(db, profile, release, folder)
+                except BuildStopped as exc:
+                    if minutes and exc.info["wait"] == "wait":
+                        raise BuildStopped(exc.info["code"], f"{minutes}分の待機枠で開始できません。{exc.info['cause']}",
+                                           exc.info["next"], wait="wait") from None
+                    raise
         if command == "standing-approval":
             return {"standing_approval": standing_approval(db, target, release, args.grant, args.revoke)}
         if command == "attest":
@@ -4207,6 +4414,8 @@ def execute(folder, db, args, *, already_locked=False):
             raise ValueError("AndroidのAABはPlay Consoleまたは登録済みのテストトラック編集中に投入してください。")
         if android and command == "review-draft":
             raise ValueError("Play ConsoleのPublishing overviewで変更の範囲を確認してください。")
+        if (command in {"submit", "upload-build", "review-draft", "draft"} and state.get("apple_screen", {}).get("active")):
+            raise ValueError("管理画面の投入記録があります。再送せず apple-screen で手順と記録を確認してください。")
         adapter = Google(target) if android else Apple(target)
         if command == "upload-build":
             if release["platform"] == "android":

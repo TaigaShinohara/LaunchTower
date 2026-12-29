@@ -83,6 +83,15 @@ class UploadPlanTests(unittest.TestCase):
         self.assertEqual([], staged["copied"])
         self.assertEqual(["app-release.aab", "copy.aab"], staged["refused"])
 
+    def test_private_in_verified_export_name_is_not_a_key(self):
+        for ext in ("ipa", "pkg", "aab", "jks", "p8", "p12", "txt"):
+            path = Path(self.make("private_shelf." + ext, 10))
+            self.assertTrue(uploads.is_secret(path))
+            self.assertEqual(ext not in ("ipa", "pkg", "aab"), uploads.is_secret(path, verified=path))
+        link = self.folder / "private_link.ipa"
+        link.symlink_to(self.folder / "private_shelf.p8")
+        self.assertTrue(uploads.is_secret(link, verified=link))
+
     def test_missing_file_blocks_without_raising(self):
         self.assertEqual("blocked", uploads.plan([str(self.folder / "none.aab")], "x")["route"])
 

@@ -257,6 +257,8 @@ def release_defaults(db):
 
 
 def record(db, release, name, digest, state, data):
+    if name in {"source", "metadata", "qa", "qa-attempt", "build_preflight"}:
+        data = {"checked_by": "automatic", "checked_at": now(), **data}
     # 以前の公開記録は、同じ条件の再照会で上書きされる前に読む。
     published = name == "publication" and published_record(db, release)
     with db:

@@ -74,6 +74,15 @@ REJECTION_RESUME = ("却下理由の本文はApp Store Connect APIでは読め�
                     "App Reviewからのメッセージと指摘番号を読む。")
 
 
+def cleared(check):
+    """Only a complete source audit can have a separate, per-build risk decision."""
+    return check["state"] == "pass" or (check["name"] == "source" and check["state"] == "acknowledged"
+        and check.get("audit_complete") and bool(check.get("findings"))
+        and all("resolution" in row or row["severity"] not in ("critical", "high")
+                or (row["severity"] == "high" and not row["id"].startswith("MANUAL-")
+                    and row.get("accepted_risk", {}).get("checked_by") == "person") for row in check["findings"]))
+
+
 def current_results(results, receipt):
     """The last Apple processing and review read, unless a later store reading (a manual one, for example) replaced it."""
     if not results or results.get("state") in ("pending", "stale"):
@@ -486,7 +495,7 @@ def production_steps(release, state, receipt):
                           "アプリの実際の機能で書ける分を直し、掲載原稿の監査をやり直す。書けることがなければそのまま進める。")
             advice.update(check_category="decision", impact="審査の可否には関わりません。提出までの進行は止めません。")
             followups.append(advice)
-        if check["state"] == "pass" or name == "publication":
+        if cleared(check) or name == "publication":
             continue
         args = None
         # 要対応は観測した問題（blocked）だけ。未確認・古い記録・監査できなかったものは、発射台と同じく「未確認」として待つ。
@@ -540,6 +549,15 @@ def production_steps(release, state, receipt):
                        "ストアの処理が進んだあとに対象版を再照会する。",
                        args=["resume", identifier, "--phase", "production", "--store"])
         return [waiting, *tasks, *followups]
+    screen = state.get("apple_screen", {})
+    if screen.get("active") and screen["next"] != "received":
+        labels = {"draft": "掲載内容を保存して読み戻す", "build_selection": "選択したビルドを読み戻す",
+                  "approval": "画面提出の確認票を本人が確認", "submission": "提出後の審査状態を読み戻す"}
+        if not tasks or screen["next"] in {"draft", "build_selection"}:
+            return [step("apple_screen", labels.get(screen["next"], "投入済みのビルドを照合"),
+                         "owner" if screen["next"] == "approval" else "operator", "blocked" if screen["hold"] else "waiting",
+                         screen["hold"] or "App Store Connectで進めています。APIからは送信しません。",
+                         f"詳細の「ビルドと提出」または apple-screen {identifier} で手順と確認票を見てください。"), *tasks, *followups]
     if tasks:
         return tasks + followups
     if resubmitting and matches and remote_state == "RELEASE_LIFECYCLE_STATE_NOT_APPROVED":
@@ -680,9 +698,9 @@ DRAFT_AGAIN = "済んだら、この工程をもう一度実行する（スト�
 
 def draft_steps(release, state, receipt, phase):
     settings = state.get("draft_settings")
-    if not settings:
+    if not settings or state.get("apple_screen", {}).get("active"):
         return []
-    open_checks = {check["name"] for check in state["checks"] if check["state"] != "pass" and check.get("category") not in NON_GATING}
+    open_checks = {check["name"] for check in state["checks"] if not cleared(check) and check.get("category") not in NON_GATING}
     identifier = release["id"]
     android = release["platform"] == "android"
     tasks = []
@@ -768,7 +786,7 @@ def test_prerequisites(release, state, steps, audits):
                         "blocked" if check["state"] == "blocked" else "waiting", check["message"],
                         WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。"), check))
                     for check in state["checks"]
-                    if check["name"] in TEST_PREREQUISITES and check["state"] != "pass" and check["name"] not in audits
+                    if check["name"] in TEST_PREREQUISITES and not cleared(check) and check["name"] not in audits
                     and check.get("category") not in NON_GATING)
     return rows
 

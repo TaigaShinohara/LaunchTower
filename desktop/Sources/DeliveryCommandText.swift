@@ -10,6 +10,8 @@ enum DeliveryCommandText {
             "upload-build": "ビルドのアップロード", "play-edit": "Google Playのテスト配信の編集", "build": "ビルド",
             "authorization-submit": "審査に提出するための承認", "authorization-publish": "本番公開の承認",
             "listing-draft": "紹介文と画像の下書き", "review-draft": "審査の下書き",
+            "screen-upload": "投入の読み戻し", "screen-draft": "下書きの読み戻し", "screen-build_selection": "選択ビルドの読み戻し",
+            "screen-approval": "画面提出の承認", "screen-submission": "提出結果の読み戻し",
             "review-watch": "審査状況の読み取り", "rejection-note": "審査の指摘の記録", "rejection-fix": "差し戻しへの対応記録",
         ][action] ?? action
     }

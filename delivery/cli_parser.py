@@ -141,7 +141,11 @@ def build_parser():
     noted.add_argument("--outcome", choices=("ok", "needs_change", "not_applicable", "waiting_person"))
     noted.add_argument("--note")
     noted.add_argument("--values-json", help="store.listing_text のみ。画面の掲載文を {言語: {項目: 文}} で渡す")
-    noted.add_argument("--source", help="読み取った管理画面のURL")
+    noted.add_argument("--source", help="読み取った管理画面、または登録済みの公開ページのURL")
+    noted.add_argument("--page", action="append", help="追加で読んだ公開ページのURL")
+    noted.add_argument("--point", action="append", choices=("date", "communication", "contact", "privacy"))
+    noted.add_argument("--checked-by", choices=("person", "ai", "automatic"))
+    noted.add_argument("--evidence", help="照合した資料・画面・操作の名前")
     commands.add_parser("tester-check", help="標準入力のテスターのメールアドレスを数える（件数と無効の位置だけを出す。アドレスは保存も表示もしない）")
     looked = commands.add_parser("published-check", help="公開中の版とBundle IDを、Appleの公開情報と照合する（実行したときだけ通信する。読み取りだけで、何も保存しない。手入力は書き換えない）")
     looked.add_argument("--store-id", required=True, help="App Storeの数字のアプリID（URLやアプリ名は受け取らない）")
@@ -293,9 +297,11 @@ def build_parser():
     review = commands.add_parser("review-finding", help="署名済み成果物の根拠で監査指摘を個別に判定する")
     review.add_argument("id")
     review.add_argument("finding")
-    review.add_argument("--outcome", choices=("not_applicable", "verified_fixed", "confirmed_issue"), required=True)
+    review.add_argument("--outcome", choices=("not_applicable", "verified_fixed", "confirmed_issue", "accepted_risk"), required=True)
     review.add_argument("--note", required=True)
     review.add_argument("--evidence", required=True)
+    review.add_argument("--checked-by", choices=("person", "ai", "automatic"), required=True)
+    review.add_argument("--owner-confirm", help="本人が未対応を承知した後にだけ、対象の確認値を指定する")
     conditions = commands.add_parser("record-store-conditions", help="管理画面で実際に取得した条件を保存する")
     conditions.add_argument("id")
     conditions.add_argument("--values-json", required=True)
@@ -308,6 +314,13 @@ def build_parser():
     states.add_argument("--note", help="画面で何を確認したか（連絡先・URL・認証情報は書かない）")
     states.add_argument("--version", help="release のとき: 画面で見た版")
     states.add_argument("--build", help="release のとき: 画面で見たビルド")
+    states.add_argument("--checked-by", choices=("person", "ai", "automatic"), help="画面の確認者")
+    screen = commands.add_parser("apple-screen", help="TransporterとApp Store Connectで進める手順と確認票（送信なし）")
+    screen.add_argument("id")
+    decision = screen.add_mutually_exclusive_group()
+    decision.add_argument("--approve", help="本人が対象と内容を確認した後の画面提出の承認値")
+    decision.add_argument("--withdraw", action="store_true", help="未提出を確認した後、画面提出の承認を取り消す")
+    screen.add_argument("--approve-publication", help="自動公開を別途承認したときだけ指定")
     packet = commands.add_parser("approval-packet", help="対象版の承認用確認票を作る（本番・テストトラックとも）")
     packet.add_argument("id")
     packet.add_argument("--action", choices=("submit", "publish"), default="submit")
@@ -388,6 +401,8 @@ def build_parser():
                  "attest", "qa", "capture", "review-draft", "draft", "upload-build"):
         command = commands.add_parser(name, help=words[name], description=words[name])
         command.add_argument("id", nargs="?" if name == "prepare" else None, help="版のID（`list` で確かめられる）")
+        if name == "build":
+            command.add_argument("--wait", type=int, default=0, metavar="分", help="別のビルドやメモリ不足が収まるのを待つ上限（0〜120分）")
         if name in ("submit", "publish"):
             permission = command.add_mutually_exclusive_group()
             permission.add_argument("--approve", metavar="CONFIRMATION",
@@ -400,6 +415,8 @@ def build_parser():
             command.add_argument("--discard-edit", action="store_true",
                                  help="Google Playの未確定の編集を捨てるだけ（commitしていないので公開中の内容は変わらない）")
         if name == "attest":
+            command.add_argument("--checked-by", choices=("person", "ai", "automatic"), required=True)
+            command.add_argument("--evidence", required=True, help="照合した資料・画面・操作の名前")
             command.add_argument("check", choices=[*MANUAL, "publication", "declaration_plan"])
             command.add_argument("--outcome", default="pass", choices=("pass", "blocked"),
                                  help="確かめた結果。省くと pass（問題なし）。問題があれば blocked")

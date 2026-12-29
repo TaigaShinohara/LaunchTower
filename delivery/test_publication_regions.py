@@ -36,7 +36,7 @@ class PublicationRegionTests(unittest.TestCase):
         return tower.verify_publication(self.db, self.profile, self.release)
 
     def attest(self, code, status):
-        args = argparse.Namespace(check="publication", region=[code], note="端末で照合", outcome="pass", region_state=status)
+        args = argparse.Namespace(check="publication", checked_by="person", evidence="実機のストア", region=[code], note="端末で照合", outcome="pass", region_state=status)
         tower.attest(self.db, self.profile, self.release, args)
 
     def test_worldwide_partial_then_resume_without_changing_terms(self):

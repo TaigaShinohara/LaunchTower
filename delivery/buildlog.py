@@ -185,6 +185,9 @@ class BuildLog:
         cut = len(output) > SECTION_BYTES
         # Masked as a whole before it is shortened, so a value cannot survive by being split at the cut.
         text = redact(ANSI.sub("", output.decode("utf-8", errors="replace")), self.secrets)
+        # Keep the first explicit diagnostic, even when cleanup fills the whole tail.
+        self.diagnostic = next((line.strip()[:200] for line in text.splitlines()
+                                if re.search(r"(?i)^\s*(?:\[?(?:error|fatal|failed?|failure|blocked)\b|エラー|失敗|検査失敗|違反)", line)), "")
         text = text[-SECTION_BYTES:] if cut else text
         self.excerpt = excerpt(text)
         if self.path is None:

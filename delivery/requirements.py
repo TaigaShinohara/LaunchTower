@@ -11,6 +11,7 @@ CONDITIONS = {
     "minimum_days": ("必要な連続参加日数", None),
     "opted_in_testers": ("参加中の人数", None),
     "regions": ("ストアの設定地域", None),
+    "available_regions": ("画面で選択できる全地域", None),
     "declarations": ("ストアの申告", None),
 }
 APP_CONDITIONS = {"account", "agreements", "production_access", "minimum_testers", "minimum_days", "opted_in_testers"}
@@ -59,7 +60,7 @@ def validate(values, platform):
             continue
         if choices is not None:
             valid = isinstance(value, str) and value in choices
-        elif key == "regions":
+        elif key in ("regions", "available_regions"):
             valid = isinstance(value, list) and all(isinstance(code, str) and re.fullmatch(r"[A-Z]{2}", code) for code in value)
             if valid:
                 values[key] = sorted(set(value))
@@ -71,6 +72,10 @@ def validate(values, platform):
             valid = type(value) is int and 0 <= value <= 100000 and (value > 0 or key == "opted_in_testers")
         if not valid:
             raise ValueError(f"{CONDITIONS[key][0]}の形式を確認してください。")
+    if "available_regions" in values and (platform == "android" or not isinstance(values.get("regions"), list)
+            or not isinstance(values["available_regions"], list) or not values["available_regions"]
+            or not set(values["regions"]) <= set(values["available_regions"])):
+        raise ValueError("選択できる全地域と、そこで選択した配信地域を同時に記録してください。")
     return values
 
 

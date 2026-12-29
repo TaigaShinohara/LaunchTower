@@ -27,7 +27,7 @@ import store_locales
 import testers
 import wording
 from preflight import tool_checks
-from suggest import suggestions
+from suggest import purchase_check, suggestions
 import dependencies
 import privacy_text
 
@@ -1255,6 +1255,12 @@ def report(draft, screen=False):
                       next="`start --answers-json '{...}'` で、この回の質問に答えてください。「未定」でも進めます。")
         if screen:
             result["round"]["questions"] = result["round"]["questions"][:3]
+    if repo not in (None, PENDING) and any(item["key"] == "purchases" for item in (result.get("round") or {}).get("questions", [])):
+        if purchase := purchase_check(repo):
+            result["round"]["questions"] = [dict(item) for item in result["round"]["questions"]]
+            for item in result["round"]["questions"]:
+                if item["key"] == "purchases":
+                    item["hint"] += " " + purchase["message"] + " " + "、".join(purchase["evidence"])
     if result["state"] != "review" and repo not in (None, PENDING):
         result["repair"] = repair_questions(values, result["id_rules"], result.get("repair_required", []))
     if repo not in (None, PENDING):
@@ -1278,6 +1284,11 @@ COMMANDS = {
     "android": (["flutter", "build", "appbundle", "--release", "--build-name", "{version}", "--build-number", "{build}"],
                 "build/app/outputs/bundle/release/app-release.aab"),
 }
+
+
+def standard_flutter(target, platform):
+    return (target.get("build_method") == "flutter" and platform in COMMANDS
+            and target.get("build_command") == COMMANDS[platform][0])
 
 
 def files(values):
@@ -1346,7 +1357,7 @@ def files(values):
     for platform in targets:
         base = {"app": app, "platform": platform, "version": values["version"], "build": values["build"],
                 "metadata": f"{LISTING_DIR}/{platform}", "pack": PACK_DIR}
-        if method == "flutter" and platform in COMMANDS:
+        if standard_flutter(targets[platform], platform):
             base["artifact_pattern"] = str(Path(values["repo"]) / COMMANDS[platform][1])
         asked = {"purchases": values["purchases"] == "yes"} if values.get("purchases") in ("yes", "no") else {}
         price = "free" if values.get("price_type") == "free" else paid_answer(values, "base_price")

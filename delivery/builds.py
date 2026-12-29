@@ -220,11 +220,11 @@ class BuildStopped(ValueError):
 
 
 @contextmanager
-def lock(path, busy=None):
+def lock(path, busy=None, *, shared=False):
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
         except BlockingIOError:
             raise busy or ValueError("同じ操作が実行中です。状態を再表示してください。") from None
         yield
@@ -497,6 +497,50 @@ def file_identity(path, target, jdk=None):
     return apple_app(apps[0], target, tree_digest(path))
 
 
+def verify_ios_entitlements(app, target):
+    unknown = "署名後の権限は未確認です。アプリと拡張機能のRelease設定と署名を確認してください。"
+    for product in [app, *app.rglob("*.appex"), *app.rglob("*.app")]:
+        if product.is_symlink() or not product.resolve().is_relative_to(app.resolve()):
+            raise ValueError(unknown)
+        bundle = plistlib.loads((product / "Info.plist").read_bytes()).get("CFBundleIdentifier")
+        expected = target.get("ios_declarations", {}).get(bundle)
+        if expected is None:
+            raise ValueError(unknown)
+        result = run(["codesign", "-d", "--entitlements", "-", str(product)])
+        try:
+            actual = plistlib.loads(result.stdout)
+        except (ValueError, plistlib.InvalidFileException):
+            raise ValueError(unknown) from None
+        if result.returncode or not isinstance(actual, dict):
+            raise ValueError(unknown)
+        team = target["team_id"]
+        prefix = actual.get("application-identifier", team + ".").split(".")[0] + "."
+        variables = {"AppIdentifierPrefix": prefix, "TeamIdentifierPrefix": team + ".",
+                     "DEVELOPMENT_TEAM": team, "PRODUCT_BUNDLE_IDENTIFIER": bundle, "CFBundleIdentifier": bundle}
+
+        def includes(want, got):
+            if isinstance(want, list):
+                return isinstance(got, list) and all(any(includes(v, entry) for entry in got) for v in want)
+            if isinstance(want, dict):
+                return isinstance(got, dict) and all(k in got and includes(v, got[k]) for k, v in want.items())
+            if isinstance(want, str):
+                for key, replacement in variables.items():
+                    want = want.replace("$(" + key + ")", replacement).replace("${" + key + "}", replacement)
+                if "$(" in want or "${" in want:
+                    raise ValueError(unknown)
+            return type(want) is type(got) and want == got
+
+        missing = []
+        for key, value in expected.items():
+            if key in ("aps-environment", "com.apple.developer.icloud-container-environment") and str(value).lower() == "development":
+                value = "production" if key == "aps-environment" else "Production"
+            if key not in actual or not includes(value, actual[key]):
+                missing.append(key)
+        if missing:
+            raise ValueError(f"{product.name} の署名で権限が不足または不一致です（{'、'.join(sorted(missing))}）。"
+                             "Release用の権限と配布プロファイルを確認し、書き出し直してください。")
+
+
 def apple_app(app, target, sha256):
     plist = app / ("Contents/Info.plist" if target["platform"] == "macos" else "Info.plist")
     values = plistlib.loads(plist.read_bytes())
@@ -511,6 +555,8 @@ def apple_app(app, target, sha256):
         entitlements = plistlib.loads(run(["codesign", "-d", "--entitlements", "-", str(app)]).stdout)
         if entitlements.get("com.apple.security.app-sandbox") is not True:
             raise ValueError("署名済みApp Sandboxの設定を確認してください。")
+    elif target["platform"] == "ios":
+        verify_ios_entitlements(app, target)
     sdk = values.get("DTSDKName")
     expected_sdk = "macosx" if target["platform"] == "macos" else "iphoneos"
     if not isinstance(sdk, str) or not sdk.startswith(expected_sdk):

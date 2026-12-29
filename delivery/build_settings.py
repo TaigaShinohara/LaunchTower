@@ -237,6 +237,62 @@ def android(repo, target):
     return {"gradle_task": f"{module}:bundleRelease"}, {"gradle_task": tree.at(path)}, undecided, {}
 
 
+def ios_declarations(repo, bundle):
+    """Resolve the app and its extensions from Release targets, without guessing from file names."""
+    unknown = "iOSの署名権限は未確認です。対象のRelease設定と CODE_SIGN_ENTITLEMENTS の場所を確認してください。"
+    candidates = {}
+    for path in repo_hints.Folder(repo).named(*xcproj.PROJECT_FILES):
+        if path.parent.suffix != ".xcodeproj" or path.parent.name == "Pods.xcodeproj":
+            continue
+        rows = objects(read(path))
+        shared = next((release_settings(rows, row) for row in rows.values() if row.get("isa") == "PBXProject"), {})
+        for row in rows.values():
+            if row.get("isa") != "PBXNativeTarget":
+                continue
+            config = release_settings(rows, row)
+            settings = {**shared, **config}
+            app = settings.get("PRODUCT_BUNDLE_IDENTIFIER", "")
+            if not config or not isinstance(app, str) or not (app == bundle or app.startswith(bundle + ".")):
+                continue
+            if "macosx" in settings.get("SDKROOT", "") or "test" in row.get("productType", ""):
+                continue
+            candidates.setdefault(app, []).append((path.parent.parent, settings))
+    if len(candidates.get(bundle, [])) != 1:
+        raise ValueError(unknown)
+    declarations = {}
+    for app, choices in candidates.items():
+        if len(choices) != 1:
+            continue
+        base, settings = choices[0]
+        if any(key.startswith("CODE_SIGN_ENTITLEMENTS[") for key in settings):
+            raise ValueError(unknown)
+        name = settings.get("CODE_SIGN_ENTITLEMENTS", "")
+        if not name:
+            # Do not assume that an unassigned file or an xcconfig belongs to this target.
+            if any(base.glob("**/*.entitlements")) or any(
+                    "CODE_SIGN_ENTITLEMENTS" in read(config) for config in base.glob("**/*.xcconfig")
+                    if not config.is_symlink() and "Pods" not in config.parts):
+                continue
+            declarations[app] = {}
+            continue
+        if not isinstance(name, str):
+            raise ValueError(unknown)
+        name = re.sub(r"\$(?:\((SRCROOT|PROJECT_DIR)\)|\{(SRCROOT|PROJECT_DIR)\})", lambda _: str(base), name)
+        path = (base / name).resolve()
+        if not path.is_relative_to(Path(repo).resolve()) or path.suffix != ".entitlements" or "$" in name:
+            raise ValueError(unknown)
+        try:
+            permissions = plistlib.loads(path.read_bytes())
+        except (OSError, ValueError, plistlib.InvalidFileException, ExpatError):
+            raise ValueError(unknown) from None
+        if not isinstance(permissions, dict):
+            raise ValueError(unknown)
+        declarations[app] = permissions
+    if bundle not in declarations:
+        raise ValueError(unknown)
+    return declarations
+
+
 def artifact_pattern(repo, target):
     """Where the registered build leaves the signed file, or None when that is not settled."""
     method = target["build_method"]

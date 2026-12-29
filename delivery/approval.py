@@ -17,7 +17,7 @@ ALIASES = {"name": ("name", "title", "app_name"),
            "promotional_text": ("promotional_text", "promo_text"),
            "privacy_url": ("privacy_url", "privacy_policy_url"),
            "terms_url": ("terms_url", "eula_url", "license_agreement_url")}
-STATE = {"pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認",
+STATE = {"acknowledged": "未対応（承知のうえ）", "pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認",
          "not_checked": "検査未完了", "waiting": "反映待ち",
          "no_local_copy": "控えなし（ストアには上げ済み）"}
 SOURCE = {"store": "ストア管理画面", "device": "端末で直接確認", "tester": "テスター報告"}
@@ -94,7 +94,7 @@ def check_rows(checks, action):
             continue
         label = CHECK_LABELS.get(item["name"], item["name"])
         status = STATE.get(item["state"], item["state"])
-        if item["state"] != "pass":
+        if item["state"] not in ("pass", "acknowledged"):
             if item.get("category") in NON_GATING:
                 status = "任意・注意（操作を妨げません） · " + status
             elif item["state"] in ("stale", "not_checked"):
@@ -133,6 +133,20 @@ def packet_sections(release, target, state, readbacks, action, metadata_digest, 
     listed_checks = check_rows(state["checks"], action)
     attestations = [(CHECK_LABELS[name], f"{STATE.get(checks[name]['state'], '未確認')}\n{checks[name]['message']}")
                     for name in ("declarations", "device", "storefront", "qa") if name in checks]
+    actors = {"person": "本人", "ai": "AI", "automatic": "自動検査"}
+    for check in state["checks"]:
+        for row in [check, *check.get("records", [])]:
+            if row.get("state") not in ("pass", "acknowledged", "ok", "not_applicable") or (
+                    row.get("name") not in ("device", "account", "declarations", "checklist", "storefront", "qa") and "id" not in row):
+                continue
+            label = row.get("title") or CHECK_LABELS.get(row.get("name"), "点検")
+            proof = [actors.get(row.get("checked_by"), "記録者不明"), row.get("checked_at"), row.get("evidence"),
+                     row.get("note") or row.get("message"), row.get("source") if not row.get("pages") else None,
+                     *row.get("pages", [])]
+            if row.get("points"):
+                labels = {"date": "日付", "communication": "通信の説明", "contact": "問い合わせ先", "privacy": "個人情報の有無"}
+                proof.append("確認した点　" + "、".join(labels[key] for key in row["points"] if key in labels))
+            attestations.append((label + "の確認者と根拠", "\n".join(filter(None, proof))))
     for test in (state.get("testing"), *linked_testing):
         if not test:
             continue
@@ -155,9 +169,15 @@ def packet_sections(release, target, state, readbacks, action, metadata_digest, 
             identity = f"版 {receipt.get('version') or '未確認'} · ビルド {receipt.get('build') or '未確認'}"
             attestations.append((f"{title} · {device}", f"{receipt['source']} · {identity}\n{receipt['message']}"))
             attestations.append(("照会日時", receipt["observed_at"]))
+    risks = []
     for item in checks.get("source", {}).get("findings", []):
-        decision = item.get("resolution") or item.get("confirmed_issue") or {}
+        if accepted := item.get("accepted_risk"):
+            risks.append((f"高・未対応（承知のうえ） {item['id']}", "\n".join([
+                item["title"], accepted["release"], accepted["note"], accepted["evidence"],
+                "本人 " + accepted["checked_at"], accepted["artifact_sha256"]])))
+        decision = item.get("accepted_risk") or item.get("resolution") or item.get("confirmed_issue") or {}
         details = [item.get("title"), decision.get("outcome"), decision.get("note"), decision.get("evidence"),
+                   actors.get(decision.get("checked_by"), "記録者不明"), decision.get("checked_at"),
                    decision.get("packaged_manifest"), decision.get("artifact_sha256")]
         attestations.append((f"監査 · {item.get('id') or item['severity']}", "\n".join(filter(None, details))))
     for condition in state.get("store_conditions", []):
@@ -194,6 +214,7 @@ def packet_sections(release, target, state, readbacks, action, metadata_digest, 
     return [
         section("release", "対象版と配信条件",
                 [(name, value if isinstance(value, str) and value else "未設定") for name, value in fields]),
+        *([section("accepted_risks", "未対応（承知のうえ）", risks)] if risks else []),
         *intake_sections,
         section("artifact", "成果物", [("署名と版の照合", STATE[artifact["state"]]),
                                        ("SHA-256", artifact.get("sha256") or "未確認")]),

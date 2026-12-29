@@ -26,8 +26,6 @@ RULES = (
     (r"crashlytics|sentry", {"data": "transmitted", "data_types": "diagnostics"}),
     (r"firebase[-_]auth|FirebaseAuth|supabase|google_sign_in|sign_in_with_apple",
      {"account_creation": "yes", "data": "transmitted", "data_types": "contact_info"}),
-    (r"in_app_purchase|purchases_flutter|react-native-iap|react-native-purchases|com\.android\.billingclient",
-     {"purchases": "yes"}),
     (r"openai|anthropic|google_generative_ai|generativeai|firebase_ai|firebase_vertexai", {"ai": "yes"}),
     (r"android\.permission\.ACCESS_(FINE|COARSE)_LOCATION|NSLocation\w*UsageDescription", {"data_types": "location"}),
     (r"android\.permission\.ACCESS_BACKGROUND_LOCATION|NSLocationAlways", {"regulated": "background_location"}),
@@ -74,3 +72,32 @@ def suggestions(repo):
                 if evidence not in row["evidence"]:
                     row["evidence"].append(evidence)
     return [{"key": key, "value": ",".join(row["codes"]), "evidence": row["evidence"]} for key, row in found.items()]
+
+
+def purchase_check(repo, command=()):
+    """A dependency or default flag says nothing definitive about a particular store build."""
+    evidence = []
+    for folder, folders, names in os.walk(repo):
+        folders[:] = [name for name in folders if not skipped(name)]
+        for name in names:
+            if name not in NAMES and (not name.endswith(".dart") or name.endswith(".g.dart")):
+                continue
+            path = Path(folder) / name
+            try:
+                if path.is_symlink() or path.stat().st_size > LIMIT:
+                    continue
+                text = path.read_text(errors="ignore")
+            except OSError:
+                continue
+            if name in NAMES and re.search(r"in_app_purchase|purchases_flutter|react-native-iap|react-native-purchases|com\.android\.billingclient", text):
+                evidence.append(str(path.relative_to(repo)))
+            for flag, default in re.findall(
+                    r"""bool\.fromEnvironment\(\s*['"]([A-Za-z0-9_]*(?:PURCHASE|IAP|BILLING)[A-Za-z0-9_]*)['"]\s*,\s*defaultValue:\s*(true|false)""",
+                    text, re.I):
+                if re.search("SECRET|TOKEN|PASSWORD|KEY", flag, re.I):
+                    continue
+                override = next((v for v in ("true", "false") if "--dart-define=" + flag + "=" + v in command), None)
+                evidence.append(f"{path.relative_to(repo)}　{flag} の既定値は {default}。" +
+                                (f"ビルド手順の指定は {override}。" if override else "ビルド時の指定は未確認です。"))
+    if evidence:
+        return {"message": "購入の部品が入っています。この版で使うかを確かめてください。", "evidence": evidence}

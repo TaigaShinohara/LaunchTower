@@ -354,7 +354,7 @@ class AndroidArtifactTests(FolderTestCase):
 class AppleArtifactTests(FolderTestCase):
     def setUp(self):
         super().setUp()
-        self.target = {"platform": "ios", "team_id": TEAM}
+        self.target = {"platform": "ios", "team_id": TEAM, "ios_declarations": {"com.example.app": {}}}
         self.archive = self.folder / "App.xcarchive"
         self.app = self.archive / "Products/Applications/App.app"
         self.app.mkdir(parents=True)
@@ -372,6 +372,41 @@ class AppleArtifactTests(FolderTestCase):
                     self.signature.encode() if "-dv" in argv else b""),
               patch("builds.run", return_value=subprocess.CompletedProcess([], 0, entitlements, b""))):
             return builds.file_identity(path or self.archive, self.target)
+
+    def test_entitlements_of_export_and_archive(self):
+        from test_build_settings import pbxproj
+        project = self.folder / "App.xcodeproj"
+        project.mkdir()
+        capability = "com.apple.developer.declared-age-range"
+        bundle = self.values["CFBundleIdentifier"]
+        (project / "project.pbxproj").write_text(pbxproj([
+            ("App", "application", bundle, "CODE_SIGN_ENTITLEMENTS = App.entitlements;")]))
+        declaration = self.folder / "App.entitlements"
+        declaration.write_bytes(plistlib.dumps({capability: True, "groups": ["$(AppIdentifierPrefix)group"]}))
+        self.target.update(bundle=bundle, ios_declarations=builds.build_settings.ios_declarations(self.folder, bundle))
+        (self.app / "Info.plist").write_bytes(plistlib.dumps(self.values))
+        ipa = self.folder / "private_shelf.ipa"
+        ipa.write_bytes(b"fixture export")
+        def check(argv, *args, **kwargs):
+            if argv[0] == "ditto":
+                import shutil
+                shutil.copytree(self.app, Path(argv[-1]) / "Payload/App.app")
+            return self.signature.encode() if "-dv" in argv else b""
+        for path in (ipa, self.archive):
+            for present in (True, False):
+                signed = {"automatic": True, "groups": [TEAM + ".group"]}
+                if present:
+                    signed[capability] = True
+                with patch("builds.checked", side_effect=check), patch("builds.run", return_value=
+                        subprocess.CompletedProcess([], 0, plistlib.dumps(signed), b"")):
+                    if present:
+                        self.assertEqual(builds.file_identity(path, self.target).bundle, bundle)
+                    else:
+                        with self.assertRaisesRegex(ValueError, capability):
+                            builds.file_identity(path, self.target)
+        declaration.unlink()
+        with self.assertRaisesRegex(ValueError, "未確認"):
+            builds.build_settings.ios_declarations(self.folder, bundle)
 
     def test_distribution_signed_archive(self):
         artifact = self.identity()

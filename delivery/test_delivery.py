@@ -469,7 +469,7 @@ class DeliveryTests(unittest.TestCase):
                 apple.assert_not_called()
 
                 evidence = argparse.Namespace(command="attest", id=release["id"], check="declaration_plan",
-                                              note="Drafted in advance", outcome="pass")
+                                              note="Drafted in advance", outcome="pass", checked_by="ai", evidence="申告の下書き")
                 self.assertEqual(next(row for row in execute(folder, db, evidence)["checks"]
                                       if row["name"] == "declarations")["state"], "pending")
                 apple.return_value.status.return_value = {"state": "registration_required"}
