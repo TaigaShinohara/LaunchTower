@@ -13,7 +13,7 @@ private struct SharedImage: Decodable, Identifiable, Sendable {
 }
 
 private func proofLabel(_ actor: String?, _ date: String?, _ evidence: String?) -> String {
-    let who = ["person": "本人", "ai": "AI", "automatic": "自動検査"][actor ?? ""] ?? "記録者不明"
+    let who = ["person": "本人", "ai": "AI", "automatic": "自動点検"][actor ?? ""] ?? "記録者不明"
     return [who, date, evidence].compactMap { $0 }.joined(separator: " · ")
 }
 

@@ -141,7 +141,11 @@ def packet_sections(release, target, state, readbacks, action, metadata_digest, 
                 continue
             label = row.get("title") or CHECK_LABELS.get(row.get("name"), "点検")
             proof = [actors.get(row.get("checked_by"), "記録者不明"), row.get("checked_at"), row.get("evidence"),
-                     row.get("note") or row.get("message"), row.get("source"), *row.get("pages", [])]
+                     row.get("note") or row.get("message"), row.get("source") if not row.get("pages") else None,
+                     *row.get("pages", [])]
+            if row.get("points"):
+                labels = {"date": "日付", "communication": "通信の説明", "contact": "問い合わせ先", "privacy": "個人情報の有無"}
+                proof.append("確認した点　" + "、".join(labels[key] for key in row["points"] if key in labels))
             attestations.append((label + "の確認者と根拠", "\n".join(filter(None, proof))))
     for test in (state.get("testing"), *linked_testing):
         if not test:

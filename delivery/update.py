@@ -185,7 +185,8 @@ def saved(db, release, item, digest):
     details = {"checked_by": data.get("checked_by", "unknown"),
                **{key: data[key] for key in ("evidence", "checked_at", "source", "pages", "points") if key in data}}
     if row["digest"] != digest:
-        return "stale", "", {"previous": details}
+        return "stale", "記録者不明の旧記録です。" if details["checked_by"] == "unknown" else "", {
+            "previous": details, "checked_by": details["checked_by"]}
     if row["state"] in RESOLVED and "checked_by" not in data:
         return "stale", "記録者不明の旧記録です。根拠を確認し直してください。", details
     return row["state"], data["message"], details
@@ -329,7 +330,8 @@ def proof(args, outcome, message, timestamp):
     if by not in ("ai", "person", "automatic") or not reference:
         raise ValueError("確認者（--checked-by）と、照合した画面・資料・操作名（--evidence）が必要です。")
     if outcome in ("ok", "pass", "not_applicable"):
-        if re.search(r"見ていな|見ずに|読んでいな|未確認|未検証|確認せず|未実施|見てない|not (?:checked|verified|seen)", message, re.I) or re.fullmatch(
+        if re.search(r"見ていな|見ずに|読んでいな|未確認|未検証|確認せず|未実施|見てない|確認していな|未読|"
+                     r"(?:HTTP\s*)?200(?:\s*OK)?(?:だけ|のみ)|not (?:checked|verified|seen)", message, re.I) or re.fullmatch(
                 r"(?:HTTP\s*)?200(?:\s*OK)?|確認した|確認済み|合格|OK|pass", message.strip("。 "), re.I):
             raise ValueError("応答や結論だけでは確認できません。実際に照合した内容と結果を記録してください。")
     return {"checked_by": by, "checked_at": timestamp, "evidence": checked_note(reference)}

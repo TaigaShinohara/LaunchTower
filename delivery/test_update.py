@@ -207,6 +207,19 @@ class UpdateTests(unittest.TestCase):
         (self.metadata / "support_url.txt").write_text(url + "2")
         self.assertEqual(self.rows(self.run_command("update-status", id=rid)["update"])["store.public_pages"]["state"], "stale")
 
+    def test_legacy_update_record_is_retained_without_inventing_a_checker(self):
+        rid = self.adopt()["id"]
+        with database(self.folder) as db:
+            release = fetch(db, "releases", rid)
+            target = fetch(db, "profiles", release["app"])["targets"]["ios"]
+            item = next(i for i in updating.checks_for("ios") if i["id"] == "store.age_rating")
+            key = updating.basis_digest(release, target, item, {})
+            launchtower.record(db, release, "update:store.age_rating", key, "ok", {"message": "旧記録"})
+            state, note, proof = updating.saved(db, release, item, key)
+            self.assertEqual((state, proof["checked_by"]), ("stale", "unknown"))
+            self.assertIn("記録者不明", note)
+            self.assertEqual(launchtower.observe(db, release, "update:store.age_rating", key, "")["message"], "旧記録")
+
     def test_screenshots_do_not_depend_on_the_text(self):
         rid = self.adopt()["id"]
         self.run_command("update-record", id=rid, item="store.screenshots", outcome="ok", checked_by="person",
