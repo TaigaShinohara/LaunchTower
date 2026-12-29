@@ -387,11 +387,9 @@ struct SharedDeliveryUIChecks {
                 submit.scrollToVisible(submit.bounds)
                 try await capture(window, workspace: workspace, name: "review-actions")
             }
-            if button == "submit" {
-                try await click("simple-review-submit", in: window)
-                guard try calls() == expected else { throw Failure(description: "確かめたことのチェックの前に提出しました") }
-                try await click("send-confirm", in: window)
-            }
+            try await click("simple-review-\(button)", in: window)
+            guard try calls() == expected else { throw Failure(description: "確認前に承認の保存または提出を始めました") }
+            try await click("send-confirm", in: window)
             try await click("simple-review-\(button)", in: window)
             expected.append(["submit", ios, flag, digest])
             _ = try await anchor("simple-review-open")
@@ -776,16 +774,31 @@ struct SharedDeliveryUIChecks {
         guard try calls().count == before, let confirm = window.attachedSheet else {
             throw Failure(description: "対象版の確認前に処理が始まったか、確認が開きません")
         }
-        // 出てくる途中の確認は、キーを受け取らないことがある。確認が開いたままの間だけ押し直す。閉じたのに始まらなければ失敗にする。
+        // 承認シートを閉じた直後のReturnは取りこぼしやすい。テスト用のローカル点検の
+        // ダイアログが表示されてから、そのボタンを一度だけ押し、実際の呼び出しを照合する。
+        func localRunButton(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "点検とビルドを進める" { return button }
+            for child in view.subviews {
+                if let button = localRunButton(child) { return button }
+            }
+            return nil
+        }
+        var pressed = false
         for turn in 0..<150 where try calls().count == before {
-            if turn % 25 == 0, window.attachedSheet === confirm {
-                _ = confirm.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            try await Task.sleep(for: .milliseconds(80))
+            guard !pressed, window.attachedSheet === confirm, confirm.isVisible, turn >= 8,
+                  let content = confirm.contentView else { continue }
+            if let button = localRunButton(content), button.isEnabled {
+                button.performClick(nil)
+                pressed = true
+            } else if turn % 25 == 10 {
+                // SwiftUIがNSButtonを公開しない環境では同じ確認のデフォルト操作を使う。
+                pressed = confirm.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: confirm.windowNumber, context: nil,
                     characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
             }
-            try await Task.sleep(for: .milliseconds(80))
         }
-        guard try calls().count == before + 1, let run = try calls().last, run.prefix(3) == ["go", "fixture", "--expected-release"], run.contains(ios), !run.contains("--to-store") else { throw Failure(description: "自動で進める操作が実行されていません") }
+        guard try calls().count == before + 1, let run = try calls().last, run.prefix(3) == ["go", "fixture", "--expected-release"], run.contains(ios), !run.contains("--to-store") else { throw Failure(description: "自動で進める操作が実行されていません pressed=\(pressed) sheet=\(window.attachedSheet === confirm)") }
 
         // 登録すると、登録した版に移って自動の作業が始まる。
         // 結果の表示後も一覧の再読み込み中は「アプリを追加」が無効。操作の終了を待つ。
