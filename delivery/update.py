@@ -86,9 +86,32 @@ def relevant(path):
     return "model" if ".xcdatamodel" in path and name == "contents" else None
 
 
+def isar_fields(text):
+    """Read declarations, not formatting, comments, constructors or generated query helpers."""
+    text = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", "", text)
+    for model in re.finditer(r"""(?:Collection|Embedded)Schema\(\s*name:\s*r?['"](\w+)['"][^{]*properties:\s*\{([^}]*)""", text):
+        yield "Isar " + model[1]
+        for name, kind in re.findall(r"""PropertySchema\([^)]*?\bname:\s*r?['"](\w+)['"][^)]*?type:\s*IsarType\.(\w+)""", model[2]):
+            yield f"Isar {model[1]}.{name}: {kind}"
+    for model in re.finditer(r"@(?:[Cc]ollection|[Ee]mbedded)\b(?:\s*\([^)]*\))?\s+class\s+(\w+)[^{]*\{", text):
+        yield "Isar " + model[1]
+        body = text[model.end():]
+        # Keep top-level declarations and avoid fields inside method bodies.
+        body = re.split(r"(?m)^}", body, 1)[0]
+        body = re.sub(r"\{[^{}]*\}", ";", body)
+        for declaration in body.split(";"):
+            if re.search(r"@ignore\b|\bstatic\b|=>", declaration):
+                continue
+            named = re.search(r"""@Name\(['"](\w+)['"]\)""", declaration)
+            declaration = re.sub(r"@\w+(?:\([^)]*\))?", "", declaration).strip()
+            field = re.fullmatch(r"(?:(?:late|final)\s+)*(\w+(?:<[\w?, ]+>)?\??)\s+(\w+)\s*(?:=[\s\S]*)?", declaration)
+            if field and field[1] not in ("var", "final", "return") and not field[2].startswith("_"):
+                yield f"Isar {model[1]}.{named[1] if named else field[2]}: {field[1]}"
+
+
 def facts(files):
     """What an installed user or the store can notice, from {path: text}."""
-    found = {"purpose_strings": set(), "entitlements": set(), "android_permissions": set(), "schema": set()}
+    found = {"purpose_strings": set(), "entitlements": set(), "android_permissions": set(), "schema": set(), "unsupported": set()}
     for path, text in files.items():
         suffix = Path(path).suffix
         if suffix in (".plist", ".pbxproj", ".xcproj"):
@@ -99,6 +122,14 @@ def facts(files):
             found["android_permissions"].update(re.findall(
                 r"<uses-permission(?:-sdk-23)?\s[^>]*?android:name=\"([^\"]+)\"(?![^>]*tools:node=\"remove\")", text))
         elif suffix in SCHEMA_SUFFIXES:
+            if suffix == ".dart" and ("@collection" in text.lower() or "@embedded" in text.lower() or "Schema(" in text):
+                fields = set(isar_fields(text))
+                found["schema"].update(fields)
+                if not fields and re.search(r"(?m)^\s*@(?:collection|embedded)\b|=\s*(?:Collection|Embedded)Schema\(", text, re.I):
+                    found["unsupported"].add("Isar")
+            for system, marker in (("Room", "androidx.room"), ("Drift", "package:drift/"), ("SwiftData", "import SwiftData")):
+                if marker in text:
+                    found["unsupported"].add(system)
             found["schema"].update(f"{path}: schemaVersion {number}" for number in SCHEMA.findall(text))
         else:
             found["schema"].add(f"{path}: {hashlib.sha256(text.encode()).hexdigest()[:12]}")
@@ -127,6 +158,7 @@ def source_diff(repo, platform, ref):
         "published_ref": ref, "commit": commit[:12],
         "removed": {key: sorted(then[key] - now[key]) for key in names if then[key] - now[key]},
         "added": {key: sorted(now[key] - then[key]) for key in names if now[key] - then[key]},
+        "unsupported": sorted(then["unsupported"] | now["unsupported"]),
         "schema_before": sorted(then["schema"] - now["schema"]), "schema_after": sorted(now["schema"] - then["schema"]),
     }
 
@@ -173,6 +205,8 @@ def evaluate(db, repo, target, release, basis, images=()):
         elif auto == "schema_diff" and diff and state not in RESOLVED and (diff["schema_before"] or diff["schema_after"]):
             note = note or ("保存形式の変更を検出しました。変更前: " + ("、".join(diff["schema_before"]) or "なし")
                             + "／変更後: " + ("、".join(diff["schema_after"]) or "なし"))
+        if auto == "schema_diff" and diff and diff.get("unsupported") and state not in RESOLVED:
+            note += " " + "、".join(diff["unsupported"]) + " は保存形式を完全には自動で比べられません。移行処理を確認してください。"
         # The required sizes are judged from each image's pixel size, in one place (screenshot_sizes.required_gaps).
         if item["id"] == "store.screenshot_sizes" and images:
             required = required_gaps(images, default_locale=target["locales"][0],

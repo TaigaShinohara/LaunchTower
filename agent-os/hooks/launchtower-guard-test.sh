@@ -9304,6 +9304,22 @@ mk_permission_plugin() {  # $1 the define line for Package.swift
   printf '#import "LocationPermissionStrategy.h"\n\n#if PERMISSION_LOCATION\n@implementation LocationPermissionStrategy { CLLocationManager *_m; }\n@end\n#else\n@implementation LocationPermissionStrategy\n@end\n#endif\n' > "$pkg/Sources/permission_handler_apple/strategies/LocationPermissionStrategy.m"
   echo "$d"
 }
+D="$(mk_permission_plugin '.define("PERMISSION_CAMERA", to: "0"), .define("PERMISSION_MICROPHONE", to: "0"),')"
+C="$D/patches/permission_handler_apple/ios/permission_handler_apple/Sources/Camera.m"
+printf '#if PERMISSION_CAMERA | PERMISSION_MICROPHONE\n[AVCaptureDevice requestAccess];\n#endif\n' > "$C"
+printf 'import StoreKit\nSKStoreReviewController.requestReview()\n' > "$D/ios/Review.swift"
+printf '/// https://example.com\nvoid main() {}\n' > "$D/patches/bindings.dart"
+printf '{"lockfileVersion":3}\n' > "$D/package-lock.json"
+OUT="$(bash "$GUARD" "$D" --platform ios 2>&1)"
+grep -Eq 'Camera used|BOTH-PLACEHOLDER|APPLE-RESTORE-PURCHASES-MISSING' <<<"$OUT" && bad "Disabled camera, documentation and rating request" || ok "Disabled camera, documentation and rating request"
+printf '#if UNKNOWN_CAMERA\n[AVCaptureDevice requestAccess];\n#endif\n' >> "$C"
+echo 'Product.purchase()' >> "$D/ios/Review.swift"
+echo 'const label = "example.com";' >> "$D/patches/bindings.dart"
+OUT="$(bash "$GUARD" "$D" --platform ios 2>&1)"
+for signal in 'Camera used' BOTH-PLACEHOLDER APPLE-RESTORE-PURCHASES-MISSING; do
+  grep -q "$signal" <<<"$OUT" && ok "Shipping code still fires $signal" || bad "Shipping code still fires $signal"
+done
+rm -rf "$D"
 REL=patches/permission_handler_apple/ios/permission_handler_apple/Sources/permission_handler_apple/strategies/LocationPermissionStrategy.m
 D="$(mk_permission_plugin '.define("PERMISSION_LOCATION", to: "0"),')"; OUT="$(bash "$GUARD" "$D" 2>&1)"
 grep -q 'Location used without' <<<"$OUT" && bad "R05 location code compiled out by the package's define is not reported" || ok "R05 location code compiled out by the package's define is not reported"

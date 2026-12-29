@@ -4,6 +4,8 @@ All notable changes to this playbook are recorded here. The format follows Keep 
 
 ## Unreleased
 
+- 更新時にIsarの保存項目を比較します。ビルドに入らないカメラ処理や説明用コメントを区別し、購入の依存だけでは回答を提案しません。未使用のPrivacy Manifest対応も表示します。
+
 ふだんの画面で、アプリが旅立ちに近づいていくのが見えるようにしました（2026年12月27日）。
 
 - シンプル表示に、アプリのアイコンを乗せた発射台、残りの数と名前、誰の番か、いま閉じてよいかを出します。
