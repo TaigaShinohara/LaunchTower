@@ -164,7 +164,7 @@ def dropped_by(old, new):
 LISTENER = None
 # The parts `announce` names. The Mac app has a short working word for each (`SimpleStatus.stageTitle`); a name it does not
 # know keeps the word of the whole command, so a new one works before it has words.
-STAGES = ("store", "device", "build_wait", "memory_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
+STAGES = ("update_diff", "release_checks", "store", "device", "build_wait", "memory_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
           "local_draft", "publication", "upload_build", "apple_draft", "review_draft", "play_edit", "approval")
 
 
