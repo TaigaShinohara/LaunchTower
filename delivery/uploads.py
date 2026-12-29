@@ -28,9 +28,14 @@ def secret_name(path):
             or any(word in name for word in SECRET_WORDS))
 
 
-def is_secret(path):
+def is_secret(path, verified=None):
     """By the name given and, through any link, by the name of the file it reaches."""
     path = Path(path)
+    if (verified and path == Path(verified) and not path.is_symlink()
+            and path.suffix.lower() in (".ipa", ".pkg", ".aab")
+            and not path.name.lower().startswith(".env")
+            and not any(word in path.name.lower() for word in SECRET_WORDS if word != "private")):
+        return False
     if secret_name(path):
         return True
     try:
@@ -44,14 +49,14 @@ def inside(path, roots):
     return any(resolved == Path(root).resolve() or Path(root).resolve() in resolved.parents for root in roots)
 
 
-def inspect(paths, readable_roots=None, limit=BROWSER_LIMIT_BYTES):
+def inspect(paths, readable_roots=None, limit=BROWSER_LIMIT_BYTES, *, verified=None):
     """One row per file plus a verdict for handing them to the browser tool in a single call.
     readable_roots=None means the session's readable folders are unknown: the scope is reported as unknown, not as a pass."""
     rows, total = [], 0
     for raw in paths:
         path = Path(raw).expanduser()
         row = {"name": path.name, "path": str(path)}
-        if is_secret(path):
+        if is_secret(path, verified):
             row.update(state="secret", size_bytes=None, message="鍵・認証情報にあたる名前です。アップロード対象にも、コピー対象にもしません。")
         elif not path.is_file():
             row.update(state="missing", size_bytes=None, message="ファイルが見つかりません。ビルドをやり直すか、パスを確認してください。")
@@ -120,7 +125,7 @@ def shrink_options(rows):
     return None
 
 
-def stage(paths, folder):
+def stage(paths, folder, *, verified=None):
     """Copy non-secret files into a folder the session can read. This fixes the scope reason only, never the 10 MB one.
 
     Paths keep their place below the folder the files share, so two files of one name (phone/01.png, tablet-7/01.png)
@@ -130,7 +135,7 @@ def stage(paths, folder):
     usable = []
     for raw in paths:
         path = Path(raw).expanduser()
-        if path.is_symlink() or is_secret(path) or not path.is_file():
+        if path.is_symlink() or is_secret(path, verified) or not path.is_file():
             refused.append(path.name)
         else:
             usable.append(path.absolute())
@@ -148,8 +153,8 @@ def stage(paths, folder):
     return {"copied": copied, "refused": refused, **({"collided": collided} if collided else {})}
 
 
-def plan(paths, destination, readable_roots=None, limit=BROWSER_LIMIT_BYTES):
-    result = inspect(paths, readable_roots, limit)
+def plan(paths, destination, readable_roots=None, limit=BROWSER_LIMIT_BYTES, *, verified=None):
+    result = inspect(paths, readable_roots, limit, verified=verified)
     result["manual_step"] = manual_step(result["files"], destination)
     result["shrink"] = shrink_options(result["files"])
     result["summary"] = {

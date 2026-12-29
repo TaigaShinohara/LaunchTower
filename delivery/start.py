@@ -1280,6 +1280,11 @@ COMMANDS = {
 }
 
 
+def standard_flutter(target, platform):
+    return (target.get("build_method") == "flutter" and platform in COMMANDS
+            and target.get("build_command") == COMMANDS[platform][0])
+
+
 def files(values):
     """The profile and release records this draft would register. Nothing here is written to the workspace."""
     missing = blockers(values)
@@ -1346,7 +1351,7 @@ def files(values):
     for platform in targets:
         base = {"app": app, "platform": platform, "version": values["version"], "build": values["build"],
                 "metadata": f"{LISTING_DIR}/{platform}", "pack": PACK_DIR}
-        if method == "flutter" and platform in COMMANDS:
+        if standard_flutter(targets[platform], platform):
             base["artifact_pattern"] = str(Path(values["repo"]) / COMMANDS[platform][1])
         asked = {"purchases": values["purchases"] == "yes"} if values.get("purchases") in ("yes", "no") else {}
         price = "free" if values.get("price_type") == "free" else paid_answer(values, "base_price")

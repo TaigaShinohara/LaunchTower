@@ -64,6 +64,49 @@ class UpdateTests(unittest.TestCase):
         rows = [row for group in report["remaining"].values() for row in group] + report["done"]
         return {row["id"]: row for row in rows}
 
+    def test_record_during_build_wait_keeps_independent_evidence(self):
+        rid = self.adopt()["id"]
+        def during_wait(*args, **kwargs):
+            self.record("store.age_rating", "waiting_person", "対象年齢を本人に確認中")
+            with self.assertRaisesRegex(ValueError, "ビルドが実行中"):
+                self.record("device.overwrite_update")
+        with patch("launchtower.wait_for_host", side_effect=during_wait), patch("launchtower.build"):
+            self.run_command("build", id=rid, wait=1)
+        self.assertEqual(self.rows(self.run_command("update-status", id=rid)["update"])["store.age_rating"]["state"],
+                         "waiting_person")
+
+    def test_one_final_diff_per_update(self):
+        with patch.object(updating, "source_diff", wraps=updating.source_diff) as diff:
+            self.adopt()
+            self.assertEqual(diff.call_count, 1)
+
+    def test_release_paths_survive_sparse_edits_and_null_clears(self):
+        rid = self.adopt()["id"]
+        file = self.folder / "release.json"
+        def register(**fields):
+            file.write_text(json.dumps(dict(app="sample-bar", platform="ios", version="1.1.0", build="7", **fields)))
+            return self.run_command("release", file=file)
+        register(artifact="old.ipa", pack="art")
+        changes = register(publication="manual")["paths"]
+        self.assertEqual(set(changes["kept"]), {"pack", "artifact", "metadata", "artifact_pattern"})
+        self.assertEqual(["artifact"], register(artifact=None)["paths"]["cleared"])
+        with database(self.folder) as db:
+            release = fetch(db, "releases", rid)
+        self.assertIsNone(release["artifact"])
+        self.assertEqual(str(self.metadata), release["metadata"])
+        self.assertEqual(str(self.folder / "art"), release["pack"])
+
+    def test_custom_flutter_output_is_open_before_build(self):
+        self.adopt()
+        with database(self.folder) as db:
+            profile = fetch(db, "profiles", "sample-bar")
+            profile["targets"]["ios"]["build_command"] = ["bash", "make-ipa.sh"]
+            launchtower.save_config(db, "profiles", profile)
+        result = self.adopt(build="8")
+        with database(self.folder) as db:
+            self.assertFalse(fetch(db, "releases", result["id"]).get("artifact_pattern"))
+        self.assertIn("受け取り先", str(result["notes"]))
+
     def test_a_published_app_is_adopted_audited_and_gated(self):
         report = self.adopt()
         self.assertTrue(self.audit.called)

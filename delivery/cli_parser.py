@@ -394,6 +394,8 @@ def build_parser():
                  "attest", "qa", "capture", "review-draft", "draft", "upload-build"):
         command = commands.add_parser(name, help=words[name], description=words[name])
         command.add_argument("id", nargs="?" if name == "prepare" else None, help="版のID（`list` で確かめられる）")
+        if name == "build":
+            command.add_argument("--wait", type=int, default=0, metavar="分", help="別のビルドやメモリ不足が収まるのを待つ上限（0〜120分）")
         if name in ("submit", "publish"):
             permission = command.add_mutually_exclusive_group()
             permission.add_argument("--approve", metavar="CONFIRMATION",

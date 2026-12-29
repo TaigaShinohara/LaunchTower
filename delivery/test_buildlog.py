@@ -382,6 +382,25 @@ class BuildFlowTests(unittest.TestCase):
         self.assertEqual("unknown", caught.exception.info["wait"])
         self.assertNotIn("1Password", str(caught.exception))
 
+    def test_build_waits_with_a_shared_lock_but_refuses_duplicate_builds(self):
+        def waiting(seconds, **kwargs):
+            self.assertEqual(60, seconds)
+            with builds.lock(self.folder / "fixture.lock", shared=True):
+                with self.assertRaisesRegex(ValueError, "ビルドが実行中"):
+                    self.call("build")
+        with patch("launchtower.wait_for_host", side_effect=waiting) as wait:
+            with self.assertRaises(builds.BuildStopped):
+                self.call("build", wait=1)
+            wait.assert_called_once()
+
+    def test_early_failure_is_visible_after_redaction(self):
+        (self.repo / "build.sh").write_text("echo 'ERROR: privacy check failed " + SIGNING_VALUE +
+                                            "'\n" + "echo cleanup\n" * 80 + "exit 2\n")
+        with self.assertRaises(builds.BuildStopped) as caught:
+            self.call("build")
+        self.assertIn("privacy check failed", str(caught.exception).splitlines()[0])
+        self.assertNotIn(SIGNING_VALUE, str(caught.exception))
+
     def test_resume_build_reports_the_failure_and_its_log(self):
         result = self.resume(run=True, build_missing=True)
         entry = next(item for item in result["progress"] if item["check"] == "build")
