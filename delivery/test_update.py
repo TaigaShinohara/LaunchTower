@@ -56,9 +56,9 @@ class UpdateTests(unittest.TestCase):
                   "published_ref": "v1.0", "store_id": "1234567890", "metadata": self.metadata, "pack": None}
         return self.run_command("update", **{**values, **extra})["update"]
 
-    def record(self, item, outcome="ok", note="確認した", values=None, source=None):
+    def record(self, item, outcome="ok", note="適用条件と機能を照合した", values=None, source=None):
         return self.run_command("update-record", id="sample-bar/ios/1.1.0/7/production", item=item, outcome=outcome,
-                                note=note, values_json=None if values is None else json.dumps(values), source=source)
+                                note=note, checked_by="person", evidence="テストの確認票", values_json=None if values is None else json.dumps(values), source=source)
 
     def rows(self, report):
         rows = [row for group in report["remaining"].values() for row in group] + report["done"]
@@ -143,6 +143,34 @@ class UpdateTests(unittest.TestCase):
                                 '<uses-permission android:name="a.GONE" tools:node="remove"/>'})
         self.assertEqual({"a.CAMERA"}, found["android_permissions"])
         self.assertIsNone(updating.relevant("app/src/debug/AndroidManifest.xml"))
+
+    def test_public_pages_require_registered_urls_and_content(self):
+        rid = self.adopt()["id"]
+        url = "https://example.com/support"
+        privacy = "https://example.com/privacy"
+        (self.metadata / "support_url.txt").write_text(url)
+        (self.metadata / "privacy_url.txt").write_text(privacy)
+        args = dict(id=rid, item="store.public_pages", outcome="ok", note="日付と記載内容を読み照合", values_json=None,
+                    checked_by="ai", evidence="公開ページ本文", source=url, page=[privacy],
+                    point=["date", "communication", "contact", "privacy"])
+        for changes in (dict(point=[]), dict(note="HTTP 200"), dict(source="https://example.com/other"),
+                        dict(source=url+"?x"), dict(source="https://user@example.com/support"), dict(page=[])):
+            with self.assertRaises(ValueError):
+                self.run_command("update-record", **{**args, **changes})
+        row = self.rows(self.run_command("update-record", **args)["update"])["store.public_pages"]
+        self.assertEqual(row["checked_by"], "ai")
+        self.assertIn(url, row["pages"])
+        self.assertTrue(row["checked_at"])
+        (self.metadata / "support_url.txt").write_text(url + "2")
+        self.assertEqual(self.rows(self.run_command("update-status", id=rid)["update"])["store.public_pages"]["state"], "stale")
+
+    def test_screenshots_do_not_depend_on_the_text(self):
+        rid = self.adopt()["id"]
+        self.run_command("update-record", id=rid, item="store.screenshots", outcome="ok", checked_by="person",
+                         source="https://appstoreconnect.apple.com/apps/1234567890/distribution",
+                         values_json=None, note="表示順と枚数を照合", evidence="メディアマネージャー")
+        (self.metadata / "keywords.txt").write_text("new")
+        self.assertEqual(self.rows(self.run_command("update-status", id=rid)["update"])["store.screenshots"]["state"], "ok")
 
     def test_listing_is_compared_without_keeping_the_screen_text(self):
         self.adopt()

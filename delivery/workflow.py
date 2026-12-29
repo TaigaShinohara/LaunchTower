@@ -74,6 +74,15 @@ REJECTION_RESUME = ("却下理由の本文はApp Store Connect APIでは読め�
                     "App Reviewからのメッセージと指摘番号を読む。")
 
 
+def cleared(check):
+    """Only a complete source audit can have a separate, per-build risk decision."""
+    return check["state"] == "pass" or (check["name"] == "source" and check["state"] == "acknowledged"
+        and check.get("audit_complete") and bool(check.get("findings"))
+        and all("resolution" in row or row["severity"] not in ("critical", "high")
+                or (row["severity"] == "high" and not row["id"].startswith("MANUAL-")
+                    and row.get("accepted_risk", {}).get("checked_by") == "person") for row in check["findings"]))
+
+
 def current_results(results, receipt):
     """The last Apple processing and review read, unless a later store reading (a manual one, for example) replaced it."""
     if not results or results.get("state") in ("pending", "stale"):
@@ -486,7 +495,7 @@ def production_steps(release, state, receipt):
                           "アプリの実際の機能で書ける分を直し、掲載原稿の監査をやり直す。書けることがなければそのまま進める。")
             advice.update(check_category="decision", impact="審査の可否には関わりません。提出までの進行は止めません。")
             followups.append(advice)
-        if check["state"] == "pass" or name == "publication":
+        if cleared(check) or name == "publication":
             continue
         args = None
         # 要対応は観測した問題（blocked）だけ。未確認・古い記録・監査できなかったものは、発射台と同じく「未確認」として待つ。
@@ -682,7 +691,7 @@ def draft_steps(release, state, receipt, phase):
     settings = state.get("draft_settings")
     if not settings:
         return []
-    open_checks = {check["name"] for check in state["checks"] if check["state"] != "pass" and check.get("category") not in NON_GATING}
+    open_checks = {check["name"] for check in state["checks"] if not cleared(check) and check.get("category") not in NON_GATING}
     identifier = release["id"]
     android = release["platform"] == "android"
     tasks = []
@@ -768,7 +777,7 @@ def test_prerequisites(release, state, steps, audits):
                         "blocked" if check["state"] == "blocked" else "waiting", check["message"],
                         WHAT_TO_DO.get(check["name"]) or "対象版で根拠を確認する。"), check))
                     for check in state["checks"]
-                    if check["name"] in TEST_PREREQUISITES and check["state"] != "pass" and check["name"] not in audits
+                    if check["name"] in TEST_PREREQUISITES and not cleared(check) and check["name"] not in audits
                     and check.get("category") not in NON_GATING)
     return rows
 

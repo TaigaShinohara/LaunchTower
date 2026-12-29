@@ -40,7 +40,7 @@ from requirements import CONDITIONS as STORE_CONDITIONS, console_source, product
 from screenshot_sizes import PLATFORM_KINDS as APPLE_SCREENSHOT_PLATFORMS, report as size_report, required_gaps
 from testing import latest_qa_issues, save_observation, test_progress, validate_invite
 from workflow import (
-    manual_only, qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
+    cleared, manual_only, qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
     workflows)
 # These moved out of this file. They stay importable from here, where the commands and the tests look them up.
 from ledger import (
@@ -1891,7 +1891,8 @@ def update_basis(release, source, artifact):
     metadata = release.get("metadata")
     pack = release.get("pack")
     return {"source": source, "artifact": artifact.get("sha256"),
-            "listing": [tree_digest(Path(path)) if path and Path(path).is_dir() else None for path in (metadata, pack)]}
+            "listing": tree_digest(Path(metadata)) if metadata and Path(metadata).is_dir() else None,
+            "images": tree_digest(Path(pack)) if pack and Path(pack).is_dir() else None}
 
 
 def apple_size_classes(platform, images):
@@ -2119,9 +2120,9 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
     source, declared = repo_reads(memo, Path(profile["repo"]))
     rules = rule_digests() if rules is None else rules
     keys, legacy = context_keys(profile, target, release, source, images, artifact, declared=declared, rules=rules)
-    # 指摘ごとの判定は、その指摘（名前に含む）と、署名済み成果物と、確認リストの入力に結びつける。
-    # ソース監査の入力（アプリ全体のツリーと検査ルール）は入れない。監査をやり直して同じ指摘が出れば、判定はそのまま使える。
-    keys["finding_review"] = fingerprint([keys["checklist"], artifact.get("sha256")])
+    # 判定は同じ指摘・成果物・申告・配信条件に限る。従来の記録は掲載内容まで一致する間にだけ移す。
+    previous_review = fingerprint([keys["checklist"], artifact.get("sha256")])
+    keys["finding_review"] = fingerprint([release["id"], keys["declarations"], artifact.get("sha256")])
     legacy["finding_review"] = fingerprint([keys["source"], legacy["checklist"], artifact.get("sha256")])
     # 素材パックが未登録なのは未着手。登録した内容の不備だけを要対応にする。
     composed = composer.composed_report(release.get("pack"))
@@ -2175,21 +2176,35 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
             # A recorded manual failure needs a new check. A package inspection cannot clear it.
             if item["id"].startswith("MANUAL-"):
                 continue
-            carry_forward(db, release, "finding-" + item["finding_key"], keys["finding_review"], legacy["finding_review"])
+            if item["severity"] == "high" and artifact["state"] == "pass" and source_check.get("audit_complete"):
+                item["risk_confirmation"] = fingerprint(["owner-risk", keys["finding_review"], item["finding_key"]])
+            for old in (previous_review, legacy["finding_review"]):
+                carry_forward(db, release, "finding-" + item["finding_key"], keys["finding_review"], old)
             decision = observe(db, release, "finding-" + item["finding_key"], keys["finding_review"], "")
             if decision["state"] == "stale" and "resolution" not in item:
                 item["review_stale"] = True
             if decision["state"] == "reviewed":
-                if decision["decision"]["outcome"] == "confirmed_issue":
+                detail = decision["decision"]
+                if detail["outcome"] == "accepted_risk":
+                    if (item.get("risk_confirmation") and detail.get("owner_confirm") == item["risk_confirmation"]
+                            and detail.get("checked_by") == "person" and detail.get("release") == release["id"]
+                            and detail.get("artifact_sha256") == artifact.get("sha256") and detail.get("checked_at")):
+                        item["accepted_risk"] = detail
+                        item.pop("resolution", None)
+                elif detail["outcome"] == "confirmed_issue":
                     item["confirmed_issue"] = decision["decision"]
                     if "resolution" in item:
                         item["automated_resolution"] = item.pop("resolution")
                 elif "resolution" not in item:
                     item["resolution"] = decision["decision"]
         if source_check.get("audit_complete"):
-            source_check["state"] = "blocked" if any(
-                item["severity"] in {"critical", "high"} and "resolution" not in item for item in source_check["findings"]
-            ) else "pass"
+            open_items = [item for item in source_check["findings"]
+                          if item["severity"] in {"critical", "high"} and "resolution" not in item]
+            accepted = [item for item in open_items if "accepted_risk" in item]
+            source_check["state"] = ("blocked" if len(open_items) != len(accepted) else
+                                     "acknowledged" if accepted else "pass")
+            if accepted:
+                source_check["message"] = f"未対応（承知のうえ） 高 {len(accepted)}件。本人の判断はこの版と成果物だけに有効です。\n" + source_check["message"]
         unresolved = dict.fromkeys(("critical", "high", "medium"), 0)
         resolved = 0
         for item in source_check["findings"]:
@@ -2227,7 +2242,7 @@ def snapshot(db, profile, release, *, rules=None, memo=None):
     store, console = STORES[target["platform"]]
 
     publication = next((item for item in stages if item["name"] == "publication"), None)
-    blocked = next((item["message"] for item in stages if item["state"] != "pass"), None)
+    blocked = next((item["message"] for item in stages if not cleared(item)), None)
     if publication and publication["state"] == "pass":
         blocked = "予定地域で対象版の公開を確認しました。"
     state = {"id": release["id"], "app": profile["name"], "platform": target["platform"], "store": store,
@@ -2309,9 +2324,22 @@ def review_finding(db, profile, release, args):
         raise ValueError("指摘ごとの判断理由と、照合した根拠の参照先を入力してください。")
     privacy_text.refuse(note, "判断理由")
     privacy_text.refuse(evidence, "点検記録の場所")
-    record(db, release, "finding-" + args.finding, keys["finding_review"], "reviewed", {"message": note, "decision": {
-        "outcome": args.outcome, "note": note, "evidence": evidence, "artifact_sha256": checks["artifact"]["sha256"],
-    }})
+    if args.outcome not in ("accepted_risk", "not_applicable", "verified_fixed", "confirmed_issue"):
+        raise ValueError("指摘の判断を選んでください。")
+    by = updating.proof(args, "pass", note, now())["checked_by"]
+    decision = {"outcome": args.outcome, "note": note, "evidence": evidence, "checked_by": by,
+                "checked_at": now(), "release": release["id"], "artifact_sha256": checks["artifact"]["sha256"]}
+    if args.outcome == "accepted_risk":
+        expected = items[0].get("risk_confirmation")
+        if by != "person" or not expected:
+            raise ValueError("未対応を承知して進める判断は、本人が「高」の指摘に限って記録できます。")
+        if not getattr(args, "owner_confirm", None):
+            return {"risk": {**decision, "title": items[0]["title"], "finding": args.finding, "confirmation": expected,
+                             "message": "高・未対応のまま進めます。本人が内容と理由を確認し、承知した場合だけ --owner-confirm で記録します。提出や公開は別に承認が必要です。"}}
+        if args.owner_confirm != expected:
+            raise ValueError("指摘・版・成果物・配信条件が変わりました。確認し直してください。")
+        decision["owner_confirm"] = expected
+    record(db, release, "finding-" + args.finding, keys["finding_review"], "reviewed", {"message": note, "decision": decision})
     return snapshot(db, profile, release)[0]
 
 
@@ -2600,7 +2628,7 @@ class Blocked(ValueError):
 
 
 def require_ready(state, excluded=()):
-    open_checks = [item for item in state["checks"] if item["state"] != "pass" and item["name"] not in excluded
+    open_checks = [item for item in state["checks"] if not cleared(item) and item["name"] not in excluded
                    and item.get("category") not in NON_GATING]
     if open_checks:
         # Named, so a refusal after an approval says what to finish first instead of only that something is left.
@@ -3056,7 +3084,9 @@ def attest(db, profile, release, args):
         item["name"] == "artifact" and item["state"] != "pass" for item in state["checks"]
     ):
         raise ValueError("対象成果物の署名と版を照合してから記録してください。")
-    evidence = {"message": args.note.strip()}
+    if args.check == "declarations" and args.outcome == "pass" and getattr(args, "checked_by", None) != "person":
+        raise ValueError("申告の確定は本人が行ってください。")
+    evidence = {"message": args.note.strip(), **updating.proof(args, args.outcome, args.note, now())}
     if args.check == "checklist":
         # 確認したときのルールを残す。あとでルールだけが変わったら、記録は消さずに見直しをすすめる（rules_update）。
         evidence["rules"] = rule_digests()
@@ -3085,8 +3115,8 @@ def attest(db, profile, release, args):
                 raise ValueError("対象版が配信中であることをストアAPIから確認できません。")
         for code in args.region:
             plan["countries"][code] = {"state": region_state or "confirmed", "note": args.note.strip(),
-                                        "source": "manual", "observed_at": now()}
-        save_publication(db, target, release, keys["publication"], plan, "manual", remote)
+                                        "source": "manual", "observed_at": now(), **evidence}
+        save_publication(db, target, release, keys["publication"], plan, "manual", remote, proof=evidence)
         return snapshot(db, profile, release)[0]
     record(db, release, args.check, keys[args.check], args.outcome, evidence)
     return snapshot(db, profile, release)[0]
@@ -3587,9 +3617,21 @@ def record_update(db, profile, release, args):
         if args.item == "store.listing_text" and args.outcome == "ok":
             raise ValueError("掲載文の一致は --values-json で画面の文を渡して照合してください。")
         outcome, message = args.outcome, updating.checked_note(args.note)
-    source = console_source(args.source, target) if args.source else None
+    timestamp = now()
+    details = updating.proof(args, outcome, message, timestamp)
+    if item.get("who") == "person" and outcome in updating.RESOLVED and details["checked_by"] != "person":
+        raise ValueError("サインイン・署名の準備は本人が確認してください。")
+    if args.item == "store.public_pages":
+        details.update(updating.page_evidence(release, target, args, outcome))
+        source = args.source
+    else:
+        if getattr(args, "page", None) or getattr(args, "point", None):
+            raise ValueError("公開ページのURL・確認点は store.public_pages だけに記録できます。")
+        source = console_source(args.source, target, app_required=True) if args.source else None
+        if item.get("who") == "browser" and outcome == "ok" and not args.values_json and not source:
+            raise ValueError("確認した対象アプリの管理画面URLを --source で指定してください。")
     updating.save(db, target, release, update_basis(release, git_source(Path(profile["repo"])), artifact),
-                  args.item, outcome, message, now(), source)
+                  args.item, outcome, message, timestamp, source, details=details)
     return {"recorded": {"item": args.item, "state": outcome, "note": message},
             "update": update_report(db, profile, release)}
 

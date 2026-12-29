@@ -37,6 +37,8 @@ class ResumeTests(unittest.TestCase):
         return version
 
     def call(self, command, release, **kwargs):
+        if command == "review-finding":
+            kwargs.setdefault("checked_by", "ai")
         return execute(self.folder, self.db, argparse.Namespace(command=command, id=release["id"], **kwargs))
 
     def resume(self, release, **kwargs):
@@ -625,11 +627,13 @@ class EvidenceScopeTests(unittest.TestCase):
         self.addCleanup(artifact.stop)
 
     def call(self, command, **kwargs):
+        if command == "review-finding":
+            kwargs.setdefault("checked_by", "ai")
         return execute(self.folder, self.db, argparse.Namespace(command=command, id=self.release["id"], **kwargs))
 
     def confirm(self, *checks):
         for check in checks or self.PERSON:
-            self.call("attest", check=check, outcome="pass", note="Confirmed in the store console.", region=None)
+            self.call("attest", check=check, outcome="pass", note="Confirmed in the store console.", region=None, checked_by="person", evidence="版の確認票")
 
     def audited(self):
         """Record a passing source audit for the current tree, as `resume --prepare` would."""
@@ -830,6 +834,45 @@ class EvidenceScopeTests(unittest.TestCase):
         # 何が変わったか分からないので、引き継がない。
         (self.app / "README.md").write_text("Edited before the upgrade.\n")
         self.assertEqual(self.states()[0]["declarations"], "stale")
+
+    def test_only_owner_may_accept_high_for_this_artifact_and_terms(self):
+        from launchtower import require_ready
+        self.release.update(metadata=str(self.folder / "listing"))
+        folder = Path(self.release["metadata"])
+        folder.mkdir()
+        save_config(self.db, "releases", self.release)
+        def audit(severity="high", identifier="FIXTURE"):
+            _, keys = snapshot(self.db, self.profile, self.release)
+            record(self.db, self.release, "source", keys["source"], "blocked", {
+                "message": "fixture", "audit_complete": True, "findings": [
+                    dict(id=identifier, severity=severity, title="Risk", file="App.swift", fix="Check")]})
+            return self.states()[1]["source"]["findings"][0]
+        item = audit()
+        args = dict(finding=item["finding_key"], outcome="accepted_risk", note="未対応の影響を確認", evidence="テスト票")
+        preview = self.call("review-finding", **args, checked_by="person")
+        self.assertEqual(self.states()[1]["source"]["state"], "blocked")
+        with self.assertRaises(ValueError):
+            self.call("review-finding", **args, checked_by="ai", owner_confirm=preview["risk"]["confirmation"])
+        self.call("review-finding", **args, checked_by="person", owner_confirm=preview["risk"]["confirmation"])
+        (folder / "keywords.txt").write_text("edit")
+        source = self.states()[1]["source"]
+        self.assertEqual(source["state"], "acknowledged")
+        self.assertNotIn("resolution", source["findings"][0])
+        require_ready({"checks": [source]})
+        packet = self.call("approval-packet", action="submit", baseline=False)
+        self.assertIn("未対応（承知のうえ）", str(packet))
+        self.release["price"] = "JPY 100"
+        save_config(self.db, "releases", self.release)
+        self.assertEqual(self.states()[1]["source"]["state"], "blocked")
+        for severity, identifier in [("critical", "FIXTURE"), ("high", "MANUAL-X")]:
+            args.update(finding=audit(severity, identifier)["finding_key"])
+            with self.assertRaises(ValueError):
+                self.call("review-finding", **args, checked_by="person")
+
+    def test_unseen_check_cannot_pass(self):
+        for note in ("見ていないが合格にした", "未確認", "HTTP 200"):
+            with self.assertRaises(ValueError):
+                self.call("attest", check="account", outcome="pass", note=note, checked_by="ai", evidence="確認票")
 
     def test_a_reviewed_finding_survives_an_unrelated_edit_and_a_rules_update(self):
         finding = {"id": "FIXTURE-AUDIT", "severity": "high", "title": "Dormant capability", "file": "Runner/App.swift",

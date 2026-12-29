@@ -8,7 +8,7 @@ For any software release, in this order:
 1. **Run the Automated Guard.** Execute `bash agent-os/hooks/launchtower-guard.sh /path/to/project`.
 2. **Run Metadata Audit.** Run `python3 scripts/metadata-audit.py <metadata-dir>` if metadata is pulled.
 3. **Run Manual Verifications.** Walk through `docs/PRE-SUBMISSION-CHECKLIST.md` line-by-line for any item the automated scanners cannot detect.
-4. **Compile findings.** Report every issue found under a clear, severity-ranked findings table. No release is approved while a `critical` or `high` issue stands.
+4. **Compile findings.** Report every issue found under a clear, severity-ranked findings table. Never approve a release with an unresolved critical finding or a failed manual check. Only the owner can accept an unresolved high source finding for the exact version, signed artifact, finding and terms, after reading the reason and evidence. Record this separately as accepted_risk. Keep it visible as unresolved. Require a fresh submission approval, never standing approval.
 
 ## Mandatory Verification Checklist
 

@@ -12,6 +12,77 @@ private struct SharedImage: Decodable, Identifiable, Sendable {
     let order: Int
 }
 
+private func proofLabel(_ actor: String?, _ date: String?, _ evidence: String?) -> String {
+    let who = ["person": "本人", "ai": "AI", "automatic": "自動検査"][actor ?? ""] ?? "記録者不明"
+    return [who, date, evidence].compactMap { $0 }.joined(separator: " · ")
+}
+
+private struct UpdateObservation: Decodable, Identifiable, Sendable {
+    let id, title, how, state, note, who: String
+    let checked_by, checked_at, evidence, source: String?
+    let pages: [String]?
+}
+
+private struct UpdateObservationForm: View {
+    let row: UpdateObservation
+    let busy: Bool
+    let save: ([String]) -> Void
+    @State private var result = ""
+    @State private var note = ""
+    @State private var reference = ""
+    @State private var urls = ""
+    @State private var points = Set<String>()
+    private var listing: Bool { row.id == "store.listing_text" && result == "ok" }
+    private var pages: Bool { row.id == "store.public_pages" }
+    private var arguments: [String] {
+        var args = listing ? ["--values-json=\(note)"] :
+            ["--outcome", result, "--note=\(note)", "--checked-by", "person", "--evidence=\(reference)"]
+        for (i, url) in urls.split(whereSeparator: \.isWhitespace).enumerated() {
+            args += [i == 0 ? "--source" : "--page", String(url)]
+        }
+        if pages { args += points.sorted().flatMap { ["--point", $0] } }
+        return args
+    }
+
+    var body: some View {
+        let state = ["ok": "確認済み", "not_applicable": "対象外", "waiting_person": "本人待ち",
+                     "needs_change": "要対応", "stale": "再確認"][row.state] ?? "未確認"
+        DisclosureGroup(row.title + " · " + state) {
+            VStack(alignment: .leading) {
+                Text(row.how).textSelection(.enabled)
+                if !row.note.isEmpty || row.checked_by != nil {
+                    Text(proofLabel(row.checked_by, row.checked_at, row.evidence))
+                    Text(([row.note] + (row.pages ?? [row.source ?? ""])).joined(separator: "\n")).textSelection(.enabled)
+                }
+                Picker("本人の確認結果", selection: $result) {
+                    Text("結果を選択").tag("")
+                    Text("確認済み").tag("ok")
+                    Text("要対応").tag("needs_change")
+                    Text("対象外").tag("not_applicable")
+                    Text("本人待ち").tag("waiting_person")
+                }
+                if row.who == "browser" {
+                    TextField(pages ? "全言語の公開URLを1行ずつ入力" : "対象アプリの管理画面URL", text: $urls, axis: .vertical)
+                }
+                if pages && result == "ok" {
+                    ForEach(["date", "communication", "contact", "privacy"], id: \.self) { key in
+                        Toggle(["date": "日付", "communication": "通信の説明", "contact": "問い合わせ先",
+                                "privacy": "個人情報の有無"][key] ?? key, isOn: Binding(
+                            get: { points.contains(key) },
+                            set: { if $0 { points.insert(key) } else { points.remove(key) } }))
+                    }
+                }
+                if !listing { TextField("照合した資料・画面・操作の名前", text: $reference) }
+                TextField(listing ? "画面から読んだ掲載文（言語ごとのJSON）" : "照合した内容と結果（連絡先や秘密情報は書かない）",
+                          text: $note, axis: .vertical)
+                Button(listing ? "原稿と照合する" : "本人の記録として保存") { save(arguments) }
+                    .disabled(busy || result.isEmpty || note.isEmpty || (!listing && reference.isEmpty) ||
+                              (pages && result == "ok" && points.count != 4))
+            }.font(.callout)
+        }
+    }
+}
+
 private struct SharedCheck: Decodable, Identifiable, Sendable {
     var id: String { name }
     let name: String
@@ -22,6 +93,10 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
     let category: String?
     let findings: [SharedSourceFinding]?
     let audit_complete: Bool?
+    let checked_by: String?
+    let evidence: String?
+    let checked_at: String?
+    let records: [UpdateObservation]?
     /// 記録の後にLaunch Towerの確認ルールが変わったこと。記録は有効なままで、見直しをすすめるだけ。
     let rulesUpdated: RulesUpdate?
 
@@ -30,13 +105,14 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, state, message, storefronts, category, findings, audit_complete
+        case name, state, message, storefronts, category, findings, audit_complete, checked_by, evidence, checked_at, records
         case findingCounts = "finding_counts"
         case rulesUpdated = "rules_updated"
     }
 
     var symbol: String {
         switch state {
+        case "acknowledged": "exclamationmark.circle"
         case "pass": "checkmark.circle"
         case "blocked": "exclamationmark.triangle"
         case "not_checked": "questionmark.circle"
@@ -47,7 +123,7 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
 
     /// 記号に添える状態の言葉。確認済みか要対応かを記号だけで分けない。知らない状態には何も添えない。
     var stateLabel: String {
-        ["pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認が必要",
+        ["acknowledged": "未対応（本人承知）", "pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認が必要",
          "not_checked": "点検未完了", "waiting": "反映待ち", "no_local_copy": "控えなし"][state] ?? ""
     }
 }
@@ -60,11 +136,15 @@ private struct SharedSourceFinding: Decodable, Sendable {
     let review_stale: Bool?
     let resolution: Decision?
     let confirmed_issue: Decision?
+    let accepted_risk: Decision?
+    let risk_confirmation: String?
 
     struct Decision: Decodable, Sendable {
         let note: String?
         let evidence: String?
         let packaged_manifest: String?
+        let checked_by: String?
+        let checked_at: String?
     }
 }
 
@@ -514,6 +594,7 @@ struct SharedDeliveryView: View {
     @State private var evidenceTarget: EvidenceTarget?
     @State private var evidenceCheck = "account"
     @State private var evidenceNote = ""
+    @State private var evidenceReference = ""
     /// 保存を断られた理由。入力は残したまま、シートの中に出す。
     @State private var evidenceError: String?
     /// 確認結果の記録を保存している間。一覧の読み直しでは立てない。
@@ -545,7 +626,9 @@ struct SharedDeliveryView: View {
     @State private var findingReason = ""
     @State private var findingEvidence = ""
 
+    @State private var acceptedRisk = false
     private struct FindingReview: Identifiable {
+        let riskConfirmation: String?
         let id: String
         let release: String
         let title: String
@@ -1538,19 +1621,28 @@ struct SharedDeliveryView: View {
                     Text("このビルドには当てはまらない").tag("not_applicable")
                     Text("このビルドで直っていることを確認した").tag("verified_fixed")
                     Text("問題を確認").tag("confirmed_issue")
+                    if item.riskConfirmation != nil {
+                        Text("高・未対応のまま進める（本人限定）").tag("accepted_risk")
+                    }
+                }
+                if findingOutcome == "accepted_risk" {
+                    Toggle("本人として \(item.release) のこの成果物に限り、未対応を承知しました。提出・公開は別途承認します。", isOn: $acceptedRisk)
                 }
                 TextField("判断理由", text: $findingReason, axis: .vertical).lineLimit(2...4)
+                    .onChange(of: findingReason) { _, _ in acceptedRisk = false }
+                    .onChange(of: findingEvidence) { _, _ in acceptedRisk = false }
                 TextField("点検記録の名前（URL・連絡先・認証情報は入力しない）", text: $findingEvidence)
                 HStack {
                     Spacer()
                     Button("キャンセル", role: .cancel) { findingReview = nil }.keyboardShortcut(.cancelAction)
                     Button("記録") {
                         findingReview = nil
+                        let approval = findingOutcome == "accepted_risk" ? ["--owner-confirm", item.riskConfirmation ?? ""] : []
                         perform(["review-finding", item.release, item.id, "--outcome", findingOutcome,
-                                 "--note=\(findingReason)", "--evidence=\(findingEvidence)"])
+                                 "--checked-by", "person", "--note=\(findingReason)", "--evidence=\(findingEvidence)"] + approval)
                     }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
-                    .disabled(busy || [findingOutcome, findingReason, findingEvidence].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                    .disabled(busy || (findingOutcome == "accepted_risk" && !acceptedRisk) || [findingOutcome, findingReason, findingEvidence].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                 }
             }
             .padding(22)
@@ -2503,7 +2595,8 @@ struct SharedDeliveryView: View {
             if evidenceCheck == "publication", let release {
                 publicationFields(release)
             }
-            TextField("確認した内容と点検記録", text: $evidenceNote, axis: .vertical)
+            TextField("本人が照合した画面・資料・操作の名前", text: $evidenceReference)
+            TextField("照合した内容と結果", text: $evidenceNote, axis: .vertical)
                 .lineLimit(3...5)
             Text("URL・メールアドレス・電話番号・パスワードや鍵は書けません。")
                 .font(.caption).foregroundStyle(Color.subtle)
@@ -2517,10 +2610,10 @@ struct SharedDeliveryView: View {
                 Button(evidenceCheck == "publication" ? "選んだ地域の結果を保存" : "確認済みとして保存") {
                     let scope = evidenceCheck == "publication"
                         ? ["--region-state", publicationOutcome] + publicationSelection.sorted().flatMap { ["--region", $0] } : []
-                    saveEvidence(["attest", releaseID, evidenceCheck, "--note=\(evidenceNote)"] + scope)
+                    saveEvidence(["attest", releaseID, evidenceCheck, "--checked-by", "person", "--evidence=\(evidenceReference)", "--note=\(evidenceNote)"] + scope)
                 }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill)
-                .disabled(busy || release == nil || evidenceNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                .disabled(busy || release == nil || evidenceReference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || evidenceNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           (evidenceCheck == "publication" && (publicationSelection.isEmpty || publicationOutcome.isEmpty ||
                                                               release?.publication_plan?.issue != nil)))
             }
@@ -2584,6 +2677,7 @@ struct SharedDeliveryView: View {
         editingConsoleRegions = release.publicationRegions.isEmpty
         evidenceCheck = check
         evidenceNote = ""
+        evidenceReference = ""
         evidenceError = nil
         evidenceTarget = EvidenceTarget(id: release.id)
     }
@@ -2833,12 +2927,22 @@ struct SharedDeliveryView: View {
     private func checkRow(_ check: SharedCheck, release: SharedRelease) -> some View {
             DisclosureGroup {
                 Text(check.message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                if check.checked_by != nil || (check.state == "pass" && ["account", "checklist", "declarations", "device", "storefront"].contains(check.name)) {
+                    Text(proofLabel(check.checked_by, check.checked_at, check.evidence)).font(.caption).textSelection(.enabled)
+                }
+                ForEach(check.records ?? []) { row in
+                    UpdateObservationForm(row: row, busy: busy) { args in
+                        perform(["update-record", release.id, row.id] + args)
+                    }.id(release.id + row.id + (row.checked_at ?? ""))
+                }
                 ForEach(Array((check.findings ?? []).enumerated()), id: \.offset) { _, finding in
                     if let title = finding.title, let key = finding.finding_key {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(title).textSelection(.enabled)
                             if finding.review_stale == true { Text("ビルドまたは確認条件が変わりました").font(.caption) }
-                            if let decision = finding.resolution ?? finding.confirmed_issue {
+                            if finding.accepted_risk != nil { Text("高・未対応（本人承知）").foregroundStyle(Color.warning) }
+                            if let decision = finding.accepted_risk ?? finding.resolution ?? finding.confirmed_issue {
+                                Text(proofLabel(decision.checked_by, decision.checked_at, nil)).font(.caption)
                                 Text([decision.note, decision.evidence, decision.packaged_manifest].compactMap { $0 }.joined(separator: "\n"))
                                     .font(.caption).textSelection(.enabled)
                             }
@@ -2854,7 +2958,8 @@ struct SharedDeliveryView: View {
                                     findingOutcome = ""
                                     findingReason = ""
                                     findingEvidence = ""
-                                    findingReview = FindingReview(id: key, release: release.id, title: title)
+                                    acceptedRisk = false
+                                    findingReview = FindingReview(riskConfirmation: finding.risk_confirmation, id: key, release: release.id, title: title)
                                 }
                             }
                         }.padding(.vertical, 3)
@@ -3211,7 +3316,7 @@ struct SharedDeliveryView: View {
                     }
                 }
                 let directReleaseCommands: Set<String> = [
-                    "attest", "check", "build", "qa", "capture", "review-finding", "import-qa", "prepare"
+                    "attest", "check", "build", "qa", "capture", "update-record", "review-finding", "import-qa", "prepare"
                 ]
                 let singleReleaseCommands: Set<String> = [
                     "record-rejection", "intake", "submit", "publish", "store-status", "review-draft", "draft",

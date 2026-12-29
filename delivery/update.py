@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from approval import LISTING_FIELDS, public_listing
 from intake import identity, prefill
@@ -136,7 +137,10 @@ def diff_summary(rows):
 
 
 def basis_digest(release, target, item, basis):
-    value = [identity(target), release["id"], release["update"], item["id"], basis.get(item.get("depends"))]
+    dependency = basis.get(item.get("depends"))
+    if item["id"] == "store.public_pages":
+        dependency = [dependency, sorted(registered_pages(release, target))]
+    value = [identity(target), release["id"], release["update"], item["id"], dependency]
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -144,8 +148,15 @@ def saved(db, release, item, digest):
     row = db.execute("SELECT state,data,digest FROM evidence WHERE release=? AND name=? ORDER BY digest=? DESC, rowid DESC LIMIT 1",
                      (release["id"], "update:" + item["id"], digest)).fetchone()
     if not row:
-        return "open", ""
-    return (row["state"], json.loads(row["data"])["message"]) if row["digest"] == digest else ("stale", "")
+        return "open", "", {}
+    data = json.loads(row["data"])
+    details = {"checked_by": data.get("checked_by", "unknown"),
+               **{key: data[key] for key in ("evidence", "checked_at", "source", "pages", "points") if key in data}}
+    if row["digest"] != digest:
+        return "stale", "", {"previous": details}
+    if row["state"] in RESOLVED and "checked_by" not in data:
+        return "stale", "記録者不明の旧記録です。根拠を確認し直してください。", details
+    return row["state"], data["message"], details
 
 
 def evaluate(db, repo, target, release, basis, images=()):
@@ -159,12 +170,13 @@ def evaluate(db, repo, target, release, basis, images=()):
             diff_error = str(exc) if type(exc) is ValueError else "公開版との差分を読めません。"
     rows = []
     for item in checks_for(platform):
-        state, note = saved(db, release, item, basis_digest(release, target, item, basis))
+        state, note, details = saved(db, release, item, basis_digest(release, target, item, basis))
         auto = item.get("auto")
         if auto == "permission_diff" and state in ("open", "stale"):
             if diff is None:
                 note = note or diff_error or "公開版のコミット・タグが未指定のため、差分は未照合です。"
             elif not diff["removed"] and not diff["added"]:
+                details = {"checked_by": "automatic", "evidence": diff["commit"]}
                 state, note = "ok", f"{diff['published_ref']}（{diff['commit']}）から権限・説明文・entitlementの増減はありません。"
             else:
                 state = "needs_change"
@@ -183,17 +195,18 @@ def evaluate(db, repo, target, release, basis, images=()):
         rows.append({**{key: item[key] for key in ("id", "who", "title", "how")},
                      **({"person": item["person"]} if item.get("person") else {}),
                      **({"source_url": item["source_url"]} if item.get("source_url") else {}),
-                     "state": state, "note": note})
+                     "state": state, "note": note, **details})
     return rows, diff
 
 
 def readiness(db, repo, target, release, basis, images=()):
     rows, _ = evaluate(db, repo, target, release, basis, images)
     remaining = [row for row in rows if row["state"] not in RESOLVED]
+    evidence = rows
     if not remaining:
-        return {"name": "update_readiness", "state": "pass", "message": f"更新固有の点検{len(rows)}件を確認しました。"}
+        return {"name": "update_readiness", "records": evidence, "state": "pass", "message": f"更新固有の点検{len(rows)}件を確認しました。"}
     blocked = any(row["state"] == "needs_change" for row in remaining)
-    return {"name": "update_readiness", "state": "blocked" if blocked else "pending",
+    return {"name": "update_readiness", "records": evidence, "state": "blocked" if blocked else "pending",
             "message": f"更新固有の点検が{len(remaining)}件残っています。`update-status {release['id']}` で一覧と本人への依頼を確認してください。"}
 
 
@@ -207,7 +220,7 @@ def report(db, repo, target, release, basis, images=(), open_titles=(), audits=(
         "id": release["id"], "published_version": release["update"]["published_version"],
         "version": release["version"], "ready": not remaining,
         "remaining": {who: [row for row in remaining if row["who"] == who] for who in ("browser", "source", "device", "person")},
-        "done": [{key: row[key] for key in ("id", "title", "state", "note")} for row in rows if row["state"] in RESOLVED],
+        "done": [row for row in rows if row["state"] in RESOLVED],
         # Everything that needs the person, to be asked once at the start instead of stopping step by step.
         "person_requests": requests + catalog()["always_person"],
         "source_diff": diff, "audits": list(audits),
@@ -249,11 +262,50 @@ def compare_listing(metadata, locales, platform, values):
     return "ok", "画面の掲載文は原稿と一致しました。"
 
 
-def save(db, target, release, basis, item_id, outcome, message, timestamp, source=None):
+def registered_pages(release, target):
+    listing = public_listing(release.get("metadata"), target["locales"], release["platform"])
+    return {row[key] for row in listing.values() for key in ("support_url", "privacy_url") if row.get(key)}
+
+
+def page_evidence(release, target, args, outcome):
+    pages = list(dict.fromkeys(([args.source] if args.source else []) + (getattr(args, "page", None) or [])))
+    registered = registered_pages(release, target)
+    for page in pages:
+        url = urlsplit(page)
+        if (page not in registered or url.scheme != "https" or not url.hostname or url.username is not None
+                or "?" in page or "#" in page or "\\" in page or "%" in page or re.search(r"[\s\x00-\x1f]", page)
+                or privacy_text.kinds(url.path)):
+            raise ValueError("登録済みのサポートまたはプライバシーポリシーのHTTPS URLを指定してください。認証情報・問い合わせ文字列は使えません。")
+    points = sorted(set(getattr(args, "point", []) or []))
+    if outcome == "ok":
+        listing = public_listing(release.get("metadata"), target["locales"], release["platform"])
+        if (set(pages) != registered or not pages or
+                any(not listing.get(lang, {}).get(key) for lang in target["locales"] for key in ("support_url", "privacy_url"))):
+            raise ValueError("公開ページは、掲載原稿の全言語のサポートとプライバシーポリシーを登録し、読んだURLを --source と --page で指定してください。")
+        if set(points) != {"date", "communication", "contact", "privacy"}:
+            raise ValueError("日付・通信の説明・問い合わせ先・個人情報の有無を読み、--point で4点を記録してください。")
+    return {"pages": pages, "points": points}
+
+
+def proof(args, outcome, message, timestamp):
+    by = getattr(args, "checked_by", None)
+    if getattr(args, "values_json", None) is not None and getattr(args, "item", None) == "store.listing_text":
+        return {"checked_by": "automatic", "checked_at": timestamp, "evidence": "画面の掲載文と原稿を比較"}
+    reference = (getattr(args, "evidence", "") or "").strip()
+    if by not in ("ai", "person", "automatic") or not reference:
+        raise ValueError("確認者（--checked-by）と、照合した画面・資料・操作名（--evidence）が必要です。")
+    if outcome in ("ok", "pass", "not_applicable"):
+        if re.search(r"見ていな|見ずに|読んでいな|未確認|未検証|確認せず|未実施|見てない|not (?:checked|verified|seen)", message, re.I) or re.fullmatch(
+                r"(?:HTTP\s*)?200(?:\s*OK)?|確認した|確認済み|合格|OK|pass", message.strip("。 "), re.I):
+            raise ValueError("応答や結論だけでは確認できません。実際に照合した内容と結果を記録してください。")
+    return {"checked_by": by, "checked_at": timestamp, "evidence": checked_note(reference)}
+
+
+def save(db, target, release, basis, item_id, outcome, message, timestamp, source=None, *, details=None):
     item = next((row for row in checks_for(release["platform"]) if row["id"] == item_id), None)
     if item is None:
         raise ValueError("点検項目は " + "、".join(row["id"] for row in checks_for(release["platform"])) + " です。")
-    data = {"message": message, **({"source": source} if source else {})}
+    data = {"message": message, **(details or {}), **({"source": source} if source else {})}
     with db:
         db.execute("INSERT OR REPLACE INTO evidence VALUES (?, ?, ?, ?, ?, ?)",
                    (release["id"], "update:" + item_id, basis_digest(release, target, item, basis), outcome,

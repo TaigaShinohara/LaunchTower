@@ -508,12 +508,12 @@ def publication_input(db, target, release, digest, adapter=None):
     return plan
 
 
-def save_publication(db, target, release, digest, plan, source, remote, *, storefronts=None, problem=None):
+def save_publication(db, target, release, digest, plan, source, remote, *, storefronts=None, problem=None, proof=None):
     missing = [code for code in plan["regions"] if plan["countries"][code]["state"] != "confirmed"]
     passed = bool(plan["regions"]) and not (missing or problem or plan["issue"])
     message = problem or (f"入手を未確認の地域（残り{len(missing)}件）: {', '.join(missing)}。" if missing else
                           f"全{len(plan['regions'])}地域で版 {release['version']} の公開を確認しました。")
-    data = {**plan, "message": message, "source": source, "remote": remote, "target": readback_scope(target)}
+    data = {**plan, **(proof or {"checked_by": "automatic", "checked_at": now()}), "message": message, "source": source, "remote": remote, "target": readback_scope(target)}
     if storefronts is not None:
         data["storefronts"] = storefronts
     record(db, release, "publication", digest, "pass" if passed else "blocked", data)
