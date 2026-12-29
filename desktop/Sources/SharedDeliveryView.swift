@@ -13,7 +13,7 @@ private struct SharedImage: Decodable, Identifiable, Sendable {
 }
 
 private func proofLabel(_ actor: String?, _ date: String?, _ evidence: String?) -> String {
-    let who = ["person": "本人", "ai": "AI", "automatic": "自動検査"][actor ?? ""] ?? "記録者不明"
+    let who = ["person": "本人", "ai": "AI", "automatic": "自動点検"][actor ?? ""] ?? "記録者不明"
     return [who, date, evidence].compactMap { $0 }.joined(separator: " · ")
 }
 
@@ -123,7 +123,7 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
 
     /// 記号に添える状態の言葉。確認済みか要対応かを記号だけで分けない。知らない状態には何も添えない。
     var stateLabel: String {
-        ["acknowledged": "未対応（本人承知）", "pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認が必要",
+        ["acknowledged": "未対応（承知のうえ）", "pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認が必要",
          "not_checked": "点検未完了", "waiting": "反映待ち", "no_local_copy": "控えなし"][state] ?? ""
     }
 }
@@ -2940,7 +2940,7 @@ struct SharedDeliveryView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(title).textSelection(.enabled)
                             if finding.review_stale == true { Text("ビルドまたは確認条件が変わりました").font(.caption) }
-                            if finding.accepted_risk != nil { Text("高・未対応（本人承知）").foregroundStyle(Color.warning) }
+                            if finding.accepted_risk != nil { Text("高・未対応（承知のうえ）").foregroundStyle(Color.warning) }
                             if let decision = finding.accepted_risk ?? finding.resolution ?? finding.confirmed_issue {
                                 Text(proofLabel(decision.checked_by, decision.checked_at, nil)).font(.caption)
                                 Text([decision.note, decision.evidence, decision.packaged_manifest].compactMap { $0 }.joined(separator: "\n"))
