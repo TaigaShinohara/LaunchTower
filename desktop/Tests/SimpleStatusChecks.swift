@@ -441,6 +441,8 @@ struct SimpleStatusChecks {
             expect(!title.isEmpty && title.count <= 12 && !title.contains(name) && !title.contains("%"), "stage: \(name) has a short word")
         }
 
+        expect(display(busy: true, running: go + ["--wait", "35"], stage: stage("memory_wait")).detail?.contains("35分") == true,
+               "wait: the configured limit is shown")
         let waiting = display(busy: true, running: go, stage: stage("memory_wait"))
         expect(waiting.title == "メモリの空き待ち" && waiting.detail == "何もしなくて大丈夫です。空いたら自動で始めます（最大10分待ちます）。",
                "wait: the title says why, and the detail says nothing is needed, without the polling interval")
