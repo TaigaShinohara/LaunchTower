@@ -313,7 +313,7 @@ private struct AppleReadbackForm: View {
                 if let reading, plan.hold.isEmpty {
                     Text(reading).bold()
                     HStack {
-                        TextField("画面の版", text: $version)
+                        TextField("画面のバージョン", text: $version)
                         TextField("画面のビルド", text: $build)
                     }
                     if plan.next == "submission" {
@@ -2848,7 +2848,7 @@ struct SharedDeliveryView: View {
                 Text(previous.message).textSelection(.enabled)
             }
             if let plan = release.apple_screen {
-                if plan.preferred == "screen" && !plan.active {
+                if plan.preferred == "screen" && !plan.active && release.checks?.contains(where: { $0.name == "artifact" && $0.state != "pass" }) == true {
                     Text("APIキーが未設定です。本人がキーを用意してAPIで進める方法を優先します。キーなしでも下の手順で進められます。")
                 }
                 AppleReadbackForm(release: release, plan: plan, busy: busy,

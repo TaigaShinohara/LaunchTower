@@ -526,6 +526,29 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("未確認", regions("unknown")["france"])
         self.assertIn("未照合", packet())
 
+    def test_screen_choice_once_no_retry_and_no_guessing_worldwide(self):
+        from apple_screen import comparison
+        from intake import WORLDWIDE
+        from ledger import save_operation
+        with patch("launchtower.auth_checks", return_value=[{"outcome": "missing"}]):
+            report = self.adopt()
+            self.assertIn("Transporter", report["apple_screen"]["advice"])
+            self.assertNotIn("advice", self.adopt()["apple_screen"])
+        rid = report["id"]
+        with database(self.folder) as db:
+            release = fetch(db, "releases", rid)
+            save_operation(db, release, "upload-build", "q", "unknown", {})
+        with patch("launchtower.artifact_status", return_value=dict(name="artifact", state="pass", sha256="c" * 64)):
+            self.assertIn("再送せず", self.run_command("apple-screen", id=rid)["apple_screen"]["hold"])
+        release.update(region_scope=WORLDWIDE, region_excludes=["FR"])
+        saved = {"regions": {"value": ["JP"], "observed_at": "t"}}
+        self.assertFalse(comparison(release, saved)["matches"])
+        saved["available_regions"] = {"value": ["JP", "FR", "US"], "observed_at": "t"}
+        self.assertEqual(comparison(release, saved)["missing"], ["US"])
+        saved["regions"]["value"].append("US")
+        self.assertTrue(comparison(release, saved)["matches"])
+        self.assertIn("フランス配信あり", comparison(release, {"apple_territories": {"value": ["FRA"]}})["france"])
+
     def test_screen_path_joins_a_version_to_its_packet_and_never_sends(self):
         from ledger import save_config
         rid = self.adopt()["id"]

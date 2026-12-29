@@ -48,9 +48,9 @@ def comparison(release, conditions):
     screen, api = (conditions.get(key, {}) for key in ("regions", "apple_territories"))
     def latest(entry):
         return entry.get("unavailable_since") or entry.get("observed_at") or ""
-    source = max((screen, api), key=latest)
+    source = max((entry for entry in (screen, api) if entry), key=latest, default={})
     values = source.get("value")
-    known = isinstance(values, list) and not source.get("unavailable_since")
+    known = isinstance(values, list) and bool(values) and not source.get("unavailable_since")
     if known and source is api:
         reverse = {v: k for k, v in standing.ISO3.items()}
         known = all(value in reverse for value in values)
@@ -87,7 +87,7 @@ def active(db, release, action):
 
 
 def api_hold(db, release):
-    for action in ("upload-build", "draft", "review-draft", "submit"):
+    for action in ("upload-build", "listing-draft", "review-draft", "submit"):
         rows = history(db, release, action)
         if rows and rows[0]["state"] in {"running", "unknown", "requested", "received"}:
             return "APIで処理中または受付済みです。再送せず、先にストアの応答を照合してください。"
@@ -120,12 +120,12 @@ def route(db, target, release, state, keys):
         hold = "署名と版を照合した成果物が必要です。"
     elif rows["upload"] and not done:
         hold = "投入記録と成果物または登録先が変わりました。再投入せず、対象ビルドを照合してください。"
+    elif current == "approval" and rows["approval"] and rows["approval"]["state"] == "approved":
+        current = "submission"
     elif current == "approval" and not state["region_comparison"]["matches"]:
         hold = "配信地域の未照合・差異を解消してください。"
     elif current == "approval" and release.get("publication") not in ("manual", "automatic"):
         hold = "公開方式を確定してください。"
-    elif current == "approval" and rows["approval"] and rows["approval"]["state"] == "approved":
-        current = "submission"
     mode = {"manual": "手動公開", "automatic": "審査承認後に自動公開"}.get(release.get("publication"), "公開方式未定")
     summary = (f"{state.get('app')} · {target.get('bundle')} · Apple ID {target.get('store_id') or '未登録'}\n"
                f"版 {release['version']} · ビルド {release['build']} · {mode}\n"
@@ -137,7 +137,7 @@ def route(db, target, release, state, keys):
 
 
 def save_reading(db, release, target, plan, args):
-    if args.item != plan["next"] or plan["hold"]:
+    if args.item != plan["next"] or plan["hold"] or args.item not in plan["scopes"]:
         raise ValueError(plan["hold"] or "対象の操作を順番に読み戻してください。提出には直前の本人承認が必要です。")
     if args.version != release["version"] or args.build != release["build"]:
         raise ValueError("画面の版とビルドが登録と一致しません。")

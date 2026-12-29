@@ -3287,6 +3287,8 @@ def screen_plan(db, target, release, state, keys, args=None):
     plan = {**state["apple_screen"], "scopes": dict(state["apple_screen"]["scopes"])}
     sections = review_sections(db, target, release, state, "submit", keys["metadata"])
     plan.update(sections=sections, regions=state["region_comparison"], previous_review=state.get("previous_review"))
+    if plan["next"] == "submission" and not state["region_comparison"]["matches"]:
+        plan["hold"] = "配信地域を再照合してください。提出前の場合は、先に承認を取り消してください。"
     if plan["next"] in {"approval", "submission"} and not plan["hold"]:
         try:
             require_ready(state, ("publication",))
@@ -3401,6 +3403,8 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
     if inspect_devices and (inventory := device_inventory(target)) is not None:
         environment.append(inventory)
     results = None
+    if state.get("apple_screen", {}).get("active") and not args.store:
+        environment = [row for row in environment if row["name"] not in {"authentication", "transporter", "review_contact"}]
     if args.store:
         announce("store", release)
         result = store_readback(target, release, phase)
@@ -3574,8 +3578,11 @@ def update_report(db, profile, release, audits=(), *, state=None, details=None):
                            open_titles=[item["title"] for item in open_questions(checklist(release, target))],
                            audits=rows, **details)
     report.update({k: state[k] for k in ("previous_review", "region_comparison", "apple_screen") if k in state})
-    if state.get("apple_screen", {}).get("preferred") == "screen" and not state["apple_screen"]["active"]:
-        report["apple_screen"]["advice"] = apple_screen.KEY_ADVICE
+    if audits and state.get("apple_screen", {}).get("preferred") == "screen" and not state["apple_screen"]["active"]:
+        scope = readback_scope(target)
+        if observe(db, release, "apple-route-notice", scope, "")["state"] != "shown":
+            report["apple_screen"]["advice"] = apple_screen.KEY_ADVICE
+            record(db, release, "apple-route-notice", scope, "shown", {"message": apple_screen.KEY_ADVICE})
     return report
 
 
@@ -4114,9 +4121,11 @@ def execute(folder, db, args, *, already_locked=False):
     # A local build owns the release configuration, but unrelated update notes live in separate evidence rows.
     independent = command == "update-record" and any(
         row["id"] == args.item and row.get("depends") != "artifact" for row in updating.checks_for(release["platform"]))
-    shared = command == "build" or independent
+    local_resume = (command == "resume" and getattr(args, "build_missing", False) and not args.store)
+    shared = command == "build" or independent or local_resume
     busy = ValueError("ビルドが実行中か、設定を更新中です。終了を待って再実行してください。")
-    with (nullcontext() if already_locked else lock(folder / (profile["id"] + ".lock"), busy, shared=shared)):
+    with (nullcontext() if already_locked else lock(folder / (profile["id"] + ".lock"), busy, shared=shared)), (
+            lock(folder / (profile["id"] + ".building"), busy) if local_resume else nullcontext()):
         release = fetch(db, "releases", args.id)
         profile = fetch(db, "profiles", release["app"])
         target = profile["targets"][release["platform"]]
