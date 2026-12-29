@@ -3,6 +3,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from test_owner_auth import simulated_owner
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ WRITE = "<key>NSHealthUpdateUsageDescription</key><string>b</string>"
 
 class UpdateTests(unittest.TestCase):
     def setUp(self):
+        simulated_owner(self)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name).resolve()
@@ -552,6 +554,33 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(comparison(release, saved)["matches"])
         self.assertIn("フランス配信あり", comparison(release, {"apple_territories": {"value": ["FRA"]}})["france"])
 
+    def test_automatic_screen_publication_requires_both_authorizations(self):
+        import apple_screen
+        from types import SimpleNamespace
+        rid = self.adopt()["id"]
+        with database(self.folder) as db:
+            release = fetch(db, "releases", rid)
+            release["publication"] = "automatic"
+            state = {"apple_screen": {"next": "approval", "hold": "", "automatic": True, "records": [],
+                                      "scopes": {"upload": "u", "draft": "d", "build_selection": "d"}},
+                     "region_comparison": {"matches": True}, "checks": []}
+            def plan(**options):
+                return launchtower.screen_plan(db, {}, release, state, {"metadata": "m"}, SimpleNamespace(**options))
+            with patch("launchtower.review_sections", return_value=[]):
+                preview = plan()
+                args = dict(approve=preview["confirmation"], approve_publication=preview["publication_confirmation"])
+                with patch("owner_auth.authorize", side_effect=[{"at": "first"}, ValueError("cancelled")]) as auth:
+                    with self.assertRaisesRegex(ValueError, "cancelled"):
+                        plan(**args)
+                    self.assertEqual(["screen-submit", "screen-publish"], [c.args[0] for c in auth.call_args_list])
+                    self.assertIsNone(apple_screen.active(db, release, "approval"))
+                self.assertEqual("submission", plan(**args)["next"])
+                row = apple_screen.active(db, release, "approval")
+                self.assertTrue(apple_screen.approved(release, row))
+                changed = json.loads(row["data"])
+                changed["publication_proof"] = changed["owner_proof"]
+                self.assertFalse(apple_screen.approved(release, {**row, "data": json.dumps(changed)}))
+
     def test_screen_path_joins_a_version_to_its_packet_and_never_sends(self):
         from ledger import save_config
         rid = self.adopt()["id"]
@@ -596,6 +625,16 @@ class UpdateTests(unittest.TestCase):
                     self.assertIn("1.1.0", str(preview["sections"]))
                     with self.assertRaises(ValueError):
                         plan(approve="wrong")
+                    with patch("owner_auth._native", side_effect=ValueError("cancelled")):
+                        with self.assertRaisesRegex(ValueError, "cancelled"):
+                            plan(approve=preview["confirmation"])
+                    self.assertEqual(plan()["next"], "approval")
+                    with database(self.folder) as db:
+                        launchtower.save_operation(db, release, "screen-approval", preview["confirmation"], "approved",
+                                                   {"checked_by": "person", "sections": preview["sections"]})
+                    self.assertIn("本人確認", plan()["owner_notice"])
+                    with self.assertRaises(ValueError):
+                        read("submission")
                     self.assertEqual(plan(approve=preview["confirmation"])["next"], "submission")
                     with self.assertRaises(ValueError):
                         self.run_command("submit", id=rid)

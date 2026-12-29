@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from test_owner_auth import simulated_owner
 from unittest.mock import patch
 
 import launchtower
@@ -15,6 +16,7 @@ from stores import StoreError
 
 class Case(unittest.TestCase):
     def setUp(self):
+        simulated_owner(self)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)

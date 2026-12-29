@@ -301,7 +301,7 @@ def build_parser():
     review.add_argument("--note", required=True)
     review.add_argument("--evidence", required=True)
     review.add_argument("--checked-by", choices=("person", "ai", "automatic"), required=True)
-    review.add_argument("--owner-confirm", help="本人が未対応を承知した後にだけ、対象の確認値を指定する")
+    review.add_argument("--owner-confirm", help="本人が未対応を承知した後、対象の確認値を指定してMacで本人確認する")
     conditions = commands.add_parser("record-store-conditions", help="管理画面で実際に取得した条件を保存する")
     conditions.add_argument("id")
     conditions.add_argument("--values-json", required=True)
@@ -318,9 +318,9 @@ def build_parser():
     screen = commands.add_parser("apple-screen", help="TransporterとApp Store Connectで進める手順と確認票（送信なし）")
     screen.add_argument("id")
     decision = screen.add_mutually_exclusive_group()
-    decision.add_argument("--approve", help="本人が対象と内容を確認した後の画面提出の承認値")
+    decision.add_argument("--approve", help="画面提出の確認値。Macで本人確認して保存する")
     decision.add_argument("--withdraw", action="store_true", help="未提出を確認した後、画面提出の承認を取り消す")
-    screen.add_argument("--approve-publication", help="自動公開を別途承認したときだけ指定")
+    screen.add_argument("--approve-publication", help="自動公開を別途承認したときだけ指定。Macで提出と公開を別々に本人確認する")
     packet = commands.add_parser("approval-packet", help="対象版の承認用確認票を作る（本番・テストトラックとも）")
     packet.add_argument("id")
     packet.add_argument("--action", choices=("submit", "publish"), default="submit")
@@ -379,7 +379,7 @@ def build_parser():
                                           "（App Storeの手動公開だけ。既定はオフ。公開は含まない）")
     standing_parser.add_argument("id")
     standing_choice = standing_parser.add_mutually_exclusive_group()
-    standing_choice.add_argument("--grant", metavar="CONFIRMATION", help="表示した文面と条件を本人が承認したあとに、その確認値で有効にする")
+    standing_choice.add_argument("--grant", metavar="CONFIRMATION", help="表示した文面と条件に同意した本人が、この確認値を指定してMacで本人確認する")
     standing_choice.add_argument("--revoke", action="store_true", help="事前承認を取り消す")
     words = {
         "check": "対象の版のソースと掲載原稿を点検して、状態を返す（ストアには何も送らない）",
@@ -406,9 +406,9 @@ def build_parser():
         if name in ("submit", "publish"):
             permission = command.add_mutually_exclusive_group()
             permission.add_argument("--approve", metavar="CONFIRMATION",
-                                    help="引数なしの実行が返した確認値（confirmation）。本人がその内容を見て承認した後にだけ渡す")
-            permission.add_argument("--save-approval", help="確認済みの操作を保存する。ストアには送信しない")
-            permission.add_argument("--use-approval", action="store_true", help="同じ影響範囲の保存済み承認で実行する")
+                                    help="引数なしの実行が返した確認値（confirmation）。内容を確認し、Macで本人確認して送信する")
+            permission.add_argument("--save-approval", help="Macで本人確認した承認を保存する。ストアには送信しない")
+            permission.add_argument("--use-approval", action="store_true", help="同じMacで本人確認済みの保存承認を照合し、同じ影響範囲で実行する")
             permission.add_argument("--withdraw-approval", action="store_true",
                                     help="保存した承認を取り消す。ストアには送信しない（すでに送った操作は取り消されない）")
         if name == "draft":

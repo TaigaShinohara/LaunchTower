@@ -4,6 +4,7 @@ import argparse
 import json
 import tempfile
 import unittest
+from test_owner_auth import simulated_owner
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
@@ -189,6 +190,9 @@ class RefusalTests(unittest.TestCase):
 
 
 class WithdrawApprovalTests(unittest.TestCase):
+    def setUp(self):
+        simulated_owner(self)
+
     release = {"id": "fixture", "build": "1", "regions": ["JP"], "publication": "automatic"}
 
     def state(self):
@@ -268,8 +272,11 @@ class WithdrawApprovalTests(unittest.TestCase):
             self.assertNotIn("standing_held", result)
             self.assertNotIn("事前承認", result["message"])
             # R6-04: 事前承認が有効なアプリでは、取り消したバージョンに事前承認が使われないことと、事前承認のやめ方を言う。
-            import standing
-            save_config(db, "settings", {"id": standing.setting_id(release), "terms": {}, "statement": [], "granted_at": "2026-01-01T00:00:00+00:00"})
+            from submission import standing_approval
+            target = {"platform": "ios", "bundle": "org.example.app", "store_id": "123"}
+            terms = {**release, "publication": "manual", "price": "free", "regions": ["JP"], "purchases": False}
+            shown = standing_approval(db, target, terms)
+            standing_approval(db, target, terms, grant=shown["confirmation"])
             save_operation(db, release, "authorization-submit", "digest", "approved", {"sections": [], "approved": {}})
             for command, held in (("publish", False), ("submit", True)):
                 save_operation(db, release, "authorization-" + command, "digest", "approved", {"sections": [], "approved": {}})

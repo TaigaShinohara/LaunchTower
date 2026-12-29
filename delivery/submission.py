@@ -5,6 +5,7 @@ import heapq
 import json
 from datetime import datetime, timedelta, timezone
 
+import owner_auth
 import privacy_text
 import standing
 from approval import approved_sections, changes_since
@@ -202,6 +203,19 @@ def review_watch(db, release, adapter):
     return result
 
 
+def preserve_approval(db, release, kind, data):
+    """Keep superseded approvals for inspection, never as candidates for authorization."""
+    if data:
+        save_operation(db, release, "prior-" + kind, fingerprint(data), "superseded", data)
+
+
+def verified_grant(release, saved):
+    if not saved or saved.get("id") != standing.setting_id(release) or saved.get("statement") != list(standing.STATEMENT):
+        return False
+    contents = {key: saved.get(key) for key in ("id", "terms", "statement", "granted_at")}
+    return owner_auth.valid(saved.get("owner_proof"), "standing", saved["id"], contents)
+
+
 def standing_approval(db, target, release, grant=None, revoke=False):
     """Show, grant or revoke the owner's standing approval. Granting needs the confirmation of the exact statement and
     terms shown, so it cannot be given without having been displayed for the current terms."""
@@ -209,6 +223,7 @@ def standing_approval(db, target, release, grant=None, revoke=False):
     saved = saved_setting(db, identifier)
     if revoke:
         if saved:
+            preserve_approval(db, release, "standing", saved)
             with db:
                 db.execute("DELETE FROM settings WHERE id=?", (identifier,))
         return {"state": "revoked" if saved else "off", "app": release["app"], "platform": release["platform"]}
@@ -220,12 +235,17 @@ def standing_approval(db, target, release, grant=None, revoke=False):
             raise ValueError(problem)
         if grant != confirmation:
             raise ValueError("表示した文面と条件が、いまの内容と一致しません。表示し直して本人に確認してください。")
-        saved = {"id": identifier, "terms": terms, "statement": list(standing.STATEMENT), "granted_at": now()}
-        save_config(db, "settings", saved)
-    current = bool(saved and saved["terms"] == terms and not problem)
+        updated = {"id": identifier, "terms": terms, "statement": list(standing.STATEMENT), "granted_at": now()}
+        updated["owner_proof"] = owner_auth.authorize("standing", identifier, updated)
+        preserve_approval(db, release, "standing", saved)
+        save_config(db, "settings", updated)
+        saved = updated
+    verified = bool(saved and verified_grant(release, saved))
+    current = verified and saved["terms"] == terms and not problem
     return {"state": "on" if current else "void" if saved else "off", "app": release["app"], "platform": release["platform"],
             "statement": list(standing.STATEMENT), "terms": {standing.TERMS[key]: value for key, value in terms.items()},
             **({"granted_at": saved["granted_at"]} if saved else {}),
+            **({"message": owner_auth.RENEW} if saved and not verified else {}),
             **({"problem": problem} if problem else {"confirmation": confirmation} if not current else {})}
 
 

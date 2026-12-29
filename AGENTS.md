@@ -39,7 +39,7 @@ Ask which platforms the delivery covers before platform-specific work, and reuse
 
 - Never answer a question for the person, and never read silence or an empty scan as "no". A finding is evidence, not a verdict.
 - Never write a screenshot caption or a feature the app does not have. A draft is not approved until the person has read it.
-- Pass a confirmation code only for the exact sheet or statement the person saw.
+- Pass a confirmation code only for the exact sheet or statement the person saw. For submission, publication, an unresolved high finding or granting standing approval, the person must also authenticate in the macOS system prompt. Never answer it for them or retry a cancellation. Only a matching, verified saved approval can be used unattended.
 
 ### Never store a secret or an address
 

@@ -71,7 +71,7 @@ struct ReleaseApprovalPacket: Decodable, Sendable {
 
     struct ScreenApproval: Decodable, Sendable {
         let next, hold: String
-        let confirmation, publication_confirmation: String?
+        let confirmation, publication_confirmation, owner_notice: String?
     }
 
     var hasReviewContent: Bool {

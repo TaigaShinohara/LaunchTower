@@ -134,6 +134,7 @@ private struct SharedSourceFinding: Decodable, Sendable {
     let severity: String
     let finding_key: String?
     let review_stale: Bool?
+    let owner_notice: String?
     let resolution: Decision?
     let confirmed_issue: Decision?
     let accepted_risk: Decision?
@@ -1600,7 +1601,7 @@ struct SharedDeliveryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .launchTowerCheckID("approval-content")
-                SendConfirmation(publishing: item.arguments[0] == "publish", target: sendTarget(item.arguments.dropFirst().first ?? "")) { confirmed in
+                SendConfirmation(publishing: item.arguments[0] == "publish", digest: item.digest, target: sendTarget(item.arguments.dropFirst().first ?? "")) { confirmed in
                     HStack {
                         Spacer()
                         Button("戻る", role: .cancel) { pending = nil }.keyboardShortcut(.cancelAction)
@@ -1609,7 +1610,7 @@ struct SharedDeliveryView: View {
                         Button("承認だけ保存") {
                             pending = nil
                             perform(item.arguments + ["--save-approval", item.digest])
-                        }.disabled(busy)
+                        }.disabled(!confirmed || busy)
                         Button(item.arguments[0] == "submit" ? "承認して審査に提出" : "承認して公開する") {
                             pending = nil
                             perform(item.arguments + ["--approve", item.digest])
@@ -1726,6 +1727,9 @@ struct SharedDeliveryView: View {
                     }
                 }
                 if findingOutcome == "accepted_risk" {
+                    if let code = item.riskConfirmation {
+                        Text("確認票 \(code.prefix(10))　記録時にMacで本人確認します。").font(.callout)
+                    }
                     Toggle("本人として \(item.release) のこの成果物に限り、未対応を承知しました。提出・公開は別途承認します。", isOn: $acceptedRisk)
                 }
                 TextField("判断理由", text: $findingReason, axis: .vertical).lineLimit(2...4)
@@ -1792,6 +1796,13 @@ struct SharedDeliveryView: View {
                 }
                 if let screen = packetReport?.screen {
                     if !screen.hold.isEmpty { Text(screen.hold).foregroundStyle(Color.warning) }
+                    if let notice = screen.owner_notice { Text(notice).foregroundStyle(Color.warning) }
+                    if let code = screen.confirmation {
+                        Text("提出の確認票 \(code.prefix(10))　Macで本人確認します。").font(.callout)
+                        if let publish = screen.publication_confirmation {
+                            Text("公開の確認票 \(publish.prefix(10))　両方の本人確認後に承認を保存します。").font(.callout)
+                        }
+                    }
                     if screen.publication_confirmation != nil {
                         Toggle("本人として審査承認後の自動公開も別途承認します", isOn: $approveAutoPublication)
                     }
@@ -2067,7 +2078,11 @@ struct SharedDeliveryView: View {
     /// 保存した承認が残っていることと、その取り消し。詳細を開かなくても、決めたことを変えられるようにする。
     @ViewBuilder private func savedApproval(_ release: SharedRelease) -> some View {
         ForEach(["submit", "publish"], id: \.self) { action in
-            if (release.operations ?? []).contains(where: { $0.action == "authorization-" + action && $0.state == "approved" }) {
+            if let latest = release.operations?.first(where: { $0.action == "authorization-" + action && $0.state != "withdrawn" }),
+               latest.state == "needs_owner" {
+                Text(action == "submit" ? "以前の提出承認は確認票から再承認してください。" : "以前の公開承認は確認票から再承認してください。")
+                    .font(.callout).foregroundStyle(Color.warning)
+            } else if (release.operations ?? []).contains(where: { $0.action == "authorization-" + action && $0.state == "approved" }) {
                 HStack(spacing: 8) {
                     Text(action == "submit" ? "審査への提出の承認を保存しています。" : "公開の承認を保存しています。")
                         .foregroundStyle(Color.subtle)
@@ -2142,9 +2157,10 @@ struct SharedDeliveryView: View {
                             Text("Play Console の「公開の概要」で、このバージョンと一緒に送られる変更、公開の管理がオンかを確認してください。オフの場合は審査通過後に自動公開されることがあります。確認してから審査に提出してください。")
                             if let url = release.console { Link("Play Consoleを開く", destination: url) }
                         } else if let confirmed {
-                            SendConfirmation(publishing: false, target: sendTarget(release.id)) { ready in
+                            SendConfirmation(publishing: false, digest: confirmed.digest, target: sendTarget(release.id)) { ready in
                                 FittingRow {
                                     Button("承認だけ保存") { submitReviewed(confirmed, saveOnly: true) }
+                                        .disabled(!ready)
                                         .launchTowerCheckID("simple-review-save")
                                     Button("承認して審査に提出") { submitReviewed(confirmed, saveOnly: false) }
                                         .modifier(NextButtonLook(quiet: false))
@@ -3068,7 +3084,11 @@ struct SharedDeliveryView: View {
                     if let title = finding.title, let key = finding.finding_key {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(title).textSelection(.enabled)
-                            if finding.review_stale == true { Text("ビルドまたは確認条件が変わりました").font(.caption) }
+                            if let notice = finding.owner_notice {
+                                Text(notice).font(.caption).foregroundStyle(Color.warning)
+                            } else if finding.review_stale == true {
+                                Text("ビルドまたは確認条件が変わりました").font(.caption)
+                            }
                             if finding.accepted_risk != nil { Text("高・未対応（承知のうえ）").foregroundStyle(Color.warning) }
                             if let decision = finding.accepted_risk ?? finding.resolution ?? finding.confirmed_issue {
                                 Text(proofLabel(decision.checked_by, decision.checked_at, nil)).font(.caption)
@@ -3415,7 +3435,7 @@ struct SharedDeliveryView: View {
                     message = DeliveryCommandText.approvalSaved(arguments[0])
                 } else if let digest = decoded.confirmation {
                     if decoded.state == "approval_changed" {
-                        message = "承認後に配信内容が変わりました。確認票を見直してください。"
+                        message = decoded.message ?? "承認後に配信内容が変わりました。確認票を見直してください。"
                     }
                     pending = try Approval(arguments: arguments, digest: digest, response: first,
                                            changed: decoded.state == "approval_changed")
@@ -3897,6 +3917,7 @@ final class ReleaseMonitor: ObservableObject {
 /// チェックは保存しない。内容が変わると（別の確認値になると）外れる。
 private struct SendConfirmation<Buttons: View>: View {
     let publishing: Bool
+    let digest: String
     let target: String
     @ViewBuilder let buttons: (Bool) -> Buttons
     @State private var confirmed = false
@@ -3907,7 +3928,7 @@ private struct SendConfirmation<Buttons: View>: View {
                               : "上の内容を読みました。\(target) を審査に提出します。", isOn: $confirmed)
                 .toggleStyle(.checkbox)
                 .launchTowerCheckID("send-confirm")
-            Text("「承認だけ保存」は、ストアに何も送りません。\n「\(publishing ? "承認して公開する" : "承認して審査に提出")」は、すぐにストアへ送ります。")
+            Text("確認票 \(digest.prefix(10))　Touch IDまたはMacのログインパスワードで本人確認します。\n「承認だけ保存」は後で同じ内容を送信できます。「\(publishing ? "承認して公開する" : "承認して審査に提出")」は今すぐ送信します。")
                 .font(.callout).foregroundStyle(Color.subtle)
                 .fixedSize(horizontal: false, vertical: true)
             buttons(confirmed)
