@@ -8,9 +8,10 @@ import os
 from pathlib import Path
 import re
 
+from suggest import skipped
+
 DATA = Path(__file__).resolve().parent.parent / "data" / "health-declaration-terms.json"
-SKIP = {".git", ".claude", ".dart_tool", ".gradle", ".build", "build", "node_modules", "Pods", "DerivedData", "vendor",
-        ".idea", "coverage"}
+SKIP = {".idea", "coverage"}
 # Folders skipped by their path from the app folder, not by their name alone.
 SKIP_PATHS = {"ios/Flutter", "macos/Flutter"}
 EXTENSIONS = {".dart", ".kt", ".kts", ".java", ".swift", ".m", ".mm", ".xml", ".json", ".arb", ".strings", ".stringsdict",
@@ -42,7 +43,7 @@ def files(repo, state=None):
     for folder, folders, names in os.walk(repo):
         here = Path(folder)
         folders[:] = sorted(name for name in folders
-                            if name not in SKIP and (here / name).relative_to(base).as_posix() not in SKIP_PATHS)
+                            if not skipped(name) and name not in SKIP and (here / name).relative_to(base).as_posix() not in SKIP_PATHS)
         for name in sorted(names):
             path = here / name
             if path.suffix.lower() in EXTENSIONS and not name.endswith(IGNORED) and not path.is_symlink():

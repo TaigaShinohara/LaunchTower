@@ -2130,6 +2130,7 @@ def snapshot(db, profile, release, *, rules=None, memo=None, update_details=None
     problems = problems + required.get("gaps", [])
     notes = required.get("warnings", []) + required.get("unverified", [])
     artifact = artifact_status(target, release, db, memo)
+    manifest_notes(profile["repo"], target, artifact)
     source, declared = repo_reads(memo, Path(profile["repo"]))
     rules = rule_digests() if rules is None else rules
     keys, legacy = context_keys(profile, target, release, source, images, artifact, declared=declared, rules=rules)
@@ -2274,6 +2275,17 @@ def snapshot(db, profile, release, *, rules=None, memo=None, update_details=None
 def expand(argv, release):
     values = {key: release.get(key) or "" for key in ("version", "build", "artifact", "pack")}
     return [re.sub(r"\{(version|build|artifact|pack)\}", lambda match: values[match[1]], arg) for arg in argv]
+
+
+def manifest_notes(repo, target, artifact):
+    if target["platform"] != "ios" or artifact["state"] != "pass" or artifact.get("format") != ".ipa":
+        return
+    root = Path(repo).resolve()
+    for raw, resource in target.get("privacy_manifest_sources", {}).items():
+        source = root / raw
+        if not source.resolve().is_relative_to(root) or not source.is_file() or not artifact.get("privacy_manifests", {}).get(resource):
+            artifact.setdefault("unused_manifest_sources", []).append(raw)
+            artifact["message"] = artifact.get("message", "") + f"\n未使用のPrivacy Manifest対応（元または同梱先がありません）　{raw} → {resource}"
 
 
 def privacy_corrections(repo, target, artifact):
@@ -4118,6 +4130,8 @@ def execute(folder, db, args, *, already_locked=False):
             return {**Google(target).send_safety_labels(labels), **report,
                     "next": "Play Console の App content > Data safety で内容と提出状態を確認してください。"}
         if command == "suggest-answers":
+            from suggest import purchase_check
+            purchase = purchase_check(profile["repo"], target.get("build_command", []))
             health = health_terms.report(profile["repo"])
             suggested = suggestions(profile["repo"])
             # Both the health words and the suggested `regulated` codes (VPN, background location...) are weighed
@@ -4126,7 +4140,7 @@ def execute(folder, db, args, *, already_locked=False):
                      *(code for row in suggested if row["key"] == "regulated" for code in row["value"].split(",") if code)]
             account = (play_account.assess(target.get("play_account"), ",".join(dict.fromkeys(codes)) or None)
                        if release["platform"] == "android" else {"state": "ok"})
-            return {"suggestions": suggested, "health_candidates": health,
+            return {"suggestions": suggested, "health_candidates": health, **({"purchase_check": purchase} if purchase else {}),
                     "dependencies": dependencies.scan(profile["repo"], release["platform"]),
                     **({"play_account_restriction": {**account, "message": "（候補に基づく参考）" + account["message"]}} if account["state"] != "ok" else {}),
                     "rule": "根拠を本人と確認してから `intake` で保存する。見つからないことは「なし」の根拠にしない。"}

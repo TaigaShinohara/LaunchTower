@@ -2545,9 +2545,9 @@ app_behavior_files() {
 ship_has() {  # grep_has over the files that ship. Test files are left out when nothing imports them
   [ "${SHIPLIST:-$FILELIST}" = "$FILELIST" ] && { grep_has "$1"; return; }
   [ -s "$SHIPLIST" ] || return 1
-  # Test the output, not the exit code. xargs splits a long list into batches, and one batch
-  # with no match would otherwise make the whole pipeline fail under pipefail.
-  [ -n "$(tr '\n' '\0' < "$SHIPLIST" | xargs -0 grep -EIl -e "$1" 2>/dev/null | head -n 1)" ]
+  # Use the same whole-line comment rules even when lockfiles or tests left the shipping list.
+  local FILELIST="$SHIPLIST"
+  { uncommented_lines || :; } | sees -E -e "$1"
 }
 # JS and TS strings in every quote style (#2402), read by a trusted @babel/parser (see js_parser). It reads single
 # quotes, template literals, JSX, TypeScript and Flow as a compiler does, so comments, JSX text, regex literals,
@@ -3368,7 +3368,14 @@ hit_file() {
     manifest) f="$(grep '/AndroidManifest[.]xml$' "$FILELIST" | tr '\n' '\0' | xargs -0 grep -EIls -e "$2" 2>/dev/null | head -1)" ;;
     config) f="$(grep -E "$CONFIG_FILES_RE" "$FILELIST" | tr '\n' '\0' | xargs -0 grep -EIls -e "$2" 2>/dev/null | head -1)" ;;
     app_behavior) f="$(app_behavior_files | tr '\n' '\0' | xargs -0 grep -EIls -e "$2" 2>/dev/null | head -1)" ;;
-    ship) f="$(tr '\n' '\0' < "${SHIPLIST:-$FILELIST}" | xargs -0 grep -EIls -e "$2" 2>/dev/null | head -1)" ;;
+    ship)
+      while IFS= read -r f; do
+        n="$(grep -En -e "$2" "$f" 2>/dev/null | awk -v file="$f" -v ext="$SRC_EXT_RE" '
+          file ~ ext && /^[0-9]+:[ \t]*\/\// && !/\*\/|\\\(|\$\{/ {next}
+          {sub(/:.*/, ""); print; exit}')"
+        if [ -n "$n" ]; then printf '%s:%s' "$(rel_path "$f")" "$n"; return; fi
+      done < <(tr '\n' '\0' < "$SHIPLIST" | xargs -0 grep -EIls -e "$2" 2>/dev/null)
+      return 0 ;;
     nolock) f="$(grep -Ev "$LOCK_RE" "$FILELIST" | tr '\n' '\0' | xargs -0 grep -EIls -e "$2" 2>/dev/null | head -1)" ;;
     apple) f="$(grep -E "$APPLE_SRC_RE" "$FILELIST" | tr '\n' '\0' | xargs -0 grep -EIls -e "$2" 2>/dev/null | head -1)" ;;
     *) f="$(tr '\n' '\0' < "$FILELIST" | xargs -0 grep -EIls -e "$2" 2>/dev/null | head -1)" ;;
@@ -7113,9 +7120,9 @@ SIWAPY
   if grep_has 'privaterelay\.appleid\.com' && ! grep_has 'private\.icloud\.com'; then
     finding critical "APPLE-4.0-SIWA-RELAY-DOMAIN" "Sign in with Apple relay allowlist accepts only privaterelay.appleid.com" "Accept private.icloud.com as well, everywhere relay addresses are validated or allowlisted." src 'privaterelay\.appleid\.com'
   fi
-  # Age assurance. a parent can withdraw consent, Apple then blocks launch. the app must handle RESCIND_CONSENT.
+  # Apple Developer, Requesting people's age range information in your app. A server may be outside this tree.
   if grep_has 'DeclaredAgeRange|AgeRangeService' && ! grep_has 'RESCIND_CONSENT|rescindConsent'; then
-    finding high "APPLE-5.1.1-RESCIND-CONSENT-UNHANDLED" "Declared Age Range used without RESCIND_CONSENT handling" "Handle the RESCIND_CONSENT server notification, revoke the minor session and consent-scoped data, and build with the iOS 26.2 SDK or later." src 'DeclaredAgeRange|AgeRangeService'
+    finding high "APPLE-5.1.1-RESCIND-CONSENT-UNHANDLED" "Declared Age Range found. Consent withdrawal handling not verified in scanned sources" "Check App Store Server Notifications V2 and access restrictions on withdrawal. Verify applicability even if no server is in this repository." src 'DeclaredAgeRange|AgeRangeService'
   fi
   # The no-entitlement external purchase link is a US-storefront carve-out only. everywhere else it is still 3.1.1.
   if grep_has 'ExternalPurchaseLink|external-purchase-link|openExternalPurchaseLink' && ! grep_has 'Storefront|storefront|countryCode'; then
@@ -8344,7 +8351,24 @@ MANIFEST_RESULTS
   RESTORE_RE='restorePurchases|restoreCompletedTransactions|AppStore\.sync|Restore Purchases'
   grep_has 'SKProduct|Product\.purchase|StoreKit' || RESTORE_RE="$RESTORE_RE|RestorePurchases|restoreTransactions|RestoreTransactions|getAvailablePurchases|queryPastPurchases"
   if grep_has "SKProduct|Product\\.purchase|StoreKit|$XPLAT_IAP"; then
-    grep_has "$RESTORE_RE" || finding high "APPLE-RESTORE-PURCHASES-MISSING" "In-app purchases without a Restore Purchases control" "Add a visible Restore Purchases control. Required for non consumables." src "SKProduct|Product\\.purchase|StoreKit|$XPLAT_IAP"
+    if ! grep_has "$RESTORE_RE"; then
+      # A request for a rating also imports StoreKit. Keep unknown code and purchases outside that use visible.
+      if grep_has 'SKStoreReviewController|AppStore[.]requestReview' && ! grep_has "SKProduct|SKPayment|[.]purchase[(]|Product[.]purchase|Transaction[.]|$XPLAT_IAP"; then
+        echo "StoreKit review request found without a purchase signal. Check the release configuration."
+      elif grep_has 'buyConsumable[(]' && ! grep_has 'buyNonConsumable|SKProduct|SKPayment|Product[.]purchase|Purchases[.]purchase' \
+        && grep_has 'if[[:space:]]*[(][[:space:]]*[A-Za-z0-9_]+[.]enable[A-Za-z0-9_]*Purchases([[:space:]]|[)])' \
+        && grep -E '[.]dart$' "$FILELIST" | tr '\n' '\0' | xargs -0 awk '
+          /^[ \t]*\/\// {next}
+          FNR == 1 { left=0 }
+          /enable[A-Za-z0-9_]*Purchases[ \t]*=[ \t]*bool[.]fromEnvironment[(]/ {left=4}
+          left > 0 && /defaultValue:[ \t]*false/ {print "off"}
+          /[)]/ {left=0}
+          {left--}' 2>/dev/null | sees '^off$'; then
+        finding medium "APPLE-RESTORE-PURCHASES-MISSING" "Consumable purchase code and a purchase switch defaulting off. Verify the actual release setting and product types" "Check the build flags and restore control if purchases are enabled." src 'buyConsumable[(]|enable[A-Za-z0-9_]*Purchases'
+      else
+        finding high "APPLE-RESTORE-PURCHASES-MISSING" "In-app purchases without a Restore Purchases control" "Add a visible Restore Purchases control. Required for non consumables." src "SKProduct|Product\\.purchase|StoreKit|$XPLAT_IAP"
+      fi
+    fi
   fi
   del_follow() {  # follows the deleting code into the functions and constants it uses. WEAK<tab>file<tab>line, CLEAN or UNSURE
     command -v python3 >/dev/null 2>&1 || { echo UNSURE; return; }

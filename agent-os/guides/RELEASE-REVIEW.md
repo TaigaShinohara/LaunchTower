@@ -120,3 +120,9 @@ Before certifying a release as clear to submit/ship, verify every item below. Ma
   - Doc. `docs/CROSS-PLATFORM-FRAMEWORKS.md`
   - Guard. `agent-os/hooks/launchtower-guard.sh` (Flutter/React Native/Ionic detection and checks)
   - Patterns. `data/rejection-patterns.json` -> `FLUTTER-PRIVACY-MANIFEST-MISSING`, `RN-OTA-UNDECLARED`, `RN-PRIVACY-MANIFEST-MISSING`, `IONIC-4.2-THIN-WRAPPER`, `IONIC-UIWEBVIEW-DEPRECATED`, `IONIC-PRIVACY-MANIFEST-MISSING`
+
+### Check the evidence behind an update finding
+
+- The migration check compares Isar model declarations and generated schemas, schemaVersion and Core Data model files. It cannot establish migration safety. Review Room, Drift, SwiftData, unresolved declarations and the actual upgrade on a device separately.
+- A purchase library or a default-off switch does not establish whether this release sells anything. Check the build arguments and the product types. A rating request alone is insufficient evidence of a purchase. Unused privacy manifest mappings remain registered for review.
+- Apple Developer, [Requesting people’s age range information in your app](https://developer.apple.com/documentation/declaredagerange/requesting-people-share-their-age-range-with-your-app) (read 2026-12-29), describes monitoring consent withdrawal through App Store Server Notifications V2. A source scan cannot establish whether another service handles this. Keep the high finding for review when there is no handler in the scan. No server in the repository does not establish an exemption.

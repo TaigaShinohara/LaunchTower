@@ -142,6 +142,10 @@ class Expr:
     def __init__(self, text, defines):
         text = re.sub(r"/\*.*?\*/", " ", text)
         text = text.split("//", 1)[0]
+        # For a plain OR of flags only, the result is zero iff every flag is zero.
+        # Mixing other operators would require C precedence and integer (not bool) values.
+        if re.fullmatch(rf"\s*{NAME}(?:\s*\|\s*{NAME})+\s*", text):
+            text = text.replace("|", "||")
         self.tokens = [t for t in self.TOKEN.findall(text) if t]
         self.pos = 0
         self.defines = defines
