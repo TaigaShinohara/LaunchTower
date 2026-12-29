@@ -541,6 +541,7 @@ struct SharedDeliveryView: View {
     @State private var appBuild = ""
     @State private var appEvidence = ""
     @State private var findingReview: FindingReview?
+    @State private var buildWait = 10
     @State private var findingOutcome = "not_applicable"
     @State private var findingReason = ""
     @State private var findingEvidence = ""
@@ -2391,7 +2392,7 @@ struct SharedDeliveryView: View {
             } else if command.first == "approval-packet" {
                 Button("内容を確認…") { openPacket(release, action: command.last ?? "submit") }
             } else if step.code == "artifact" {
-                Button("アプリをビルド") { perform(["build", release.id]) }
+                Button("アプリをビルド") { perform(["build", release.id, "--wait", String(buildWait)]) }
             } else if step.code == "source", step.owner == "owner", let repo = release.repo {
                 let folder = URL(fileURLWithPath: repo, isDirectory: true)
                 let record = folder.appendingPathComponent(".app-review-readiness.json")
@@ -2633,8 +2634,9 @@ struct SharedDeliveryView: View {
         }
         Divider()
         detailSection("ビルドと提出", id: "section-build") {
+            Stepper("メモリや他のビルドを待つ上限　\(buildWait)分", value: $buildWait, in: 0...120)
             FittingRow {
-                Button("アプリをビルド") { perform(["build", release.id]) }
+                Button("アプリをビルド") { perform(["build", release.id, "--wait", String(buildWait)]) }
                 if release.track == "production" {
                     Button("本番の確認票…") { openPacket(release, action: "submit") }
                         .launchTowerCheckID("approval-packet")

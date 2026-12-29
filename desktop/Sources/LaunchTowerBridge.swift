@@ -82,6 +82,8 @@ final class LaunchTowerBridge: @unchecked Sendable {
     static func timeLimit(for arguments: [String]) -> TimeInterval {
         let cleanup: TimeInterval = 300
         switch arguments.first ?? "" {
+        case "build" where arguments.contains("--wait"):
+            return 2 * 7200 + cleanup
         case "build", "qa", "capture":
             return 7200 + cleanup
         case "resume" where arguments.contains("--run"):

@@ -469,7 +469,7 @@ enum SimpleStatus {
     static func stageTitle(_ name: String) -> String? {
         [
             "source": "点検中", "build_preflight": "点検中", "metadata": "紹介文を点検中",
-            "build_wait": "別のビルドの終了待ち", "memory_wait": "メモリの空き待ち", "build": "ビルド中", "qa": "テスト中", "registered_qa": "テスト中",
+            "release_checks": "ビルド環境を確認中（閉じずにお待ちください）", "update_diff": "公開版との差分を確認中（閉じずにお待ちください）", "build_wait": "別のビルドの終了待ち", "memory_wait": "メモリの空き待ち", "build": "ビルド中", "qa": "テスト中", "registered_qa": "テスト中",
             "store": "ストアを確認中", "device": "端末を確認中", "publication": "公開を確認中",
             "upload_build": "ビルドをアップロード中", "local_draft": "下書きを準備中", "apple_draft": "下書きを保存中",
             "play_edit": "下書きを確認中", "review_draft": "審査の下書きを準備中", "approval": "承認を確認中",

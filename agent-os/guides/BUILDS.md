@@ -25,3 +25,9 @@ Registering (`go`, `start --register`, `update`) and every `go` fill the setting
 ## Say when the build is gone but was uploaded
 
 When the signed build (AAB/IPA) is not on this machine but the ledger holds a record that the same build reached a store (a store reading of that build, an upload request, or a recorded publication), the `artifact` check is `no_local_copy` ("控えなし"), not `blocked` or `pending`. It carries the record it relies on, is shown as a decision (it does not stop `resume`), and the packet says it. Without an upload record a missing build is still `blocked` or `pending`. A resubmission still needs a build with the same signature.
+
+## Updating build inputs and checking the export
+
+- A sparse `release` file for the same registered version keeps omitted paths (artifact, artifact_pattern, metadata, pack). An explicit JSON null clears a path. Read paths.kept and paths.cleared. A custom Flutter command needs its actual output location before the build.
+- Use `build <ID> --wait <minutes>` (0–120, default 0). The Mac app offers the same setting. During a standalone build, update-record for independent items can proceed. A second build or a change to the release must wait. An explicit error from the tool appears after masking, even if cleanup fills the tail.
+- The iOS export or archive must retain the permissions of the matching Release target. Inspect the app and its embedded extensions. Ambiguous projects, unresolved declarations or unreadable signatures need investigation. Check the profile and export again after fixing them. The upload plan makes an exception for “private” in the name only for the registered, verified export, never for a link to a key.

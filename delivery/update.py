@@ -187,8 +187,8 @@ def evaluate(db, repo, target, release, basis, images=()):
     return rows, diff
 
 
-def readiness(db, repo, target, release, basis, images=()):
-    rows, _ = evaluate(db, repo, target, release, basis, images)
+def readiness(db, repo, target, release, basis, images=(), *, evaluation=None):
+    rows, _ = evaluation or evaluate(db, repo, target, release, basis, images)
     remaining = [row for row in rows if row["state"] not in RESOLVED]
     if not remaining:
         return {"name": "update_readiness", "state": "pass", "message": f"更新固有の点検{len(rows)}件を確認しました。"}
@@ -197,8 +197,8 @@ def readiness(db, repo, target, release, basis, images=()):
             "message": f"更新固有の点検が{len(remaining)}件残っています。`update-status {release['id']}` で一覧と本人への依頼を確認してください。"}
 
 
-def report(db, repo, target, release, basis, images=(), open_titles=(), audits=()):
-    rows, diff = evaluate(db, repo, target, release, basis, images)
+def report(db, repo, target, release, basis, images=(), open_titles=(), audits=(), *, evaluation=None):
+    rows, diff = evaluation or evaluate(db, repo, target, release, basis, images)
     remaining = [row for row in rows if row["state"] not in RESOLVED]
     requests = [f"{row['title']}：{row['person']}" for row in remaining if row.get("person")]
     if open_titles:
