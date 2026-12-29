@@ -31,6 +31,7 @@ from intake import (
 from preflight import (TOOL_NEXT, auth_checks, build_inputs, build_outputs, build_readiness, build_tool_problems,
                        capacity_checks, device_choices, device_inventory, local_checks, probe_store, signing_inputs,
                        tool_checks)
+import owner_auth
 import privacy_text
 import standing
 import storestate
@@ -63,6 +64,7 @@ from submission import (
     listing_draft_digest, never_sent, play_return, publication_input, publication_plan, reconcile_requests,
     record_rejection_fix, rejected_since, rejection_fix, returned_submission, review_stage, review_summary,
     review_watch, save_publication, saved_listing_draft, standing_approval, submission_outcome, turn_fix,
+    preserve_approval, verified_grant,
     APPROVAL_SAVED, WITHDRAWN_HOLDS, WITHDRAWN_STANDING_NOTE, draft_left, draft_left_message, saved_approvals,
     store_result_message, withdraw_approval, withdrawal_holds)
 from cli_parser import APPLE_WAIT_LIMIT, GO_STORE_HELP, MANUAL, build_parser, workspace
@@ -2214,8 +2216,14 @@ def snapshot(db, profile, release, *, rules=None, memo=None, update_details=None
                     if (item.get("risk_confirmation") and detail.get("owner_confirm") == item["risk_confirmation"]
                             and detail.get("checked_by") == "person" and detail.get("release") == release["id"]
                             and detail.get("artifact_sha256") == artifact.get("sha256") and detail.get("checked_at")):
-                        item["accepted_risk"] = detail
-                        item.pop("resolution", None)
+                        scope = {key: value for key, value in detail.items() if key != "owner_proof"}
+                        if owner_auth.valid(detail.get("owner_proof"), "risk",
+                                            release["id"] + "/" + item["id"], scope):
+                            item["accepted_risk"] = scope
+                            item.pop("resolution", None)
+                        else:
+                            item["review_stale"] = True
+                            item["owner_notice"] = owner_auth.RENEW
                 elif detail["outcome"] == "confirmed_issue":
                     item["confirmed_issue"] = decision["decision"]
                     if "resolution" in item:
@@ -2378,6 +2386,10 @@ def review_finding(db, profile, release, args):
         if args.owner_confirm != expected:
             raise ValueError("指摘・版・成果物・配信条件が変わりました。確認し直してください。")
         decision["owner_confirm"] = expected
+        decision["owner_proof"] = owner_auth.authorize("risk", release["id"] + "/" + items[0]["id"], decision)
+    previous = observe(db, release, "finding-" + args.finding, keys["finding_review"], "").get("decision", {})
+    if previous.get("outcome") == "accepted_risk":
+        preserve_approval(db, release, "risk", previous)
     record(db, release, "finding-" + args.finding, keys["finding_review"], "reviewed", {"message": note, "decision": decision})
     return snapshot(db, profile, release)[0]
 
@@ -2976,6 +2988,8 @@ def submit_with_saved_approval(folder, db, release):
         row.update(confirmation=result["confirmation"], changed_inputs=result.get("changed_inputs", []),
                    message="保存済みの承認がないか、承認後に内容が変わりました。確認票(approval-packet)で内容を見て、"
                            "同じ内容を --save-approval で承認すると送信できます。")
+        if result.get("message") == owner_auth.RENEW:
+            row["message"] = owner_auth.RENEW
         if reasons := result.get("standing_refused"):
             row["standing_refused"] = reasons
             row["message"] = "事前承認では送信しませんでした（" + " ".join(reasons) + "）。" + row["message"]
@@ -3069,20 +3083,26 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
     if use_approval:
         # A withdrawn approval is not one: only what was saved and not taken back is compared.
         approvals = saved_approvals(db, release, action)
-        matched = bool(approvals) and approvals[0]["digest"] == confirmation
+        previous = json.loads(approvals[0]["data"]) if approvals else {}
+        same = bool(approvals) and approvals[0]["digest"] == confirmation
+        matched = (same and fingerprint(previous.get("approved")) == confirmation
+                   and owner_auth.valid(previous.get("owner_proof"), "save-" + action, release["id"], confirmation,
+                                        automatic=action == "submit" and release.get("publication") == "automatic"))
         # An approval of this exact version comes first; the standing one is looked at only without it.
         saved = saved_setting(db, standing.setting_id(release)) if action == "submit" and target and not matched else None
         refused = standing.refusals(
             saved, target, release, state, remote, operation,
             any(row["state"] == "closed_by_rejection" for row in history(db, release, action)),
             saved_listing_draft(db, target, release, keys, state["images"])) if saved else []
+        if saved and not verified_grant(release, saved):
+            refused = [owner_auth.RENEW, *refused]
         if saved and withdrawal_holds(db, release, action, saved.get("granted_at")):
             refused = [WITHDRAWN_HOLDS, *refused]
         if saved and not refused:
             authorized_by = "standing_approval"
         elif not matched:
-            previous = json.loads(approvals[0]["data"]) if approvals else {}
             return {"state": "approval_changed" if approvals else "confirmation_required",
+                    **({"message": owner_auth.RENEW} if same else {}),
                     "confirmation": confirmation, "summary": summary, "sections": sections,
                     "changes": changes_since(approved_sections(previous["sections"]) if "sections" in previous else None,
                                              approved_sections(sections)),
@@ -3093,11 +3113,22 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
         return {"state": "confirmation_required", "confirmation": confirmation, "summary": summary, "sections": sections}
     if approval != confirmation:
         raise StoreError("確認後に内容が変わりました。対象版と差分を確認し直してください。")
+    if not use_approval:
+        purpose = "save-" + action if save_approval else action
+        proof = owner_auth.authorize(purpose, release["id"], confirmation,
+                                     automatic=action == "submit" and release.get("publication") == "automatic")
     if save_approval:
+        if use_approval:
+            raise ValueError("保存する承認には、新しい本人確認が必要です。")
+        for row in saved_approvals(db, release, action):
+            if row["digest"] == confirmation:
+                preserve_approval(db, release, action, json.loads(row["data"]))
         save_operation(db, release, "authorization-" + action, confirmation, "approved",
-                       {"summary": summary, "sections": sections, "approved": view})
+                       {"summary": summary, "sections": sections, "approved": view, "owner_proof": proof})
         return {"state": "approval_saved", "confirmation": confirmation, "summary": summary,
                 **({"message": APPROVAL_SAVED[action]} if action in APPROVAL_SAVED else {})}
+    if not use_approval:
+        summary["owner_authentication"] = proof
     if authorized_by:
         # Kept apart from the owner's own approvals, with what was sent, so it can be read afterwards.
         save_operation(db, release, "standing-" + action, confirmation, "used",
@@ -3309,9 +3340,15 @@ def screen_plan(db, target, release, state, keys, args=None):
         if args.approve != plan.get("confirmation") or (plan["automatic"] and
                 getattr(args, "approve_publication", None) != plan["publication_confirmation"]):
             raise ValueError(plan["hold"] or "今回の確認票への本人承認が必要です。自動公開には別途、公開の承認が必要です。")
+        proof = owner_auth.authorize("screen-submit", release["id"], args.approve, automatic=plan["automatic"])
+        publication = plan.get("publication_confirmation")
+        public_proof = (owner_auth.authorize("screen-publish", release["id"], publication) if publication else None)
+        prior = apple_screen.active(db, release, "approval")
+        if prior and prior["digest"] == args.approve:
+            preserve_approval(db, release, "screen-approval", json.loads(prior["data"]))
         save_operation(db, release, "screen-approval", args.approve, "approved",
-                       {"checked_by": "person", "checked_at": now(), "sections": sections,
-                        "publication_confirmation": plan.get("publication_confirmation")})
+                       {"checked_by": "person", "checked_at": proof["at"], "sections": sections, "owner_proof": proof,
+                        "publication_confirmation": publication, "publication_proof": public_proof})
         plan.update(next="submission")
         plan.pop("confirmation", None)
     elif args and getattr(args, "withdraw", False):
@@ -3356,7 +3393,7 @@ def approval_packet(db, profile, release, action, save_baseline):
         packet["review_summary"] = review_summary(db, release, sections, previous)
     if action == "submit" and state.get("apple_screen", {}).get("active"):
         plan = screen_plan(db, target, release, state, keys)
-        packet["screen"] = {k: plan[k] for k in ("next", "hold", "confirmation", "publication_confirmation") if k in plan}
+        packet["screen"] = {k: plan[k] for k in ("next", "hold", "confirmation", "publication_confirmation", "owner_notice") if k in plan}
     return {"approval_packet": packet}
 
 
@@ -4387,7 +4424,7 @@ def execute(folder, db, args, *, already_locked=False):
             # Only the ledger changes: no store is asked and nothing is sent.
             result = withdraw_approval(db, release, command)
             if (command == "submit" and result["state"] == "approval_withdrawn"
-                    and saved_setting(db, standing.setting_id(release))):
+                    and verified_grant(release, saved_setting(db, standing.setting_id(release)))):
                 # What was taken back would otherwise be sent by the standing approval: say what holds now.
                 result.update(standing_held=True, message=result["message"] + WITHDRAWN_STANDING_NOTE)
             return result

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from test_owner_auth import simulated_owner
 from unittest.mock import patch
 
 import launchtower
@@ -36,6 +37,7 @@ class Store:
 
 class StandingApprovalTests(unittest.TestCase):
     def setUp(self):
+        simulated_owner(self)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
@@ -77,6 +79,65 @@ class StandingApprovalTests(unittest.TestCase):
         self.assertEqual("confirmation_required", result["state"])
         self.assertIn(word, " ".join(result["standing_refused"]))
         self.assertEqual([], self.store.sent)
+
+    def test_unsigned_standing_approval_is_only_history_until_authenticated(self):
+        identifier = standing.setting_id(self.release)
+        legacy = {"id": identifier, "terms": standing.terms(TARGET, self.release),
+                  "statement": list(standing.STATEMENT), "granted_at": "2026-01-01T00:00:00+00:00"}
+        save_config(self.db, "settings", legacy)
+        shown = standing_approval(self.db, TARGET, self.release)
+        self.assertEqual("void", shown["state"])
+        self.assertIn("本人確認", shown["message"])
+        self.refused("本人確認")
+        with patch("owner_auth._native", side_effect=ValueError("cancelled")):
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                self.grant()
+        self.assertEqual(legacy, launchtower.saved_setting(self.db, identifier))
+        self.assertEqual("on", self.grant()["state"])
+        self.assertEqual(legacy, json.loads(launchtower.history(self.db, self.release, "prior-standing")[0]["data"]))
+        changed = launchtower.saved_setting(self.db, identifier)
+        changed["granted_at"] = "2099-01-01"
+        save_config(self.db, "settings", changed)
+        self.refused("本人確認")
+
+    def test_confirmation_codes_are_not_authorization(self):
+        self.fresh_packet()
+        for action in ("submit", "publish"):
+            def dispatch(**options):
+                return dispatch_store(self.db, self.release, action, self.store, self.state(), self.keys, target=TARGET,
+                                      **options)
+            with patch("owner_auth._native", side_effect=ValueError("cancelled")) as native:
+                code = dispatch()["confirmation"]
+                native.assert_not_called()
+                for save in (False, True):
+                    with self.assertRaisesRegex(ValueError, "cancelled"):
+                        dispatch(approval=code, save_approval=save)
+                self.assertEqual(2, native.call_count)
+            self.assertFalse(launchtower.history(self.db, self.release, action))
+            self.assertFalse(launchtower.saved_approvals(self.db, self.release, action))
+            self.assertEqual([], self.store.sent)
+
+    def test_legacy_approval_must_be_renewed_and_reuse_never_prompts(self):
+        self.fresh_packet()
+        def dispatch(**options):
+            return dispatch_store(self.db, self.release, "submit", self.store, self.state(), self.keys, target=TARGET,
+                                  **options)
+        code = dispatch()["confirmation"]
+        dispatch(approval=code, save_approval=True)
+        saved = json.loads(launchtower.saved_approvals(self.db, self.release, "submit")[0]["data"])
+        saved.pop("owner_proof")
+        save_operation(self.db, self.release, "authorization-submit", code, "approved", saved)
+        states = launchtower.operation_statuses(self.db, self.release)
+        self.assertIn("needs_owner", [item["state"] for item in states])
+        with patch("owner_auth._native") as native:
+            self.assertIn("本人確認", dispatch(use_approval=True)["message"])
+            self.assertFalse(self.store.sent)
+            native.assert_not_called()
+        dispatch(approval=code, save_approval=True)
+        self.assertTrue(launchtower.history(self.db, self.release, "prior-submit"))
+        with patch("owner_auth.authorize", side_effect=AssertionError("no interactive approval")):
+            self.assertEqual("received", dispatch(use_approval=True)["state"])
+        self.assertEqual(["submit"], self.store.sent)
 
     def test_nothing_is_sent_until_the_owner_grants_it_and_after_it_is_revoked(self):
         self.assertEqual("off", standing_approval(self.db, TARGET, self.release)["state"])

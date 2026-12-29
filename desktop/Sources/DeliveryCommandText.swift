@@ -4,6 +4,7 @@ import Foundation
 enum DeliveryCommandText {
     /// ストア操作の履歴に出す名前。配信エンジンの内部の操作名を、そのまま画面に出さない。
     static func operationTitle(_ action: String) -> String {
+        if action.hasPrefix("prior-") { return "更新前の承認記録" }
         if action.hasPrefix("resume-") { return "自動でできる作業" }
         return [
             "store-status": "ストアの状況取得", "submit": "審査に提出", "publish": "本番公開",
@@ -193,6 +194,7 @@ enum DeliveryCommandText {
             "running": "実行中", "unknown": "結果未確定", "unconfirmed": "結果未確定",
             "requested": "依頼済み", "received": "ストアで受け付けを確認",
             "verified": "保存内容を確認済み", "rejected": "拒否", "validated": "内容をチェック済み", "failed": "失敗",
+            "needs_owner": "本人の再承認が必要", "superseded": "履歴のみ",
             "approved": "承認を保存済み", "withdrawn": "取り消し済み", "opening": "編集を開始中", "open": "編集中",
             "observed": "読み取り済み", "recorded": "記録済み", "checked": "確認済み",
         ][state] ?? state

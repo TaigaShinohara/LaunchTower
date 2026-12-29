@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from test_owner_auth import simulated_owner
 from unittest.mock import Mock, patch
 
 from builds import declaration_source, git_source
@@ -601,6 +602,7 @@ class EvidenceScopeTests(unittest.TestCase):
     PERSON = ("declarations", "checklist", "declaration_plan", "device", "storefront")
 
     def setUp(self):
+        simulated_owner(self)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name).resolve()
@@ -853,7 +855,15 @@ class EvidenceScopeTests(unittest.TestCase):
         self.assertEqual(self.states()[1]["source"]["state"], "blocked")
         with self.assertRaises(ValueError):
             self.call("review-finding", **args, checked_by="ai", owner_confirm=preview["risk"]["confirmation"])
+        with patch("owner_auth._native", side_effect=ValueError("cancelled")):
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                self.call("review-finding", **args, checked_by="person", owner_confirm=preview["risk"]["confirmation"])
+        self.assertEqual(self.states()[1]["source"]["state"], "blocked")
         self.call("review-finding", **args, checked_by="person", owner_confirm=preview["risk"]["confirmation"])
+        with patch("owner_auth._native", return_value="invalid"):
+            invalid = self.states()[1]["source"]
+            self.assertEqual(invalid["state"], "blocked")
+            self.assertIn("本人確認", invalid["findings"][0]["owner_notice"])
         (folder / "keywords.txt").write_text("edit")
         source = self.states()[1]["source"]
         self.assertEqual(source["state"], "acknowledged")

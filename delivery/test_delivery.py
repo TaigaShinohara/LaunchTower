@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from test_owner_auth import simulated_owner
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 import zlib
@@ -59,6 +60,9 @@ class MockStore:
 
 
 class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        simulated_owner(self)
+
     @contextmanager
     def workspace(self):
         with tempfile.TemporaryDirectory() as folder:

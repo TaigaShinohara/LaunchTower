@@ -1,6 +1,7 @@
 """Offline Apple delivery. Readbacks never double as store sends or standing permission."""
 import json
 
+import owner_auth
 import standing
 from intake import WORLDWIDE, identity, region_label
 from ledger import fingerprint, history, id_range, now, save_operation
@@ -94,6 +95,21 @@ def api_hold(db, release):
     return ""
 
 
+def approved(release, row):
+    if not row or row["state"] != "approved":
+        return False
+    approval = json.loads(row["data"])
+    automatic = release.get("publication") == "automatic"
+    if not owner_auth.valid(approval.get("owner_proof"), "screen-submit", release["id"], row["digest"],
+                            automatic=automatic):
+        return False
+    if not automatic:
+        return True
+    publication = fingerprint(["automatic-publication", row["digest"]])
+    return (publication == approval.get("publication_confirmation")
+            and owner_auth.valid(approval.get("publication_proof"), "screen-publish", release["id"], publication))
+
+
 def route(db, target, release, state, keys):
     artifact = next((row for row in state["checks"] if row["name"] == "artifact"), {})
     verified = artifact.get("state") == "pass" and artifact.get("sha256")
@@ -120,7 +136,7 @@ def route(db, target, release, state, keys):
         hold = "署名と版を照合した成果物が必要です。"
     elif rows["upload"] and not done:
         hold = "投入記録と成果物または登録先が変わりました。再投入せず、対象ビルドを照合してください。"
-    elif current == "approval" and rows["approval"] and rows["approval"]["state"] == "approved":
+    elif current == "approval" and approved(release, rows["approval"]):
         current = "submission"
     elif current == "approval" and not state["region_comparison"]["matches"]:
         hold = "配信地域の未照合・差異を解消してください。"
@@ -130,7 +146,8 @@ def route(db, target, release, state, keys):
     summary = (f"{state.get('app')} · {target.get('bundle')} · Apple ID {target.get('store_id') or '未登録'}\n"
                f"版 {release['version']} · ビルド {release['build']} · {mode}\n"
                f"予定地域 {region_label(release) or '未定'} · {release.get('price') or '価格未定'}")
-    return {"next": current, "hold": hold, "steps": GUIDE, "done": done, "records": details,
+    renew = current == "approval" and rows["approval"] and rows["approval"]["state"] == "approved"
+    return {"next": current, "hold": hold, **({"owner_notice": owner_auth.RENEW} if renew else {}), "steps": GUIDE, "done": done, "records": details,
             "summary": summary, "automatic": release.get("publication") == "automatic",
             "active": bool(rows["upload"]), "artifact": release.get("artifact"), "scopes": scopes,
             "preferred": "api" if state["draft_settings"]["api_ready"] else "screen"}

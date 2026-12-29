@@ -353,12 +353,16 @@ def operation_statuses(db, release):
         last = row["action"]
         actions.append(last)
     rows = [row for action in actions for row in db.execute(
-        "SELECT action,state,time,CASE action WHEN 'store-status' THEN data END AS data FROM operations "
+        "SELECT action,state,time,CASE WHEN action='store-status' OR (state='approved' AND action IN "
+        "('authorization-submit','authorization-publish','screen-approval')) THEN data END AS data FROM operations "
         "WHERE release=? AND action=? ORDER BY time DESC LIMIT ?", (release["id"], action, VIEW_OPERATIONS))]
     for row in sorted(rows, key=lambda row: row["time"], reverse=True):
         entry = {name: row[name] for name in ("action", "state", "time")}
         if row["action"] == "store-status":
             entry["remoteState"] = json.loads(row["data"]).get("state")
+        elif row["data"] and not json.loads(row["data"]).get("owner_proof"):
+            # An old row remains visible as history. Actual use always verifies the signature.
+            entry["state"] = "needs_owner"
         operations.append(entry)
     return operations
 
