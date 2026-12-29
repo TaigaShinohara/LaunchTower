@@ -168,7 +168,7 @@ def save_conditions(db, target, release, args):
 def conditions_report(release, saved):
     rows = [{"key": key, "title": title, **saved.get(key, {"value": "unknown"})}
             for key, (title, _) in STORE_CONDITIONS.items()
-            if release["platform"] == "android" or key not in {"production_access", "minimum_testers", "minimum_days", "opted_in_testers"}]
+            if (key != "available_regions" or key in saved) and (release["platform"] == "android" or key not in {"production_access", "minimum_testers", "minimum_days", "opted_in_testers"})]
     if release["platform"] != "android":
         rows.append({"key": "apple_territories", "title": "Appleのアプリ配信地域設定（ストア地域ID）",
                      **saved.get("apple_territories", {"value": "unknown"})})

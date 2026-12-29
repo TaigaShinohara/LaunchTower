@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import appleauth
+import apple_screen
 import envnames
 import ledger_backup
 from assets import EMPTY_PACK, inspect_images
@@ -1703,6 +1704,10 @@ def observed_intake(release, target, conditions):
     if value:
         field = next(item for item in report["fields"] if item["key"] == "account_setup")
         field.update(value=value, state="observed")
+    if release["platform"] != "android":
+        for field in report["fields"]:
+            if field["key"] == "encryption":
+                field["hint"] = apple_screen.comparison(release, conditions)["france"] + "。" + field["hint"]
     return report
 
 
@@ -1858,6 +1863,12 @@ def attach_workflow(db, target, release, state, keys=None, *, memo=None):
             links = [item["url"] for item in proof.get("storefronts", []) if item.get("matches") and item.get("url")]
             state["arrival"] = {"date": row["time"], "regions": proof.get("regions") or [],
                                 "page": links[0] if links else None}
+    if release.get("update"):
+        state["previous_review"] = apple_screen.previous_review(db, release, target)
+    if release["platform"] != "android":
+        state["region_comparison"] = apple_screen.comparison(release, conditions)
+        if release["track"] == "production" and keys:
+            state["apple_screen"] = apple_screen.route(db, target, release, state, keys)
     state["workflow"] = workflows(release, state, readbacks)
     attach_requests(db, target, release, state, keys)
     return state
@@ -2686,6 +2697,15 @@ def linked_test_statuses(db, target, release, *, memo=None):
 def review_sections(db, target, release, state, action, metadata_digest):
     sections = packet_sections(release, target, state, state["readbacks"], action, metadata_digest,
                                linked_test_statuses(db, target, release))
+    if comparison := state.get("region_comparison"):
+        sections.append(section("regions", "配信地域の照合", [("予定との差", comparison["message"]),
+                                                   ("暗号化の申告", comparison["france"])]))
+    if screen := state.get("apple_screen"):
+        if screen["records"]:
+            sections.append(section("screen", "管理画面での読み戻し", [
+                ({"upload": "投入", "draft": "下書き", "build_selection": "ビルド選択"}[row["item"]],
+                 " · ".join([{"person": "本人", "ai": "AI", "automatic": "自動検査"}[row["checked_by"]],
+                             row["checked_at"], row["source"]])) for row in screen["records"]]))
     if action == "submit" and (fix := rejection_fix(db, target, release)):
         rows = [] if release["platform"] == "android" else [("指摘番号", "、".join(fix["guidelines"]) or "なし")]
         if fix.get("note"):
@@ -3261,6 +3281,59 @@ def verify_publication(db, profile, release):
     return save_publication(db, target, release, digest, plan, source, remote, storefronts=rows)
 
 
+def screen_plan(db, target, release, state, keys, args=None):
+    if "apple_screen" not in state:
+        raise ValueError("App Storeの製品版を指定してください。")
+    plan = {**state["apple_screen"], "scopes": dict(state["apple_screen"]["scopes"])}
+    sections = review_sections(db, target, release, state, "submit", keys["metadata"])
+    plan.update(sections=sections, regions=state["region_comparison"], previous_review=state.get("previous_review"))
+    if plan["next"] in {"approval", "submission"} and not plan["hold"]:
+        try:
+            require_ready(state, ("publication",))
+        except Blocked as exc:
+            plan["hold"] = str(exc)
+        else:
+            digest = fingerprint(["screen-submit", release["id"], plan["scopes"], sections, plan["records"]])
+            if plan["next"] == "approval":
+                plan["confirmation"] = digest
+                if plan["automatic"]:
+                    plan["publication_confirmation"] = fingerprint(["automatic-publication", digest])
+            else:
+                approved = apple_screen.active(db, release, "approval")
+                if approved["digest"] != digest:
+                    plan["hold"] = "承認後に内容が変わりました。再送せず、未提出を確認して承認を取り消してください。"
+                plan["scopes"]["submission"] = digest
+    if args and getattr(args, "approve", None):
+        if args.approve != plan.get("confirmation") or (plan["automatic"] and
+                getattr(args, "approve_publication", None) != plan["publication_confirmation"]):
+            raise ValueError(plan["hold"] or "今回の確認票への本人承認が必要です。自動公開には別途、公開の承認が必要です。")
+        save_operation(db, release, "screen-approval", args.approve, "approved",
+                       {"checked_by": "person", "checked_at": now(), "sections": sections,
+                        "publication_confirmation": plan.get("publication_confirmation")})
+        plan.update(next="submission")
+        plan.pop("confirmation", None)
+    elif args and getattr(args, "withdraw", False):
+        row = apple_screen.active(db, release, "approval")
+        if not row or row["state"] != "approved" or plan["next"] == "received":
+            raise ValueError("取り消せる画面提出の承認はありません。")
+        save_operation(db, release, "screen-approval", row["digest"], "withdrawn",
+                       {**json.loads(row["data"]), "withdrawn_at": now()})
+        plan.update(next="approval", hold="承認を取り消しました。提出済みかどうかは管理画面で確認してください。")
+    return plan
+
+
+def screen_readback(db, profile, release, args):
+    target = profile["targets"][release["platform"]]
+    state, keys = snapshot(db, profile, release)
+    plan = screen_plan(db, target, release, state, keys)
+    data = apple_screen.save_reading(db, release, target, plan, args)
+    if args.item == "submission":
+        record_identity(db, target, release, argparse.Namespace(
+            surface="production_store", device=None, source=data["source"], state=args.value.upper(),
+            build=args.build, version=args.version, note=None))
+    return {"recorded": data, "message": "管理画面で読み戻した結果を保存しました。Launch Towerからの送信はありません。"}
+
+
 def approval_packet(db, profile, release, action, save_baseline):
     state, keys = snapshot(db, profile, release)
     target = profile["targets"][release["platform"]]
@@ -3279,6 +3352,9 @@ def approval_packet(db, profile, release, action, save_baseline):
         packet["play_console_ready"] = bool(steps and steps[0]["code"] == "play_publish")
     if action == "submit" and release["track"] == "production":
         packet["review_summary"] = review_summary(db, release, sections, previous)
+    if action == "submit" and state.get("apple_screen", {}).get("active"):
+        plan = screen_plan(db, target, release, state, keys)
+        packet["screen"] = {k: plan[k] for k in ("next", "hold", "confirmation", "publication_confirmation") if k in plan}
     return {"approval_packet": packet}
 
 
@@ -3474,6 +3550,7 @@ def resume_release(db, profile, release, args, folder=None, *, inspect_devices=T
     return {"resume": {"id": release["id"], "phase": phase, "state": steps[0]["state"], "steps": steps,
                        **({"locale_warnings": locale_problems} if locale_problems else {}),
                        "progress": progress, "workflow": workflow, "readbacks": state["readbacks"],
+                       **{key: state[key] for key in ("previous_review", "apple_screen", "region_comparison") if key in state},
                        "checks": state["checks"], "runnable": runnable, "local_issue": local_issue,
                        "intake": state["intake"], "environment": environment, "store_conditions": state["store_conditions"],
                        "publication_plan": state.get("publication_plan"),
@@ -3493,9 +3570,13 @@ def update_report(db, profile, release, audits=(), *, state=None, details=None):
         state, _ = snapshot(db, profile, release, update_details=details)
     rows = audits or [{"name": item["name"], "state": item["state"]} for item in state["checks"]
                       if item["name"] in ("source", "metadata", "build_preflight")]
-    return updating.report(db, profile["repo"], target, release,
+    report = updating.report(db, profile["repo"], target, release,
                            open_titles=[item["title"] for item in open_questions(checklist(release, target))],
                            audits=rows, **details)
+    report.update({k: state[k] for k in ("previous_review", "region_comparison", "apple_screen") if k in state})
+    if state.get("apple_screen", {}).get("preferred") == "screen" and not state["apple_screen"]["active"]:
+        report["apple_screen"]["advice"] = apple_screen.KEY_ADVICE
+    return report
 
 
 def older_version(version, published):
@@ -4055,7 +4136,12 @@ def execute(folder, db, args, *, already_locked=False):
                     **version_warnings(profile, release, args.version)}
         if command == "review-finding":
             return review_finding(db, profile, release, args)
+        if command == "apple-screen":
+            state, keys = snapshot(db, profile, release)
+            return {"apple_screen": screen_plan(db, target, release, state, keys, args)}
         if command == "record-store-state":
+            if args.item in apple_screen.OPERATIONS:
+                return screen_readback(db, profile, release, args)
             if args.item and storestate.canonical(args.item) == storestate.RELEASE and not (args.version and args.build):
                 raise ValueError("release は画面で見た --version と --build も指定してください。")
             return record_store_state(db, target, release, args)
@@ -4319,6 +4405,8 @@ def execute(folder, db, args, *, already_locked=False):
             raise ValueError("AndroidのAABはPlay Consoleまたは登録済みのテストトラック編集中に投入してください。")
         if android and command == "review-draft":
             raise ValueError("Play ConsoleのPublishing overviewで変更の範囲を確認してください。")
+        if (command in {"submit", "upload-build", "review-draft", "draft"} and state.get("apple_screen", {}).get("active")):
+            raise ValueError("管理画面の投入記録があります。再送せず apple-screen で手順と記録を確認してください。")
         adapter = Google(target) if android else Apple(target)
         if command == "upload-build":
             if release["platform"] == "android":

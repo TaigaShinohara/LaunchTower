@@ -476,6 +476,154 @@ class UpdateTests(unittest.TestCase):
                              source="https://appstoreconnect.apple.com/apps/1234567890/distribution")
         self.assertEqual("値をJSONオブジェクトで指定してください。", str(refused.exception))
 
+    def test_review_history_is_scoped_to_the_previous_store_and_version(self):
+        from ledger import save_operation
+        before = self.adopt()
+        self.assertIn("未確認", before["previous_review"]["message"])
+        with database(self.folder) as db:
+            release = fetch(db, "releases", before["id"])
+            save_operation(db, release, "rejection-note", "a", "recorded", {"guideline": "2.1", "note": "実機動画の依頼"})
+            save_operation(db, release, "rejection-fix", "b", "used", {"fixed": "録画を添付"})
+        after = self.adopt(app="sample-bar", published_version="1.1.0", version="1.2.0", build="8", metadata=None)
+        self.assertIn("2.1", after["previous_review"]["message"])
+        self.assertIn("実機動画の依頼", after["previous_review"]["message"])
+        self.assertIn("録画を添付", after["previous_review"]["message"])
+        self.assertIn("未確認", self.run_command("update-status", id=before["id"])["update"]["previous_review"]["message"])
+
+    def test_apple_regions_come_from_the_console_not_the_plan(self):
+        rid = self.adopt()["id"]
+        with database(self.folder) as db:
+            release = fetch(db, "releases", rid)
+            release.update(regions=["JP", "FR"], publication="manual")
+            launchtower.save_config(db, "releases", release)
+        def packet():
+            return str(self.run_command("approval-packet", id=rid, action="submit", baseline=False))
+        def regions(values):
+            self.run_command("record-store-conditions", id=rid, values_json=json.dumps({"regions": values}),
+                             source="https://appstoreconnect.apple.com/apps/1234567890/distribution")
+            return self.run_command("update-status", id=rid)["update"]["region_comparison"]
+        self.assertIn("未照合", packet())
+        comparison = regions(["US", "JP"])
+        self.assertEqual(comparison["missing"], ["FR"])
+        self.assertEqual(comparison["unexpected"], ["US"])
+        self.assertIn("フランス配信なし", comparison["france"])
+        self.assertIn("予定外 US", packet())
+        self.assertIn("不足 FR", packet())
+        self.assertIn("フランス配信あり", regions(["FR", "JP"])["france"])
+        self.assertIn("未確認", regions("unknown")["france"])
+        self.assertIn("未照合", packet())
+
+    def test_screen_path_joins_a_version_to_its_packet_and_never_sends(self):
+        from ledger import save_config
+        rid = self.adopt()["id"]
+        url = "https://appstoreconnect.apple.com/apps/1234567890/distribution"
+        with database(self.folder) as db:
+            release = fetch(db, "releases", rid)
+            release.update(regions=["JP"], publication="manual", price="free", purchases=False)
+            save_config(db, "releases", release)
+        def read(item, **changes):
+            args = dict(id=rid, item=item, source=url, value="in_review" if item == "submission" else "complete",
+                        version="1.1.0", build="7", note="画面を再読み込みして照合", checked_by="person")
+            return self.run_command("record-store-state", **{**args, **changes})
+        def plan(**args):
+            return self.run_command("apple-screen", id=rid, **args)["apple_screen"]
+        with patch("stores.Apple", side_effect=AssertionError("no network")):
+            self.assertEqual(plan()["next"], "upload")
+            with self.assertRaises(ValueError):
+                read("upload")
+            artifact = dict(name="artifact", state="pass", sha256="b" * 64, message="署名と版を照合", format=".ipa")
+            with patch("launchtower.artifact_status", return_value=artifact):
+                for item, changes in [("draft", {}), ("upload", dict(build="8")), ("upload", dict(version="2.0")),
+                                      ("upload", dict(source=url.replace("1234567890", "123")))]:
+                    with self.assertRaises(ValueError):
+                        read(item, **changes)
+                read("upload")
+                read("draft")
+                read("build_selection")
+                with self.assertRaises(ValueError):
+                    read("submission")
+                self.assertNotIn("confirmation", plan())
+                self.run_command("record-store-conditions", id=rid, source=url, values_json='{"regions":["JP"]}')
+                self.assertNotIn("confirmation", plan())
+                real_snapshot = launchtower.snapshot
+                def completed_fixture(*args, **kwargs):
+                    state, keys = real_snapshot(*args, **kwargs)
+                    for check in state["checks"]:
+                        check.update(state="pass", message="架空の全項目を照合")
+                    return state, keys
+                with patch("launchtower.snapshot", side_effect=completed_fixture):
+                    preview = plan()
+                    self.assertIn("confirmation", preview)
+                    self.assertIn("1.1.0", str(preview["sections"]))
+                    with self.assertRaises(ValueError):
+                        plan(approve="wrong")
+                    self.assertEqual(plan(approve=preview["confirmation"])["next"], "submission")
+                    with self.assertRaises(ValueError):
+                        self.run_command("submit", id=rid)
+                    read("submission")
+                    self.assertEqual(plan()["next"], "received")
+                    with self.assertRaises(ValueError):
+                        read("submission")
+                with database(self.folder) as db:
+                    self.assertEqual(len(launchtower.history(db, release, "screen-submission")), 1)
+                    self.assertFalse(launchtower.history(db, release, "submit"))
+                    target = fetch(db, "profiles", "sample-bar")["targets"]["ios"]
+                    self.assertEqual(launchtower.saved_readbacks(db, target, release)["production_store"]["state"], "IN_REVIEW")
+
+    def test_update_with_pack_and_ledger_to_screen_approval_without_api(self):
+        import device_import
+        from test_device_import import MEDIUM, IPAD, solid
+        from ledger import record, save_config
+        pack = self.folder.parent / "pack"
+        capture = self.folder.parent / "capture"
+        pack.mkdir()
+        capture.mkdir()
+        for index, size in enumerate((MEDIUM, IPAD), 1):
+            (capture / f"{index:02d}.png").write_bytes(solid(*size, color=2))
+        rid = self.adopt(pack=pack)["id"]
+        url = "https://appstoreconnect.apple.com/apps/1234567890/distribution"
+        def images(**kwargs):
+            return device_import.run(rid, pack, "ios", ["ja"], {}, capture, locale="ja", **kwargs)
+        images(reviewed=images()["review"]["value"])
+        original = (pack / device_import.MANIFEST).read_bytes()
+        artifact = dict(name="artifact", state="pass", sha256="c" * 64, format=".ipa", message="署名テスト用")
+        with patch("stores.Apple", side_effect=AssertionError("no network")), patch("launchtower.artifact_status", return_value=artifact):
+            with database(self.folder) as db:
+                release = fetch(db, "releases", rid)
+                profile = fetch(db, "profiles", release["app"])
+                release.update(regions=["JP"], publication="manual", price="free", purchases=False)
+                save_config(db, "releases", release)
+                _, keys = launchtower.snapshot(db, profile, release)
+                for name in ["metadata", "source", "build_preflight"]:
+                    record(db, release, name, keys[name], "pass",
+                           {"message": "テスト用監査の保存結果", "audit_complete": True, "findings": []})
+            self.run_command("record-store-conditions", id=rid, source=url, values_json='{"regions":["JP"]}')
+            for item in ("upload", "draft", "build_selection"):
+                self.run_command("record-store-state", id=rid, item=item, version="1.1.0", build="7",
+                                 source=url, value="complete", checked_by="person")
+            for name, text in launchtower.MANUAL.items():
+                self.run_command("attest", id=rid, check=name, outcome="pass", checked_by="person",
+                                 evidence="架空の端末と管理画面", note=text + "を照合した")
+            report = self.run_command("update-status", id=rid)["update"]
+            for identifier, row in self.rows(report).items():
+                if identifier == "store.listing_text":
+                    self.record(identifier, outcome=None, note=None,
+                                values={"ja": {"subtitle": "新しいサブタイトル", "description": "一行目\n二行目"}})
+                elif row["state"] != "ok":
+                    self.record(identifier, outcome="not_applicable", note="架空アプリの機能と適用条件を照合し対象外")
+            plan = self.run_command("apple-screen", id=rid)["apple_screen"]
+            self.assertIn("confirmation", plan, plan["hold"])
+            self.assertEqual(plan["next"], "approval")
+            self.assertIn("申告とQAの根拠", str(plan["sections"]))
+        self.adopt(app="sample-bar", from_release=rid, reuse=["regions"], version="1.2.0", build="8",
+                   published_version="1.1.0", metadata=None)
+        with database(self.folder) as db:
+            prior = fetch(db, "releases", rid)
+            self.assertEqual(prior["pack"], str(pack))
+            self.assertEqual(prior["metadata"], str(self.metadata))
+            self.assertEqual(original, (pack / device_import.MANIFEST).read_bytes())
+            self.assertFalse(launchtower.history(db, prior, "submit"))
+
     def test_next_version_is_new_and_copies_only_selected_fields(self):
         self.adopt()
         origin = "sample-bar/ios/1.1.0/7/production"

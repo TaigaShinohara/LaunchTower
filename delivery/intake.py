@@ -140,9 +140,10 @@ def declaration_questions():
         # （https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations、
         # 確認日 2026-12-24）の範囲に留める。法令の解釈は書かない。
         "encryption": question("encryption", "暗号化・輸出申告の判断",
-                               "アプリが暗号化を使うか、使うなら輸出の申告が要るかを答えます。暗号化を使わない、または標準のHTTPS通信だけなら、"
-                               "ふつうは「非該当・免除」です。それ以外の暗号化を使うなら「申告する」を選びます（Appleに出す書類が要ります）。"
-                               "判断がつかなければ「未定」のままにして、Appleの公式ページで確かめます",
+                               "暗号化・輸出申告は本人が答えます。AppleのOSの暗号化だけなら提出書類は不要です。"
+                               "OS以外の標準暗号ではフランスで配信するかを確認し、配信する場合はフランスの申告書を用意します。"
+                               "独自・非標準の暗号では米国のCCATS、フランス配信時には同国の申告書も確認します。判断がつかなければ未定のままにします。"
+                               "Apple公式（2026-12-29確認） https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/",
                                (("exempt", "非該当・免除の根拠あり"), ("declaration", "申告する根拠あり")), "declarations"),
     }
 

@@ -11,6 +11,7 @@ from xml.parsers.expat import ExpatError
 
 import apple_signing
 import appleauth
+import apple_screen
 import envnames
 from builds import BUILD_FREE_BYTES, disk_for, memory_problem, run, running_build_problem, temporary_path
 from intake import DEVICE_KEYS
@@ -262,7 +263,7 @@ def auth_checks(target, release):
                                   "App Store ConnectのAPIキーが見つかりました。Launch Towerが実行のたびにトークンを発行します"
                                   "(鍵は外部へ送らず、記録もしません)。対象アプリを照会して読み取り権限を確認してください。")
         else:
-            authentication["message"] += (
+            authentication["message"] = apple_screen.KEY_ADVICE + (
                 f" {appleauth.KEY_ID_ENV}・{appleauth.ISSUER_ENV}・{appleauth.KEY_CONTENT_ENV} を環境変数で渡す"
                 f"(例 op run)か、APIキー(AuthKey_<キーID>.p8)を {appleauth.KEY_PATH_ENV} で指定すると、認証ランナーなしで実行できます。")
     result = [authentication]
@@ -479,7 +480,7 @@ def tool_checks(platforms, target=None, targets=None, repo=None):
         credentials = bool(appleauth.env_credentials() or appleauth.find_key(target.get("transporter_key_id")))
         checks.append(tool_row(
             "apple_key", "App Store Connect APIキー", "pass" if credentials else "pending",
-            "キーまたは環境変数を検出しました（中身は読みません）。" if credentials else "APIキーは見つかりません。管理画面だけで進める場合は不要です。",
+            "キーまたは環境変数を検出しました（中身は読みません）。" if credentials else apple_screen.KEY_ADVICE,
             found=credentials, next_step="" if credentials else
             f"App Store Connectで本人がAPIキーを発行し、AuthKey_<キーID>.p8 を {appleauth.KEY_PATH_ENV} で指定してください。鍵はチャットやリポジトリに貼らないでください。"))
     if "android" in platforms:
