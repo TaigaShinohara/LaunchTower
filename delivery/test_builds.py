@@ -72,6 +72,33 @@ class SourceDigestTests(FolderTestCase):
         source.write_text("next edit")
         self.assertNotEqual(previous, builds.git_source(app))
 
+    def test_source_reads_skip_fsmonitor_without_changing_git_or_missing_edits(self):
+        self.git("init", "-q")
+        tracked = self.folder / "Info.plist"
+        tracked.write_text("original")
+        self.git("add", ".")
+        self.git("commit", "-qm", "first")
+        config = self.folder / ".git/config"
+        original = config.read_bytes()
+        # Record calls instead of making a test wait for an unresponsive monitor.
+        hook = self.folder / ".git/monitor"
+        called = self.folder / ".git/called"
+        hook.write_text("#!/bin/sh\ntouch .git/called\nexit 1\n")
+        hook.chmod(0o700)
+        with patch.dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.fsmonitor",
+                        GIT_CONFIG_VALUE_0=".git/monitor"):
+            self.git("--no-optional-locks", "status", "--porcelain")
+            self.assertTrue(called.exists())
+            called.unlink()
+            before = builds.git_source(self.folder), builds.declaration_source(self.folder)
+            tracked.write_text("changed")
+            self.assertNotEqual(before[0], builds.git_source(self.folder))
+            self.assertNotEqual(before[1], builds.declaration_source(self.folder))
+            self.assertFalse(called.exists())
+            self.git("--no-optional-locks", "status", "--porcelain")
+            self.assertTrue(called.exists())
+        self.assertEqual(config.read_bytes(), original)
+
     def test_folder_outside_git_is_refused(self):
         with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(self.folder.parent)}):
             with self.assertRaisesRegex(ValueError, "Git管理下"):
