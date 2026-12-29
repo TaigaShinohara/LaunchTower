@@ -89,10 +89,12 @@ struct BridgeAndThumbnailChecks {
         answers.flush()
         time.sleep(30)
         sys.exit(0)
+    if mode == "closed":
+        # Close before announcing readiness so the first write reliably sees EPIPE.
+        os.close(0)
     answers.write(json.dumps({"worker": "launchtower", "protocol": 1}) + "\n")
     answers.flush()
     if mode == "closed":
-        os.close(0)
         time.sleep(2)
         os._exit(0)
     for raw in sys.stdin.buffer:
@@ -284,7 +286,7 @@ struct BridgeAndThumbnailChecks {
     }
 
     static func checkClosedInputDoesNotKillTheApp(_ fakes: Fakes, _ root: URL) throws {
-        // 合図の後すぐに入力を閉じるワーカーには書き込めない（SIGPIPE ではなく EPIPE）。届いていないので単発で実行する。
+        // 合図の前に入力を閉じたワーカーには書き込めない（SIGPIPE ではなく EPIPE）。届いていないので単発で実行する。
         let workspace = try temporaryFolder("closed", in: root)
         let bridge = LaunchTowerBridge()
         defer { bridge.shutdownAll() }
@@ -457,7 +459,14 @@ struct BridgeAndThumbnailChecks {
                "one-shot limit: reported as unknown (\(late))")
         expect(Date().timeIntervalSince(started) < 7, "one-shot limit: gave up on time")
         let control = LaunchTowerCallControl()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { control.cancel() }
+        // The test cancels a running command. Wait for the fake to log its start, even on a busy runner.
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(2.5)
+            while Date() < deadline && runs(workspace).count < 2 {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+            control.cancel()
+        }
         let cancelled = try object(bridge.call(script: fakes.badhello, workspace: workspace.path,
                                                arguments: ["b", "--fake-sleep", "10"], control: control))
         let message = cancelled["error"] as? String ?? ""
