@@ -2538,6 +2538,16 @@ def build(db, profile, release, folder):
     return state
 
 
+def apple_key_guide(profile):
+    """How to set up an App Store Connect key, for an app that goes to Apple. `ready` says every Apple target has one."""
+    apple = {name: target for name, target in profile["targets"].items() if name != "android"}
+    if not apple:
+        return {}
+    ready = all(auth_checks(target, {"platform": name, "track": "internal"})[0]["outcome"] == "credential_present"
+                for name, target in apple.items())
+    return {"apple_key": {**appleauth.KEY_GUIDE, "ready": ready}}
+
+
 def transporter_problem(target):
     """What stops iTMSTransporter before it sends anything, found before the attempt is recorded."""
     if not shutil.which("xcrun"):
@@ -3897,7 +3907,7 @@ def execute(folder, db, args, *, already_locked=False):
         with lock(folder / (args.app + ".lock")):
             profile = fetch(db, "profiles", args.app)
             if args.values_json is None:
-                return {"store_ids": {"app": args.app, "platforms": guide.id_guide(profile)}}
+                return {"store_ids": {"app": args.app, "platforms": guide.id_guide(profile), **apple_key_guide(profile)}}
             try:
                 values = json.loads(args.values_json)
             except ValueError:
@@ -3905,7 +3915,7 @@ def execute(folder, db, args, *, already_locked=False):
             updated = guide.apply_ids(profile, values)
             updated, carried = save_targets(folder, db, args.app, profile, updated)
             return {"store_ids": {"app": args.app, "platforms": guide.id_guide(updated), "releases_updated": carried,
-                                  "next": "`preflight <ID>` で、残りの不足項目を確認してください。"}}
+                                  **apple_key_guide(updated), "next": "`preflight <ID>` で、残りの不足項目を確認してください。"}}
     if command == "build-settings":
         if args.certificate_of:
             target = fetch(db, "profiles", args.app)["targets"].get("android")

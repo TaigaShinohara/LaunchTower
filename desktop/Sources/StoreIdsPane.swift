@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct StoreIdsReport: Decodable, Sendable {
@@ -23,8 +24,25 @@ struct StoreIdsReport: Decodable, Sendable {
         }
     }
 
+    /// APIキーを勧める案内。文は配信エンジンが持つ。Apple向けの配信先があるときだけ届く。
+    struct KeyGuide: Decodable, Sendable {
+        struct Page: Decodable, Sendable {
+            let title: String
+            let url: URL
+        }
+
+        let ready: Bool
+        let summary: String
+        let optional: String
+        let steps: [String]
+        let safety: [String]
+        let folder: String
+        let links: [Page]
+    }
+
     let app: String
     let platforms: [String: Platform]
+    let apple_key: KeyGuide?
     let releases_updated: [String]?
     let next: String?
 }
@@ -68,6 +86,7 @@ struct StoreIdsPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let report {
+                        if let guide = report.apple_key { keyGuide(guide) }
                         ForEach(report.platforms.keys.sorted(), id: \.self) { platform in
                             if let value = report.platforms[platform] { section(platform, value) }
                         }
@@ -126,6 +145,57 @@ struct StoreIdsPane: View {
                 }
             }
         }
+    }
+
+    /// 勧める理由と、なくても進められることだけを先に出す。手順と保管のしかたは開いたときに出す。
+    private func keyGuide(_ guide: StoreIdsReport.KeyGuide) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("App Store ConnectのAPIキー").font(.headline)
+            if guide.ready {
+                Text("キーが見つかりました。使えるかは「始める前の確認…」でストアに接続して確かめます。").font(.callout)
+            } else {
+                Text(guide.summary).font(.callout)
+                Text(guide.optional).font(.callout).foregroundStyle(Color.subtle)
+                DisclosureGroup("用意のしかた") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(guide.steps.enumerated()), id: \.offset) { index, step in
+                            Text("\(index + 1). \(step)").textSelection(.enabled)
+                        }
+                        HStack {
+                            Button("鍵の置き場所を開く") { openKeyFolder(guide.folder) }
+                            ForEach(guide.links, id: \.url) { page in
+                                if page.url.scheme == "https" { Link(page.title, destination: page.url) }
+                            }
+                        }
+                    }
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 6)
+                }
+                .launchTowerCheckID("apple-key-steps")
+            }
+            DisclosureGroup("保管と無効化") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(guide.safety, id: \.self) { Text($0).textSelection(.enabled) }
+                }
+                .font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    /// 置き場所は隠しフォルダなので、Finderで開けるようにする。新しく作るときは、このMacの本人だけが読める権限にする。
+    private func openKeyFolder(_ path: String) {
+        let folder = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        } catch {
+            self.error = "鍵の置き場所を開けませんでした。\(path) を確かめてください。"
+            return
+        }
+        if !NSWorkspace.shared.open(folder) { error = "鍵の置き場所を開けませんでした。\(path) を確かめてください。" }
     }
 
     private func binding(_ platform: String, _ key: String) -> Binding<String> {

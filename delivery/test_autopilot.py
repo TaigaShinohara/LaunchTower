@@ -728,7 +728,9 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual({"agent": ["qa", "checklist"], "person": ["approval", "approval", "authentication"], "store": ["review"]},
                          {side: [item["code"] for item in items] for side, items in left.items()})
         self.assertTrue(left["person"][-1]["optional"])
-        self.assertTrue(left["person"][-1]["do"].startswith("APIで自動照会したい場合だけ"))
+        self.assertTrue(left["person"][-1]["do"].startswith("おすすめ（なくても進められます）"))
+        play, = autopilot.handoff([({"id": "a/3", "app": "a", "platform": "android"}, {}, [self.step("authentication", "operator")])])["person"]
+        self.assertTrue(play["do"].startswith("APIで自動照会したい場合だけ"))
         self.assertEqual(["a/1", "a/2"], left["store"][0]["releases"])
         self.assertIn("エージェントの作業が2件", autopilot.outcome(left))
         self.assertIn("本人の作業（2件）", autopilot.outcome(left))

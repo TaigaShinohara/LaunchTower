@@ -2865,7 +2865,12 @@ struct SharedDeliveryView: View {
             }
             if let plan = release.apple_screen {
                 if plan.preferred == "screen" && !plan.active && release.checks?.contains(where: { $0.name == "artifact" && $0.state != "pass" }) == true {
-                    Text("この実行環境ではAPIキーを確認できません。本人がキーを用意してAPIで進める方法を優先します。キーなしでも下の手順で進められます。")
+                    Text("APIキーを用意しておくのがおすすめです。ビルドの送信から審査への提出まで、ここから進められます。キーがなくても、下の手順で進められます。")
+                    Button("APIキーの用意のしかた…") {
+                        if let app = release.id.split(separator: "/").first { storeIdsApp = StoreIdsTarget(id: String(app)) }
+                    }
+                    .disabled(busy)
+                    .launchTowerCheckID("apple-key-guide")
                 }
                 AppleReadbackForm(release: release, plan: plan, busy: busy,
                                   open: { openPacket(release, action: "submit") }, perform: { perform($0) })

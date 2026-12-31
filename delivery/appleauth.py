@@ -19,6 +19,39 @@ ISSUER_ENV = "APP_STORE_CONNECT_ISSUER_ID"
 KEY_ID_ENV = "APP_STORE_CONNECT_API_KEY_ID"
 KEY_CONTENT_ENV = "APP_STORE_CONNECT_API_KEY_CONTENT"
 
+# The one folder that works everywhere: the Mac app opened from Finder and iTMSTransporter both read it.
+KEY_FOLDER = "~/.appstoreconnect/private_keys"
+KEY_HELP = "https://developer.apple.com/jp/help/app-store-connect/get-started/app-store-connect-api/"
+KEY_ROLES = "https://developer.apple.com/jp/help/account/access/roles/"
+KEY_SETUP = (f"本人がチームキーを発行し、AuthKey_<キーID>.p8 を {KEY_FOLDER} に置いて、キーIDとIssuer IDを「ストア側のIDを登録…」"
+             "（CLIは store-ids）で登録してください。鍵はチャットやリポジトリに貼らないでください。発行の手順: " + KEY_HELP)
+# What Apple's help and role table say, read 2026-12-31, and what Launch Tower does with the key. Only a team key fits:
+# mint() names the issuer, and an individual key has none. A Developer key read the version, build, listing and review
+# history of one published app on 2026-12-31 and got HTTP 403 for territories and prices. App Manager has not been tried
+# with a real key, so the text says so. Keep that sentence until a real delivery has shown that it is enough.
+KEY_GUIDE = {
+    "summary": "App Store ConnectのAPIキーを用意しておくのがおすすめです。ビルドの送信、下書き、審査への提出、公開、状態の確認を"
+               "Launch Towerから進められます。提出と公開の前には、これまでどおりあなたの承認を求めます。",
+    "optional": "キーがなくても、App Store Connectの画面で進められます。",
+    "steps": [
+        "App Store Connectの「ユーザとアクセス」→「統合」を開きます。初めて使うときは、Account Holderが利用をリクエストし、Appleの承認を待ちます。",
+        "任せたい作業で役割を決めます。役割は後から変えられず、足りないときはキーを作り直し、キーIDも登録し直します。\n"
+        "・App Manager：下書き、ビルドの送信、審査への提出、公開まで任せるとき。Appleの権限表から選んだ役割で、まだ実際のキーで確かめていません。\n"
+        "・Developer：公開の確認など、状態を読むだけのとき。配信地域と価格は読めません。配信先を「全世界」にしたアプリは、公開の確認でも配信地域を読みます。",
+        "「チームキー」で、決めた役割のキーを生成します。生成できるのはAccount HolderかAdminです。個人用のキーはLaunch Towerでは使えません。",
+        "鍵ファイル（.p8）をダウンロードします。ダウンロードできるのは一度だけです。",
+        "鍵ファイルを、名前を変えずに置き場所へ移します。",
+        "キーIDとIssuer IDを、この画面で登録します。",
+    ],
+    "safety": [
+        "チームキーは、アカウントのすべてのアプリに使えます。鍵ファイルを人に渡したり、チャットやリポジトリに入れたりしないでください。",
+        "控えは、パスワード管理アプリなど安全な場所に置いてください。Appleは鍵を保管していません。",
+        "なくしたとき、漏れたかもしれないとき、使わなくなったときは、同じ画面の「編集」からすぐに無効化してください。無効化したキーは元に戻せません。",
+    ],
+    "folder": KEY_FOLDER,
+    "links": [{"title": "Appleの手順を開く", "url": KEY_HELP}, {"title": "役割ごとの権限を見る", "url": KEY_ROLES}],
+}
+
 
 class AuthError(ValueError):
     pass

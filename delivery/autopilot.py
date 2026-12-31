@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 
+import appleauth
 import build_settings
 import dependencies
 import existing_listing
@@ -343,6 +344,7 @@ PERSON_HOW = {
 # What shows the person's step to them, with {id} filled in.
 PERSON_COMMANDS = {"intake_production": "intake {id}"}
 # An API key is one way to read the store, not a requirement: the same readings can be taken on the store's own pages.
+APPLE_KEY_RECOMMENDED = "おすすめ（なくても進められます）：App Store ConnectのAPIキーを用意する。" + appleauth.KEY_SETUP
 KEY_OPTIONAL = "APIで自動照会したい場合だけ：ストアのAPIキーを、認証ランナー（例 op run）から環境変数で渡せるようにする。キーはチャットに貼らない"
 # Decisions kept on the app; the step's work belongs to the agent once they are made.
 DECIDED = {"listing_copy": "listing_copy", "public_pages": "public_pages"}
@@ -437,7 +439,7 @@ def handoff(rows, repo=None, to_store=False):
             spare_key = (code == "authentication" and side == "person" and not to_store and not target.get("auth_env")
                          and not target.get("play_staging") and step["state"] != "blocked")
             if spare_key:
-                how = KEY_OPTIONAL
+                how = KEY_OPTIONAL if release.get("platform") == "android" else APPLE_KEY_RECOMMENDED
             if code == "source" and side == "agent":
                 command, how = source_how(step, target)
             if step.get("command"):

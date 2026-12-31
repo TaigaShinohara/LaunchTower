@@ -194,6 +194,29 @@ class AppleAuthTests(unittest.TestCase):
         self.assertEqual(row["outcome"], "reference_missing")
         self.assertIn(appleauth.KEY_PATH_ENV, row["message"])
 
+    def test_store_ids_recommends_a_key_without_requiring_it(self):
+        from launchtower import apple_key_guide
+        def guided(targets):
+            return apple_key_guide({"targets": targets}).get("apple_key")
+        self.assertIsNone(guided({"android": {}}))
+        home = self.folder / "home"
+        with patch.dict(os.environ, {"HOME": str(home)}, clear=True):
+            guide = guided({"ios": self.target(), "android": {}})
+            self.assertFalse(guide["ready"])
+            self.assertIn("おすすめ", guide["summary"])
+            self.assertIn("キーがなくても", guide["optional"])
+            text = "".join(guide["steps"] + guide["safety"])
+            for fact in ("Account HolderかAdmin", "一度だけ", "個人用のキーは", "確かめていません", "App Manager：", "Developer：", "無効化", "すべてのアプリ"):
+                self.assertIn(fact, text)
+            # The folder the guide names is one that both the engine and iTMSTransporter read.
+            folder = Path(guide["folder"]).expanduser()
+            folder.mkdir(parents=True)
+            key_id = self.target()["transporter_key_id"]
+            (folder / f"AuthKey_{key_id}.p8").write_text("fixture")
+            self.assertTrue(guided({"ios": self.target()})["ready"])
+            self.assertFalse(guided({"ios": self.target(), "macos": {}})["ready"])
+            self.assertEqual(folder / f"AuthKey_{key_id}.p8", appleauth.transporter_key(key_id))
+
 
 if __name__ == "__main__":
     unittest.main()
