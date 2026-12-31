@@ -206,7 +206,7 @@ class AppleAuthTests(unittest.TestCase):
             self.assertIn("おすすめ", guide["summary"])
             self.assertIn("キーがなくても", guide["optional"])
             text = "".join(guide["steps"] + guide["safety"])
-            for fact in ("Account HolderかAdmin", "一度だけ", "個人用のキーは", "確かめていません", "無効化", "すべてのアプリ"):
+            for fact in ("Account HolderかAdmin", "一度だけ", "個人用のキーは", "確かめていません", "App Manager：", "Developer：", "無効化", "すべてのアプリ"):
                 self.assertIn(fact, text)
             # The folder the guide names is one that both the engine and iTMSTransporter read.
             folder = Path(guide["folder"]).expanduser()
