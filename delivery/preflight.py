@@ -270,10 +270,10 @@ def auth_checks(target, release):
                 f"(例 op run)か、APIキー(AuthKey_<キーID>.p8)を {appleauth.KEY_PATH_ENV} で指定すると、認証ランナーなしで実行できます。")
     result = [authentication]
     if release["platform"] != "android":
-        transporter = all(target.get(key) for key in ("provider", "issuer_id", "transporter_key_id"))
+        transporter = all(target.get(key) for key in ("issuer_id", "transporter_key_id"))
         result.append({**row("transporter", "Transporterの参照", "pending",
                              "API入稿用の参照は設定済みです。初回利用許諾・サインインは公式画面で確認してください。"
-                             if transporter else "API入稿用の参照が不足しています。Transporterの利用許諾、サインインと配信プロバイダを確認してください。"),
+                             if transporter else "API入稿用の参照が不足しています。APIキーのIssuer IDとキーIDを `store-ids` で登録してください。"),
                        "outcome": "reference_present" if transporter else "reference_missing"})
         if release["track"] == "production":
             present = sum(bool(envnames.get(key).strip()) for key in _REVIEW_CONTACT_ENV_KEYS)

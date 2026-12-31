@@ -502,8 +502,6 @@ class Apple:
         return apple_storefront(self.app, self.target["bundle"], self.target["platform"], region)
 
     def transporter(self, path):
-        if not self.target.get("provider"):
-            raise StoreError("ビルドの投入には、Transporterの配信プロバイダの登録が必要です。")
         issuer = self.target.get("issuer_id")
         key = self.target.get("transporter_key_id")
         try:
@@ -513,8 +511,9 @@ class Apple:
                 raise ValueError()
         except (AttributeError, IndexError, ValueError, binascii.Error):
             raise StoreError("認証済みApp Store ConnectのチームとTransporterのIssuerを照合してください。") from None
+        # Transporter refuses -asc_provider together with -apiKey: a team key already names its provider.
         return ["xcrun", "iTMSTransporter", "-m", "upload", "-assetFile", str(path), "-apiIssuer", issuer,
-                "-apiKey", key, "-asc_provider", self.target["provider"], "-v", "critical"]
+                "-apiKey", key, "-v", "critical"]
 
     def bind_build(self, version, build):
         self.client.request(f"/v1/appStoreVersions/{version}/relationships/build", "PATCH", ref("builds", build))
