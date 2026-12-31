@@ -265,8 +265,8 @@ def auth_checks(target, release):
         else:
             # Preserve the Finder/Dock explanation when a configured reference is unavailable.
             advice = authentication["message"] + " " if reference else ""
-            authentication["message"] = advice + apple_screen.KEY_ADVICE + (
-                f" {appleauth.KEY_ID_ENV}・{appleauth.ISSUER_ENV}・{appleauth.KEY_CONTENT_ENV} を環境変数で渡す"
+            authentication["message"] = advice + apple_screen.KEY_ADVICE + "\n" + appleauth.KEY_SETUP + (
+                f"\n認証ランナーを使う場合は、{appleauth.KEY_ID_ENV}・{appleauth.ISSUER_ENV}・{appleauth.KEY_CONTENT_ENV} を環境変数で渡す"
                 f"(例 op run)か、APIキー(AuthKey_<キーID>.p8)を {appleauth.KEY_PATH_ENV} で指定すると、認証ランナーなしで実行できます。")
     result = [authentication]
     if release["platform"] != "android":
@@ -484,7 +484,7 @@ def tool_checks(platforms, target=None, targets=None, repo=None):
             "apple_key", "App Store Connect APIキー", "pass" if credentials else "pending",
             "キーまたは環境変数を検出しました（中身は読みません）。" if credentials else apple_screen.KEY_ADVICE,
             found=credentials, next_step="" if credentials else
-            f"App Store Connectで本人がAPIキーを発行し、AuthKey_<キーID>.p8 を {appleauth.KEY_PATH_ENV} で指定してください。鍵はチャットやリポジトリに貼らないでください。"))
+            appleauth.KEY_SETUP))
     if "android" in platforms:
         try:
             jdk = resolve_jdk(target)

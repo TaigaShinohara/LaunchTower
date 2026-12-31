@@ -43,7 +43,7 @@ StoreGate という名前だった頃から使っている方は、[保存先の
 追加の質問の下に出る作業の一覧は、「あなたが行うこと」と「ストア画面の操作（AIアシスタントに頼めます）」に分かれます。選んだストアが1つのときは、もう一方のストアの説明は出ません。「保存して次へ」が押せないときは、その理由が下に出ます。「残りの作業」で点検に指摘があるときは、件数と指摘の日本語の名前を先に出し、点検の出力（英語の原文と規制の期限）は「点検の出力（英語の原文）」を開くと読めます。担当の「あなたかAIアシスタント」は、あなた自身か、あなたが頼んだAIアシスタントが進める作業です。
 
 - アプリ一覧の上にある「アプリを追加」は、最初にアプリのソースのフォルダを選びます（必須）。フォルダから読み取った推奨値（対象ストア、アプリ名、識別子、版、言語、申告の一部）を根拠のファイルつきで一覧にし、直したい行だけ「変更」して「この内容で進める」と保存します。残りの質問（アカウント、公開ページなど）を少しずつ聞き、途中で閉じても続きから再開できます。内部では `launchtower.py start` を呼び、登録はこの Mac だけに行い、続けて `go <アプリID>` で点検とビルドを始めます。ストアには何も送りません。URL・メール・鍵は入力しません。
-- 案件の詳細にある「ストア側のIDを登録…」は、ストアでアプリを作った後に分かるID（Apple ID、チームID、Play ConsoleのIDなど）の不足項目と確認場所を表示し、入力したIDだけを `launchtower.py store-ids` で登録します。鍵・パスワード・認証用ファイルの中身は入力せず、登録済みのIDは変更できません。
+- 案件の詳細にある「ストア側のIDを登録…」は、ストアでアプリを作った後に分かるID（Apple ID、チームID、Play ConsoleのIDなど）の不足項目と確認場所を表示し、入力したIDだけを `launchtower.py store-ids` で登録します。鍵・パスワード・認証用ファイルの中身は入力せず、登録済みのIDは変更できません。Apple向けのアプリでは、App Store ConnectのAPIキーを勧め、用意のしかたと保管・無効化のしかたを出します（[詳しく](#app-store-connectのapiキーおすすめ)）。
 - 「自動で進める」は `go <アプリID>` を実行し、そのアプリの進行中の全バージョンで点検とビルドを続け、残りを担当ごとに示します。アプリのフォルダに掲載文・審査メモ・ポリシーのURLがあれば、空の原稿にそのまま写します。iOS・macOSのアプリでは、ビルドの前にXcodeのサインイン、必要な証明書、App Store配布用プロファイルを確かめ、足りないものを説明と手順つきで本人の作業の先頭に出します。別のビルドの実行中やメモリ不足のときは、最大10分待ってからビルドします。「ストアの下書きまで進める…」は対象の全版を確認し、`--to-store --draft-only` でビルドのアップロードと下書きの保存まで進めます。承認済みでも提出・公開しません。CLI の `--to-store` 単独は承認済みの提出も含みます。
 
 初回は案件の「詳細と操作」の「始める前の確認」から、アプリ登録、認証、署名の設定、申告準備を確認します。CLIでは `preflight <ID>` です。読み取り権限を照合する場合だけ「ストアに接続して確認（読み取りのみ）」または `preflight <ID> --store` を選びます。管理画面で確認した登録・権限は「アカウント・権限」、申告案と担当者は「申告の準備」に記録できます。申告をストアで確定したあとに「担当者による申告」を記録します。 [Appleのアプリプライバシー](https://developer.apple.com/app-store/app-privacy-details/) · [Appleの輸出コンプライアンス](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance) · [Google Playのアプリのコンテンツ](https://support.google.com/googleplay/android-developer/answer/9859455)
@@ -55,6 +55,25 @@ StoreGate という名前だった頃から使っている方は、[保存先の
 配信地域に「全世界」を入力すると、ストアで利用できる全地域を配信する方針を記録します。`python3 delivery/launchtower.py defaults --regions worldwide` で、このワークスペースの新規本番案件の既定値にできます。版の設定で `regions` を省略すると既定値を使い、国コードを指定するとその版の設定を優先します。既定値は `defaults` で表示し、`defaults --regions unset` で解除できます。
 
 全世界が選ばれた案件では、ストアで照合した対象地域を版の設定の `regions` に列挙し、`region_scope` に `worldwide` を指定して対象版を登録します。確認票に全世界の方針と地域一覧が表示されます。地域一覧の照合は本番の配信条件に含まれます。公開方式やテストトラックの地域は案件ごとに設定します。
+
+## App Store ConnectのAPIキー（おすすめ）
+
+キーを用意しておくと、ビルドの送信、下書き、審査への提出、公開、状態の確認をLaunch Towerから進められます。提出と公開の前には、これまでどおり本人の承認が要ります。キーは必須ではありません。なくても、TransporterとApp Store Connectの画面で提出まで進め、結果を記録できます。公開したことの確認と記録には、今のところキーが要ります。
+
+1. App Store Connectの「ユーザとアクセス」→「統合」を開きます。初めて使うときは、Account Holderが利用をリクエストし、Appleの承認を待ちます。
+2. 「チームキー」でキーを生成します。生成できるのはAccount HolderかAdminです。個人用のキーは、Issuer IDを使わない別の形式なので、Launch Towerでは使えません。
+3. 役割はApp Managerを選びます。Appleの権限表では、審査への提出、バージョンの作成、価格と配信地域の編集ができる役割です。ビルドのアップロードには「証明書、ID、プロファイル」へのアクセスも要ると書かれていて、チームキーでも同じかは、まだ実際のキーで確かめていません。役割は後から変えられず、足りないときはキーを作り直し、キーIDも登録し直します。保存したIDは登録の画面では変えられないので、設定ファイルを直して読み込みます。
+4. 鍵ファイル（`AuthKey_<キーID>.p8`）をダウンロードします。ダウンロードできるのは一度だけです。
+5. 名前を変えずに `~/.appstoreconnect/private_keys` へ移します。ここに置くと、FinderやDockから開いたLaunch Towerも、Transporterも読めます。環境変数 `LAUNCHTOWER_ASC_KEY_PATH` で別の場所を指した鍵は、Transporterには読めません。
+6. 「ストア側のIDを登録…」でキーIDとIssuer IDを登録し、「始める前の確認…」の「ストアに接続して確認（読み取りのみ）」で読めるか確かめます。
+
+保管と無効化：
+
+- チームキーは、アカウントのすべてのアプリに使えます。アプリを1つに絞ることはできません。
+- 鍵ファイルを人に渡したり、チャットやリポジトリに入れたりしないでください。控えは、パスワード管理アプリなど安全な場所に置きます。Appleは鍵を保管していません。
+- なくしたとき、漏れたかもしれないとき、使わなくなったときは、同じ画面の「編集」からすぐに無効化します。無効化したキーは元に戻せません。
+
+出典（2026年12月31日に確認）：[App Store Connect API](https://developer.apple.com/jp/help/app-store-connect/get-started/app-store-connect-api/) · [役割と権限](https://developer.apple.com/jp/help/account/access/roles/) · [キーの作成](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api) · [トークンの作成](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests)
 
 ## 審査に出す前と、待っている間
 

@@ -4,6 +4,8 @@ All notable changes to this playbook are recorded here. The format follows Keep 
 
 ## Unreleased
 
+- App Store ConnectのAPIキーを、必須にせずに勧めるようにしました。「ストア側のIDを登録…」に、勧める理由、発行できる人、用意のしかた、保管と無効化のしかたを出し、鍵の置き場所をFinderで開けます。案内する置き場所は、FinderやDockから開いたアプリとTransporterの両方が読める `~/.appstoreconnect/private_keys` にそろえました。役割はApp Managerを案内しますが、ビルドの送信まで足りるかは実際のキーで未確認です。
+
 - 提出・公開・「高」の例外と事前承認の付与を、MacアプリとCLIの両方で本人認証に結び付けました。以前の承認は履歴に残り、再承認が必要です。本人確認済みの保存承認は同じMacで対象と条件が一致するときに使えます。
 
 - 更新を始めると、前の審査で求められた資料や対応が分かります。Appleの配信地域を読み戻すと、予定との差とフランス配信の有無を確認できます。

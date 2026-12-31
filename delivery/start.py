@@ -16,6 +16,7 @@ from intake import (
     APP_DECLARATIONS, CODE_LISTS, CONTROL_REFUSAL, DATA_TYPE_LABELS, PENDING, code_list, declaration_questions, has_control,
     question)
 from leadtimes import lead_times
+import appleauth
 import contacts
 import play_account
 import listing_copy
@@ -910,7 +911,8 @@ def procedures(values):
         steps.append((BROWSER, "Certificates, Identifiers & Profiles で Explicit App ID を登録する（必要な場合。アカウントホルダーか管理者の権限）", APPLE_APP_ID))
         steps.append((BROWSER, "App Store Connect で New App を作成する（プラットフォーム、名前、言語、Bundle ID、SKU）。入力する前に、確認表の値とSKUを本人に見せ、はいを得てから入力する", APPLE_CREATE))
         steps.append((BROWSER, register_ids(values, "App Store Connect のアプリID（Apple ID）"), APPLE_CREATE))
-        steps.append((PERSON, "APIキーを使う場合は、本人が発行してダウンロードする（.p8 は一度しか表示されません。チャットやリポジトリに貼らない）", ""))
+        steps.append((PERSON, "おすすめ（必須ではありません）: App Store ConnectのAPIキー（チームキー）を発行する。ビルドの送信から審査への提出までLaunch Towerで進められる。"
+                      "発行できるのはAccount HolderかAdmin。鍵ファイル（.p8）のダウンロードは一度だけ。チャットやリポジトリに貼らない", appleauth.KEY_HELP))
     if "android" in platforms:
         steps.append((BROWSER, "Play Console で Create app を実行する。入力する前に、確認表（アプリ名、パッケージ名、既定の言語、アプリかゲームか、無料か有料か）を本人に見せ、はいを得てから、表の値をそのまま入力する", PLAY_CREATE))
         steps.append((BROWSER, register_ids(values, "Play Console の開発者IDとアプリID（アプリを開いたURLの数字）"), PLAY_CREATE))
@@ -1455,7 +1457,7 @@ STORE_IDS = {
         "team_id": (re.compile(r"[A-Z0-9]{10}\Z"), "配布チームID（10桁の英数字）",
                     "Apple Developerのアカウント情報（Membership）で確認します。"),
         "provider": (TOKEN, "配信プロバイダ名", "Transporterで入稿する場合の配信プロバイダ。管理画面だけで進める場合は不要です。"),
-        "issuer_id": (UUID, "APIキーのIssuer ID", "App Store ConnectでAPIキーを発行する画面に表示されます。キー本体ではありません。"),
+        "issuer_id": (UUID, "APIキーのIssuer ID", "App Store Connectの「ユーザとアクセス」→「統合」のチームキーの画面に表示されます。キー本体ではありません。"),
         "transporter_key_id": (re.compile(r"[A-Z0-9]{10}\Z"), "APIキーのキーID（10桁）",
                                "APIキーの一覧に表示されるキーIDです。キー本体（.p8）は入力しません。"),
     },
