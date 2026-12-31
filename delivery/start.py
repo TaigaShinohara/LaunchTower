@@ -1456,7 +1456,7 @@ STORE_IDS = {
                      "App Store Connectで本人がアプリを作成した後、そのアプリの情報画面で確認します。画面の表示名は変わることがあります。"),
         "team_id": (re.compile(r"[A-Z0-9]{10}\Z"), "配布チームID（10桁の英数字）",
                     "Apple Developerのアカウント情報（Membership）で確認します。"),
-        "provider": (TOKEN, "配信プロバイダ名", "Transporterで入稿する場合の配信プロバイダ。管理画面だけで進める場合は不要です。"),
+        "provider": (TOKEN, "配信プロバイダ名", "APIキーでの送信でも、管理画面だけで進める場合でも不要です。"),
         "issuer_id": (UUID, "APIキーのIssuer ID", "App Store Connectの「ユーザとアクセス」→「統合」のチームキーの画面に表示されます。キー本体ではありません。"),
         "transporter_key_id": (re.compile(r"[A-Z0-9]{10}\Z"), "APIキーのキーID（10桁）",
                                "APIキーの一覧に表示されるキーIDです。キー本体（.p8）は入力しません。"),

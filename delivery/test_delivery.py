@@ -1,4 +1,5 @@
 import argparse
+import base64
 from contextlib import contextmanager
 import hashlib
 import json
@@ -692,7 +693,7 @@ class DeliveryTests(unittest.TestCase):
         with patch.dict(os.environ, {"FIXTURE_ASC": "runner.token.value"}, clear=True):
             apple = Apple(target)
             self.assertEqual(apple.app, "42")
-            with self.assertRaisesRegex(StoreError, "配信プロバイダ"):
+            with self.assertRaisesRegex(StoreError, "Issuer"):
                 apple.transporter(Path("release.ipa"))
             with self.assertRaisesRegex(StoreError, "アプリID"):
                 Apple({key: value for key, value in target.items() if key != "store_id"})
@@ -701,6 +702,16 @@ class DeliveryTests(unittest.TestCase):
         android = {"platform": "android", "bundle": "org.example.app", "store_id": "org.example.app",
                    "build_method": "ci", "locales": ["ja"]}
         self.assertEqual(local_checks(android, {**release, "platform": "android"}, ROOT)[0]["state"], "blocked")
+
+    def test_a_key_upload_names_no_provider(self):
+        claims = base64.urlsafe_b64encode(json.dumps({"iss": "issuer"}).encode()).decode().rstrip("=")
+        target = {"store_id": "42", "bundle": "org.example.app", "platform": "ios", "auth_env": "FIXTURE_ASC",
+                  "issuer_id": "issuer", "transporter_key_id": "KEY1234567"}
+        for provider in ({}, {"provider": "TEAM123456"}):
+            with self.subTest(provider=provider), patch.dict(os.environ, {"FIXTURE_ASC": f"h.{claims}.s"}, clear=True):
+                argv = Apple({**target, **provider}).transporter(Path("release.ipa"))
+                self.assertNotIn("-asc_provider", argv)
+                self.assertEqual(argv[argv.index("-apiKey") + 1], "KEY1234567")
 
     def test_review_stages_cover_every_known_apple_state(self):
         expected = {"PREPARE_FOR_SUBMISSION": "draft", "READY_FOR_REVIEW": "draft", "WAITING_FOR_REVIEW": "waiting",
