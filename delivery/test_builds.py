@@ -435,6 +435,29 @@ class AppleArtifactTests(FolderTestCase):
         with self.assertRaisesRegex(ValueError, "未確認"):
             builds.build_settings.ios_declarations(self.folder, bundle)
 
+    @unittest.skipUnless(sys.platform == "darwin", "codesign is a macOS tool")
+    def test_entitlements_are_read_from_a_real_signature(self):
+        bundle, capability = self.values["CFBundleIdentifier"], "com.apple.developer.declared-age-range"
+        (self.app / "Info.plist").write_bytes(plistlib.dumps({**self.values, "CFBundleExecutable": "App"}))
+        (self.app / "App").write_bytes(Path("/usr/bin/true").read_bytes())
+        (self.app / "App").chmod(0o755)
+        signed = self.folder / "signed.entitlements"
+        for platform, declared, refused in (("ios", {capability: True}, None), ("ios", {}, capability),
+                                            ("macos", {"com.apple.security.app-sandbox": True}, None)):
+            signed.write_bytes(plistlib.dumps({"application-identifier": f"{TEAM}.{bundle}", **declared}))
+            subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", str(signed), str(self.app)],
+                           check=True, capture_output=True)
+            with self.subTest(platform=platform, declared=declared):
+                if platform == "macos":
+                    self.assertIs(plistlib.loads(builds.signed_entitlements(self.app).stdout)["com.apple.security.app-sandbox"], True)
+                    continue
+                target = {"team_id": TEAM, "ios_declarations": {bundle: {capability: True}}}
+                if refused:
+                    with self.assertRaisesRegex(ValueError, refused):
+                        builds.verify_ios_entitlements(self.app, target)
+                else:
+                    builds.verify_ios_entitlements(self.app, target)
+
     def test_distribution_signed_archive(self):
         artifact = self.identity()
         self.assertEqual(artifact[:4], ("com.example.app", "1.2", "7", "iphoneos26.0"))

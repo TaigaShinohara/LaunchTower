@@ -501,6 +501,11 @@ def file_identity(path, target, jdk=None):
     return apple_app(apps[0], target, tree_digest(path))
 
 
+def signed_entitlements(product):
+    # codesign prints a readable listing unless --xml is given, and plistlib cannot read that listing.
+    return run(["codesign", "-d", "--entitlements", "-", "--xml", str(product)])
+
+
 def verify_ios_entitlements(app, target):
     unknown = "署名後の権限は未確認です。アプリと拡張機能のRelease設定と署名を確認してください。"
     for product in [app, *app.rglob("*.appex"), *app.rglob("*.app")]:
@@ -510,7 +515,7 @@ def verify_ios_entitlements(app, target):
         expected = target.get("ios_declarations", {}).get(bundle)
         if expected is None:
             raise ValueError(unknown)
-        result = run(["codesign", "-d", "--entitlements", "-", str(product)])
+        result = signed_entitlements(product)
         try:
             actual = plistlib.loads(result.stdout)
         except (ValueError, plistlib.InvalidFileException):
@@ -556,7 +561,7 @@ def apple_app(app, target, sha256):
                                         "Authority=3rd Party Mac Developer Application:")) for item in line)):
         raise ValueError("Appleの配布用署名とチームを照合できません。")
     if target["platform"] == "macos":
-        entitlements = plistlib.loads(run(["codesign", "-d", "--entitlements", "-", str(app)]).stdout)
+        entitlements = plistlib.loads(signed_entitlements(app).stdout)
         if entitlements.get("com.apple.security.app-sandbox") is not True:
             raise ValueError("署名済みApp Sandboxの設定を確認してください。")
     elif target["platform"] == "ios":
