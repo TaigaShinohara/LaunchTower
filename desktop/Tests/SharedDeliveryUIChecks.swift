@@ -1021,18 +1021,24 @@ struct SharedDeliveryUIChecks {
               !DeveloperAccountPane.unasked(workspace: workspace.path) else {
             throw Failure(description: "「あとで」が記録されていません")
         }
-        let report = try JSONDecoder().decode(DeveloperAccountReport.self, from: Data("""
-            {"asked": "saved", "mac": {"ready": false, "text": ""},
+        func report(_ asked: String) throws -> DeveloperAccountReport {
+            try JSONDecoder().decode(DeveloperAccountReport.self, from: Data("""
+            {"asked": \(asked), "mac": {"ready": false, "text": ""},
              "naming": {"saved": {"rule": "domain", "base": "example.com"}, "example": null, "rules": []},
              "questions": [{"key": "apple_account", "title": "", "brief": "", "options": [], "value": null,
                             "candidate": {"value": "have", "evidence": ""}},
                            {"key": "play_account", "title": "", "brief": "", "options": [], "value": "personal"}]}
             """.utf8))
-        var entry = DeveloperAccountEntry(report)
-        guard entry.changes(from: report).keys.sorted() == ["apple_account"] else { throw Failure(description: "候補の扱いが違います") }
+        }
+        let first = try report("null"), again = try report("\"saved\"")
+        guard DeveloperAccountEntry(first).changes(from: first).keys.sorted() == ["apple_account"],
+              DeveloperAccountEntry(again).changes(from: again).isEmpty else {
+            throw Failure(description: "候補の扱いが違います")
+        }
+        var entry = DeveloperAccountEntry(again)
         entry.values = [:]
         entry.rule = ""
-        let changes = entry.changes(from: report)
+        let changes = entry.changes(from: again)
         guard changes.keys.sorted() == ["naming", "play_account"], changes.values.allSatisfy({ $0 is NSNull }) else {
             throw Failure(description: "空に戻した項目を消していません")
         }
