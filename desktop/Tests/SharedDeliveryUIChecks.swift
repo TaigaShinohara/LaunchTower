@@ -879,11 +879,19 @@ struct SharedDeliveryUIChecks {
         try await click("send-confirm", in: window)
         try await click("approval-submit", in: window)
         expected.append(["submit", ios, "--approve", digest])
+        // 模擬応答はシートの終了アニメーションより先に届くことがある。処理と表示の両方を待つ。
         _ = try await anchor("operation-message")
         _ = try await anchor("delivery-idle")
-        guard try calls() == expected, window.attachedSheet == nil, DeliveryCheckAnchor.views["approval-content"] == nil else {
+        guard try calls() == expected else {
+            throw Failure(description: "模擬送信の呼び出し回数か対象が違います")
+        }
+        try await waitForSheetToClose(window)
+        let notice = try await anchor("send-outcome-unknown")
+        guard notice.window === window, window.attachedSheet == nil,
+              DeliveryCheckAnchor.views["approval-content"]?.window?.isVisible != true else {
             throw Failure(description: "送信結果が分からないまま再承認へ進みました")
         }
+        guard try calls() == expected else { throw Failure(description: "不明な送信結果の後に再送しました") }
 
         try Data(#"""
         {"go":{"state":"in_progress","app":"fixture","releases":[{"id":"fixture/ios/1.0.12/108/production","progress":[]}],

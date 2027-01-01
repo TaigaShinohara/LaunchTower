@@ -1364,6 +1364,14 @@ struct SharedDeliveryView: View {
                     }
                     if let message = visibleMessage {
                         Text(message).font(.callout).textSelection(.enabled).launchTowerCheckID("operation-message")
+                            #if LAUNCHTOWER_UI_CHECK
+                            .background {
+                                if let activity = visibleActivity, DeliveryCommandText.sends(activity.arguments),
+                                   message == DeliveryCommandText.unresolvedApproval(activity.arguments), pending == nil {
+                                    DeliveryCheckAnchor(id: "send-outcome-unknown").allowsHitTesting(false)
+                                }
+                            }
+                            #endif
                     }
                     if let buildLog, visibleMessage != nil {
                         Button("ビルドのログをFinderで表示") {
