@@ -5,6 +5,15 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+  # A full run each week. It catches what no change of ours causes, such as a new runner image.
+  schedule:
+    - cron: '17 18 * * 6'
+
+# A new push to a pull request stops the run of the push before it. Runs on main are never stopped.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The checks only read the repository. Actions are pinned to a commit, so a moved tag cannot change what runs;
 # Dependabot proposes the next one.
@@ -12,8 +21,38 @@ permissions:
   contents: read
 
 jobs:
+  # Which long suites this change needs (.github/scripts/plan-checks.py). When in doubt, all of them.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      guard: ${{ steps.plan.outputs.guard }}
+      app: ${{ steps.plan.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Test the plan
+        run: python3 scripts/test-plan-checks.py
+
+      - name: Choose the long suites
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        # This shell has pipefail, so a plan that stops early fails the run and never skips a suite.
+        shell: bash
+        run: python3 .github/scripts/plan-checks.py | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+  # The short checks. They run for every change.
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -28,17 +67,8 @@ jobs:
       - name: Check approaching and overdue regulatory deadlines
         run: python3 scripts/deadline-checker.py
 
-      - name: Babel parser for the guard's JS and TS string tests
-        # The guard loads it from BABEL_PARSER_DIR or the global npm root, never from the scanned app.
-        run: npm install --global @babel/parser@7.29.15
-
-      - name: Guard test suite
-        run: bash agent-os/hooks/launchtower-guard-test.sh && bash agent-os/hooks/launchtower-verdicts-test.sh
-
-      - name: Installer test suite
-        run: |
-          bash scripts/install-test.sh
-          bash scripts/install-harness-test.sh
+      - name: The suites that run in pieces leave nothing out
+        run: python3 scripts/test-run-in-pieces.py
 
       - name: Every link, path, script and flag named in the docs exists
         run: |
@@ -69,7 +99,7 @@ jobs:
         run: node --test delivery/test_chrome_draft_browser.cjs
 
       - name: Shared delivery workflow
-        run: python3 -m unittest discover -s delivery
+        run: python3 scripts/run-delivery-tests.py
 
       - name: Fleet Sweep test
         run: bash scripts/fleet-sweep-test.sh
@@ -117,9 +147,67 @@ jobs:
         run: |
           python3 -c "import json; json.load(open('data/rejection-patterns.json')); json.load(open('data/detection-recipes.json')); print('json ok')"
 
-  # Run the native checks before the longer cross-platform suites on the same macOS host.
+  # The guard suite is one long script. Each machine runs a part of it, several pieces at a time.
+  guard:
+    needs: plan
+    if: needs.plan.outputs.guard == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3 ]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Babel parser for the guard's JS and TS string tests
+        # The guard loads it from BABEL_PARSER_DIR or the global npm root, never from the scanned app.
+        run: npm install --global @babel/parser@7.29.15
+
+      - name: Remove what these suites never read
+        # The same list as UNRELATED_TO_GUARD in .github/scripts/plan-checks.py. A test that begins to read one of
+        # these fails here, so a change to them cannot skip a suite it matters to.
+        run: rm -rf delivery desktop assets evals agent-os/guides AGENTS.md CHANGELOG*.md
+
+      - name: Guard test suite, part ${{ matrix.part }} of 3
+        run: python3 scripts/run-guard-tests.py --shard ${{ matrix.part }}/3
+
+  installer:
+    needs: plan
+    if: needs.plan.outputs.guard == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Babel parser for the guard's JS and TS string tests
+        # The guard loads it from BABEL_PARSER_DIR or the global npm root, never from the scanned app.
+        run: npm install --global @babel/parser@7.29.15
+
+      - name: Remove what these suites never read
+        # The same list as UNRELATED_TO_GUARD in .github/scripts/plan-checks.py. A test that begins to read one of
+        # these fails here, so a change to them cannot skip a suite it matters to.
+        run: rm -rf delivery desktop assets evals agent-os/guides AGENTS.md CHANGELOG*.md
+
+      - name: Verdicts and installer
+        run: bash .github/scripts/side-by-side.sh agent-os/hooks/launchtower-verdicts-test.sh scripts/install-test.sh scripts/install-harness-test.sh
+
+  # A free account gets five macOS machines at a time. These jobs use at most five.
   macos:
+    needs: plan
+    if: needs.plan.outputs.app == 'true'
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -161,22 +249,80 @@ jobs:
         shell: /bin/bash -e {0}
         run: bash desktop/check-delivery-ui.sh
 
-      - name: Guard test suite
+      - name: Shared delivery workflow
         shell: /bin/bash -e {0}
-        run: bash agent-os/hooks/launchtower-guard-test.sh && bash agent-os/hooks/launchtower-verdicts-test.sh
+        run: python3 scripts/run-delivery-tests.py
 
-      - name: Ruling Register
+  macos-guard:
+    needs: plan
+    if: needs.plan.outputs.guard == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3 ]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Use macOS /bin/bash 3.2 for every bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bash32"
+          ln -sf /bin/bash "$RUNNER_TEMP/bash32/bash"
+          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
+
+      - name: bash is 3.2
+        shell: /bin/bash -e {0}
+        run: |
+          bash --version | head -1
+          bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]'
+
+      - name: Remove what these suites never read
+        # The same list as UNRELATED_TO_GUARD in .github/scripts/plan-checks.py. A test that begins to read one of
+        # these fails here, so a change to them cannot skip a suite it matters to.
+        run: rm -rf delivery desktop assets evals agent-os/guides AGENTS.md CHANGELOG*.md
+
+      - name: Guard test suite, part ${{ matrix.part }} of 3
+        shell: /bin/bash -e {0}
+        run: python3 scripts/run-guard-tests.py --shard ${{ matrix.part }}/3
+
+  macos-installer:
+    needs: plan
+    if: needs.plan.outputs.guard == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Use macOS /bin/bash 3.2 for every bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bash32"
+          ln -sf /bin/bash "$RUNNER_TEMP/bash32/bash"
+          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
+
+      - name: bash is 3.2
+        shell: /bin/bash -e {0}
+        run: |
+          bash --version | head -1
+          bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]'
+
+      - name: Remove what these suites never read
+        # The same list as UNRELATED_TO_GUARD in .github/scripts/plan-checks.py. A test that begins to read one of
+        # these fails here, so a change to them cannot skip a suite it matters to.
+        run: rm -rf delivery desktop assets evals agent-os/guides AGENTS.md CHANGELOG*.md
+
+      - name: Ruling Register, verdicts and installer
         shell: /bin/bash -e {0}
         run: |
           python3 scripts/ruling-register.py validate
-          bash scripts/ruling-register-test.sh
-
-      - name: Installer test suite
-        shell: /bin/bash -e {0}
-        run: |
-          bash scripts/install-test.sh
-          bash scripts/install-harness-test.sh
-
-      - name: Shared delivery workflow
-        shell: /bin/bash -e {0}
-        run: python3 -m unittest discover -s delivery
+          bash .github/scripts/side-by-side.sh scripts/ruling-register-test.sh agent-os/hooks/launchtower-verdicts-test.sh scripts/install-test.sh scripts/install-harness-test.sh

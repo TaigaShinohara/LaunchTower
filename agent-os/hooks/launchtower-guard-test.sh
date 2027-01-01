@@ -5574,7 +5574,8 @@ if command -v sandbox-exec >/dev/null 2>&1; then
   case "$OUTJ" in '{"decision":"deny"'*) ok "cx11d-13 the no-tools tier keeps the folder when only TMPDIR can be written" ;; *) bad "cx11d-13 the no-tools tier keeps the folder when only TMPDIR can be written (out=${OUTJ:0:60})" ;; esac
 fi
 # With no report buffer the live report must stay off stdout. Only sandbox-exec can refuse the buffer, so this runs on macOS.
-if [ -n "${SB610:-}" ]; then
+SB610=""; command -v sandbox-exec >/dev/null 2>&1 && sandbox-exec -p "$P610" /usr/bin/true 2>/dev/null && SB610=1
+if [ -n "$SB610" ]; then
   OUTJ="$( cd "$EMPTY" && printf '{%s,"cwd":"%s"}' "$RUNC" "$D" | env -u CLAUDE_PROJECT_DIR sandbox-exec -p "$P610" bash "$GUARD" 2>"$ERRF" )"; RC=$?
   printf '%s' "$OUTJ" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["decision"]=="deny" else 1)' 2>/dev/null && [ "$RC" -eq 0 ] && grep -q 'no temp file available for buffering' "$ERRF" \
     && ok "cx11d-9 an unbuffered Antigravity deny is still the only stdout" || bad "cx11d-9 an unbuffered Antigravity deny is still the only stdout (rc=$RC out=${OUTJ:0:60})"
@@ -10079,6 +10080,7 @@ python3 -c 'import sys; open(sys.argv[1], "wb").write(b"{\"checks\":{\"demo_acco
 rr_run "$D"
 rr_has 'larger than 8 MiB' && [ "$RC" -eq 2 ] && ok "rd-40 a readiness file over 8 MiB blocks without being parsed" || bad "rd-40 a readiness file over 8 MiB blocks without being parsed (rc=$RC)"
 printf '{"checked_on":"%s","checks":{"demo_account":"fail"}}' "$TODAY" > "$D/.app-review-readiness.json"
+# BESIDE OTHERS: these cases wait far more than they work, so scripts/run-guard-tests.py need not run them alone.
 STALL="$(mktemp -d)"
 printf 'import os, time\n_o = os.open\ndef _slow(p, *a, **k):\n    if str(p).endswith(".app-review-readiness.json"):\n        time.sleep(60)\n    return _o(p, *a, **k)\nos.open = _slow\n' > "$STALL/sitecustomize.py"
 TO="$(command -v timeout || command -v gtimeout || true)"; T0=$SECONDS
@@ -14465,7 +14467,8 @@ T0=$SECONDS; gs_clear "rcf-110 20000 nested groups stay silent" "$D" "$RCT"
 rc_app; mkdir "$D/src/big"; i=0; while [ "$i" -lt 400 ]; do cp "$D/src/paywall.ts" "$D/src/big/f$i.ts"; i=$((i+1)); done
 awk 'BEGIN { for (i=0; i<700; i++) print "export const row" i " = { id: " i ", title: \"Paywall row\" };" }' > "$D/rows"; for i in $(seq 0 399); do sed 's/.\/iap/..\/iap/' "$D/src/big/f$i.ts" | cat - "$D/rows" > "$D/t"; mv "$D/t" "$D/src/big/f$i.ts"; done; rm "$D/rows"
 T0=$SECONDS; gs_clear "rcf-60 400 files that name the paywall stay silent" "$D" "$RCT"
-[ $((SECONDS-T0)) -lt 60 ] && ok "gs rcf-61 400 files are read in time" || bad "gs rcf-61 400 files are read in time ($((SECONDS-T0))s)"
+# 120 seconds is the hook timeout the installer writes. A slow macOS runner needs 60 to 80 seconds here.
+[ $((SECONDS-T0)) -lt 120 ] && ok "gs rcf-61 400 files are read in time" || bad "gs rcf-61 400 files are read in time ($((SECONDS-T0))s)"
 # ===== Silent passes and false alarms found in the December fork review =====
 gg_ios() {  # prints a small iOS app with a manifest and no purpose strings
   local d; d="$(mktemp -d)"; mkdir -p "$d/App" "$d/App.xcodeproj"; printf 'X=1;\n' > "$d/App.xcodeproj/project.pbxproj"
