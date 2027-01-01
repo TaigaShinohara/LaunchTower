@@ -318,9 +318,11 @@ def accept(draft, page, answers):
 PERSON_STEPS = {"mac_setup", "authentication", "testers", "approval", "account_setup", "device_mismatch"}
 WHO = {"ai": "agent", "operator": "agent", "owner": "person", "tester": "person", "store": "store"}
 LABELS = {"agent": "エージェントの作業", "person": "本人の作業", "store": "ストアの処理待ち"}
+RISK_HOW = ("本人が「高」を未対応のまま出すと決めたときは、ストアの画面へ回らない。本人が監査の「この指摘を確認…」で「高・未対応のまま進める」を"
+            "選ぶ（review-finding の accepted_risk。Macでの本人確認が要り、代わりに記録しない）。")
 # What to run for the agent's steps, with {id} and {app} filled in, and how it ends. Steps not listed carry their own command or reason.
 HOW = {
-    "source": ("fix-plan {id}", "指摘を直し、直せないものは review-finding で根拠を残す。その後 go をやり直す"),
+    "source": ("fix-plan {id}", "指摘を直し、直せないものは review-finding で根拠を残す。" + RISK_HOW + "その後 go をやり直す"),
     "metadata": ("", "掲載文をアプリのREADME・ソース・既存資料だけから書き、表示された各フォルダ（folders）に保存する。go をやり直すと監査する"),
     "screenshots": ("device-capture", "シミュレータかエミュレータで実際の画面を撮り、screenshot-compose で仕上げ、device-capture import <ID> で取り込む。画像の見出しの文は本人に確かめる"),
     "artifact": ("resume {id} --run --build-missing", "署名済みの成果物を作る。止まった場合は表示された理由を先に直す"),
@@ -403,7 +405,7 @@ def source_how(step, target):
         return "", NO_FOLDER_HOW
     if target.get("build_method") and target["build_method"] not in FIX_PLAN_READS:
         return "resume {id}", ("resume <ID> が返す source の工程の output にある、指摘ごとの fix の行を読んで直し、"
-                               "直せないものは review-finding で根拠を残す。その後 go をやり直す")
+                               "直せないものは review-finding で根拠を残す。" + RISK_HOW + "その後 go をやり直す")
     return HOW["source"]
 
 

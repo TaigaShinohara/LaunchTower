@@ -377,6 +377,42 @@ def withdrawal_holds(db, release, action, granted_at):
     return bool(rows) and rows[0]["state"] == "withdrawn" and rows[0]["time"] > (granted_at or "")
 
 
+# What reads the app's folder, the listing folder or the pictures. They go on changing for the next version while the store
+# holds the submitted one. The device, the account and QA records are tied to the build itself and are not listed.
+SUBMITTED_CHECKS = {"source", "build_preflight", "metadata", "declarations", "checklist", "storefront", "screenshots",
+                    "update_readiness"}
+
+
+def cover_submitted(db, release, state, keys, remote):
+    """Keep the checks that the submission of this very build passed, while the approved build waits for the release.
+
+    Submitting needs every check, so what is out of date afterwards is a local folder that moved on, not the build Apple
+    approved. Only a missing or out-of-date record is covered. A problem that was observed (blocked), another artifact,
+    and changed terms or declared answers still stop the publication, which needs its own approval by the owner."""
+    if (release["platform"] == "android" or remote.get("outcome") != "observed" or remote.get("build") != release["build"]
+            or remote.get("state") != "PENDING_DEVELOPER_RELEASE"):
+        return
+    sent = next((row for row in history(db, release, "submit") if row["state"] in ("requested", "received")), None)
+    checks = state["checks"]
+    artifact = next((item for item in checks if item["name"] == "artifact"), {})
+    if not sent or artifact.get("state") != "pass":
+        return
+    summary = json.loads(sent["data"])
+    if (summary.get("evidence", {}).get("publication") != keys["publication"]  # the store, the price, the regions, the way out
+            or summary.get("answers_sha256") != state.get("answers_sha256") or summary.get("artifact_sha256") != artifact.get("sha256")):
+        return
+    # A problem confirmed in the submitted build after it was sent is not hidden by an audit that is merely out of date.
+    found = any(json.loads(row["data"]).get("decision", {}).get("outcome") == "confirmed_issue" for row in db.execute(
+        "SELECT data FROM evidence WHERE release=? AND name LIKE 'finding-%' AND time>?", (release["id"], sent["time"])))
+    for item in checks:
+        if item["name"] == "source" and found:
+            continue
+        if item["name"] in SUBMITTED_CHECKS and item["state"] in ("pending", "stale"):
+            item["submitted_at"] = sent["time"]
+            item["message"] = ("提出した時に確認済みです。そのあと手元のソースか原稿が変わりましたが、"
+                               "公開するのは提出した時と同じ成果物です。\n" + item["message"])
+
+
 def approved_view(db, release, action, summary, sections):
     """What an approval is tied to: the summary without what a new reading or an audit of the same build changes."""
     before = summary["before"]
