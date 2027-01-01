@@ -177,7 +177,7 @@ struct WorkspaceShell: View {
             HStack(spacing: 18) {
                 sampleEntry
                 Menu("使い方") {
-                    Button("はじめての使い方を見返す", action: openOnboarding)
+                    Button("使い方をくわしく見る", action: openOnboarding)
                     Button(hasPracticed ? "次の作業をもう一度試す" : "次の作業を試す", action: practiceOnboarding)
                 }
                 .fixedSize()

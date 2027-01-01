@@ -73,6 +73,9 @@ struct DeveloperAccountPane: View {
     let workspace: URL
     /// 最初の案内として開いたか。「あとで」で必ず先へ進める。
     let first: Bool
+    /// 短い案内の1ページとして窓の中に置くときの、戻り先と進み先。シートではどちらも使わず、閉じる。
+    var back: (() -> Void)?
+    var done: (() -> Void)?
     @State private var report: DeveloperAccountReport?
     @State private var entry = DeveloperAccountEntry()
     @State private var opened = DeveloperAccountEntry()
@@ -80,6 +83,7 @@ struct DeveloperAccountPane: View {
     @State private var saved = false
     @State private var error: String?
     @State private var discard = false
+    @State private var returning = false
     @Environment(\.dismiss) private var dismiss
 
     private var changes: [String: Any] { report.map { entry.changes(from: $0) } ?? [:] }
@@ -88,7 +92,7 @@ struct DeveloperAccountPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("開発者アカウント").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text(first ? "一度答えると、次のアプリからは聞きません。分からない項目は空のままで大丈夫です。"
+            Text(first ? "答えた内容は、次のアプリにも使います。分からない項目は空のままで大丈夫です。"
                  : "次に追加するアプリから使います。登録済みのアプリは変わりません。")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             ScrollView {
@@ -115,7 +119,14 @@ struct DeveloperAccountPane: View {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("処理中") }
                 Spacer()
                 FittingRow {
-                    Button(first ? "あとで" : "閉じる", role: .cancel) { close() }
+                    if back != nil {
+                        Button("戻る") { returning = true; close() }.disabled(busy)
+                    }
+                    // 一度答えた後に案内で戻ってきたときは、変えずに進む。
+                    Button(!first ? "閉じる" : report?.asked == "saved" ? "次へ" : "あとで", role: .cancel) {
+                        returning = false
+                        close()
+                    }
                         .keyboardShortcut(.cancelAction).disabled(busy).launchTowerCheckID("developer-later")
                     Button(first ? "保存して進む" : "保存") { save() }
                         .buttonStyle(.borderedProminent).tint(.launchTowerFill)
@@ -125,7 +136,8 @@ struct DeveloperAccountPane: View {
             }
         }
         .padding(22)
-        .frame(width: 660, height: 560)
+        .frame(width: done == nil ? 660 : nil, height: done == nil ? 560 : nil)
+        .frame(maxWidth: 760, maxHeight: done == nil ? nil : .infinity)
         .interactiveDismissDisabled(busy || dirty || first)
         .tracksUnsavedInput(dirty)
         .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discard) {
@@ -203,14 +215,20 @@ struct DeveloperAccountPane: View {
 
     /// 最初の案内を「あとで」にしたことを残す。残せなくても、先へは必ず進める。
     private func leave() {
-        guard first, report?.asked == nil else { return dismiss() }
-        run(["--later"]) { dismiss() }
+        if returning, let back { return back() }
+        guard first, report?.asked == nil else { return end() }
+        run(["--later"]) { end() }
+    }
+
+    /// 窓の中のページでは dismiss を呼ばない（窓ごと閉じてしまう）。
+    private func end() {
+        if let done { done() } else { dismiss() }
     }
 
     private func save() {
         guard let data = try? JSONSerialization.data(withJSONObject: changes, options: .sortedKeys) else { return }
         run(["--set", String(decoding: data, as: UTF8.self)]) {
-            if error == nil { if first { dismiss() } else { saved = true } }
+            if error == nil { if first { end() } else { saved = true } }
         }
     }
 

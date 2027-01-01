@@ -336,6 +336,45 @@ struct SharedDeliveryUIChecks {
         try await capture(window.attachedSheet ?? window, workspace: workspace, name: "add-folder")
         try await closeSheet(window)
         try await visible("list-empty")
+        try await checkFirstRun(window, workspace: workspace)
+    }
+
+    /// 初めて起動した人への短い案内。3画面を順に進み、窓を閉じずに、選んだ行き先と「聞き終えた」ことを渡す。
+    private static func checkFirstRun(_ window: NSWindow, workspace: URL) async throws {
+        var result: (FirstRunView.Destination, Bool)?
+        var touched = 0
+        func open(_ size: NSSize) {
+            result = nil
+            touched = 0
+            window.contentView = NSHostingView(rootView: FirstRunView(
+                workspace: workspace, touched: { touched += 1 }, finish: { result = ($0, $1) })
+                .frame(minWidth: 820, minHeight: 580)
+                .background { Color.clear.launchTowerCheckID("delivery-idle") })
+            window.setContentSize(size)
+        }
+        func finished() async throws -> (FirstRunView.Destination, Bool) {
+            for _ in 0..<100 {
+                if let result { return result }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            throw Failure(description: "短い案内が終わりません")
+        }
+        // いちばん小さい窓でも、主なボタンまで届く。
+        open(NSSize(width: 820, height: 580))
+        try await capture(window, workspace: workspace, name: "first-run-welcome")
+        guard touched == 0 else { throw Failure(description: "開いただけで操作したことになっています") }
+        try await click("first-run-next", in: window)
+        _ = try await anchor("developer-naming")
+        try await capture(window, workspace: workspace, name: "first-run-account")
+        try await click("developer-later", in: window)
+        _ = try await anchor("first-run-add")
+        guard window.isVisible, touched > 0 else { throw Failure(description: "「あとで」で窓が閉じたか、操作を伝えていません") }
+        try await capture(window, workspace: workspace, name: "first-run-start")
+        try await click("first-run-add", in: window)
+        guard try await finished() == (.add, true) else { throw Failure(description: "案内からアプリの追加へ進みません") }
+        open(NSSize(width: 980, height: 690))
+        try await click("first-run-skip", in: window)
+        guard try await finished() == (.list, false) else { throw Failure(description: "案内を1回で飛ばせません") }
     }
 
     /// 実際のローカル確認票と合成したストア応答を組み合わせ、承認の対象と引数を照合する。

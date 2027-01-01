@@ -24,11 +24,6 @@ final class OnboardingStore: ObservableObject {
         (try? JSONDecoder().decode([String: Bool].self, from: answer)) == ["has_releases": true]
     }
 
-    /// 手動で開いた案内や、判定を待つ間に操作した案内は automaticPage が nil になる。
-    func lowersForExistingApps(listed: Bool, automaticPage: OnboardingPage?) -> Bool {
-        listed && state.page == automaticPage
-    }
-
     func reload() {
         do {
             let data = try read()

@@ -622,8 +622,8 @@ struct SharedDeliveryView: View {
     @ObservedObject var delivery: DeliveryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var startAdding: Bool
-    /// 初回の案内を閉じた直後。開発者アカウントをまだ聞いていなければ、ここで一度だけ聞く。
-    @Binding var offerAccount: Bool
+    /// この起動で開発者アカウントを聞き終えたか。「あとで」を記録できなくても、続けて二度は聞かない。
+    @Binding var accountAsked: Bool
     let openMac: (DeliveryProject.ID?) -> Void
     let newMacProject: () -> Void
     let openOnboarding: () -> Void
@@ -967,13 +967,13 @@ struct SharedDeliveryView: View {
         var key: String { "\(platform):\(folder)" }
     }
 
-    init(workspace: URL, delivery: DeliveryStore, startAdding: Binding<Bool>, offerAccount: Binding<Bool> = .constant(false),
+    init(workspace: URL, delivery: DeliveryStore, startAdding: Binding<Bool>, accountAsked: Binding<Bool> = .constant(false),
          openMac: @escaping (DeliveryProject.ID?) -> Void,
          newMacProject: @escaping () -> Void, openOnboarding: @escaping () -> Void, openSample: @escaping () -> Void) {
         self.workspace = workspace
         self.delivery = delivery
         _startAdding = startAdding
-        _offerAccount = offerAccount
+        _accountAsked = accountAsked
         self.openMac = openMac
         self.newMacProject = newMacProject
         self.openOnboarding = openOnboarding
@@ -1486,7 +1486,7 @@ struct SharedDeliveryView: View {
                 showDeveloper = true
             }
             Divider()
-            Button("はじめての使い方を見返す", action: openOnboarding)
+            Button("使い方をくわしく見る", action: openOnboarding)
             if !padIsEmpty || !startDrafts.isEmpty {
                 Button(practicePhase.entryTitle) { showPractice = true }
             }
@@ -1548,28 +1548,23 @@ struct SharedDeliveryView: View {
     private func openStartGuide(_ opening: [String]) {
         startOpening = opening
         guard opening == ["--new-draft"] else { showStartGuide = true; return }
-        askDeveloperFirst(adding: true)
+        askDeveloperFirst()
     }
 
     /// 開発者アカウントは、最初に一度だけ聞く。聞き終えていれば、そのまま追加へ進む。
-    private func askDeveloperFirst(adding: Bool) {
-        // 確かめている間に「アプリを追加」を押しても、押したことを捨てない。
-        if adding { addAfterDeveloper = true }
+    private func askDeveloperFirst() {
+        guard !accountAsked else { showStartGuide = true; return }
         guard !checkingDeveloper else { return }
         checkingDeveloper = true
         let folder = workspace.path
         Task {
             let unasked = await Task.detached { DeveloperAccountPane.unasked(workspace: folder) }.value
             checkingDeveloper = false
-            // 案内の直後に別の画面を開いていたら、重ねない。次にアプリを追加するときに聞く。
-            if !addAfterDeveloper, NSApp.windows.contains(where: { $0.attachedSheet != nil }) { return }
-            if unasked {
-                firstDeveloper = true
-                showDeveloper = true
-            } else if addAfterDeveloper {
-                addAfterDeveloper = false
-                showStartGuide = true
-            }
+            guard unasked else { showStartGuide = true; return }
+            accountAsked = true
+            firstDeveloper = true
+            addAfterDeveloper = true
+            showDeveloper = true
         }
     }
 
@@ -1696,9 +1691,6 @@ struct SharedDeliveryView: View {
         }
         .onChange(of: startAdding, initial: true) { _, start in
             if start { openStartGuide(["--new-draft"]); startAdding = false }
-        }
-        .onChange(of: offerAccount, initial: true) { _, offer in
-            if offer { askDeveloperFirst(adding: false); offerAccount = false }
         }
         .sheet(isPresented: $showDeveloper, onDismiss: {
             guard addAfterDeveloper else { return }

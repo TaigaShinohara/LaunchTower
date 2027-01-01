@@ -108,13 +108,6 @@ struct OnboardingChecks {
                        #"{"start_drafts":[{"id":"a"}]}"#, "{}", "", "not JSON"] {
             precondition(!OnboardingStore.listHasApps(Data(answer.utf8)), "no apps: \(answer)")
         }
-        let waiting = OnboardingStore(url: root.appendingPathComponent("ledger/onboarding-state.json"))
-        waiting.visit()
-        precondition(waiting.lowersForExistingApps(listed: true, automaticPage: .welcome))
-        precondition(!waiting.lowersForExistingApps(listed: false, automaticPage: .welcome))
-        precondition(!waiting.lowersForExistingApps(listed: true, automaticPage: nil), "練習を開いてもページは変わらない")
-        precondition(waiting.advance(from: .welcome) && !waiting.lowersForExistingApps(listed: true, automaticPage: .welcome))
-        precondition(waiting.back() && !waiting.lowersForExistingApps(listed: true, automaticPage: nil), "元のページに戻っても案内を閉じない")
 
         let resumeURL = root.appendingPathComponent("resume.json")
         let resume = OnboardingStore(url: resumeURL)
