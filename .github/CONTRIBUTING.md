@@ -88,7 +88,7 @@ These are the main checks of `.github/workflows/ci.yml`, from the root of the re
 ```
 npm install --global @babel/parser@7.29.15        # once, for the guard's JS and TS cases
 python3 scripts/validate.py
-bash agent-os/hooks/launchtower-guard-test.sh     # about ten minutes
+python3 scripts/run-guard-tests.py                # the guard suite, in pieces at the same time
 bash agent-os/hooks/launchtower-verdicts-test.sh
 bash scripts/install-test.sh
 bash scripts/install-harness-test.sh
@@ -98,10 +98,19 @@ bash scripts/metadata-audit-test.sh
 bash scripts/accessibility-audit-test.sh
 bash scripts/release-audit-test.sh
 bash scripts/run-monitor-tests.sh
-python3 -m unittest discover -s delivery          # about five minutes
+python3 scripts/run-delivery-tests.py             # the delivery tests, several files at the same time
 python3 scripts/test-validate.py
 python3 scripts/generate-references.py            # then commit references/ if it changed
 ```
+
+`bash agent-os/hooks/launchtower-guard-test.sh` and `python3 -m unittest discover -s delivery` run the same tests one after another.
+
+CI leaves out a long suite only when the change cannot alter its result (`.github/scripts/plan-checks.py`):
+
+- The guard and installer suites do not run for a change that only touches the app, the delivery engine, the guides or the changelog. CI deletes those files before it runs the two suites, so a test that starts to read one of them fails.
+- A merge into `main` is not tested again when its files are exactly those of a pull request head that passed.
+- A new push to a pull request stops the run of the push before it.
+- Everything runs once a week, and when the workflow is started by hand.
 
 Linux and macOS differ in these ways:
 
