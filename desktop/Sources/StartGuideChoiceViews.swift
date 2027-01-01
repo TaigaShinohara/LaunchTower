@@ -307,7 +307,8 @@ struct NamingInput: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("命名規則", selection: Binding(get: { selected }, set: choose)) {
+            // Passing the method itself as the setter crashes the Swift 6.3 compiler.
+            Picker("命名規則", selection: Binding(get: { selected }, set: { choose($0) })) {
                 ForEach(naming.rules) { Text($0.label + ($0.recommended == true ? "　おすすめ" : "")).tag($0.value) }
             }
             .fixedSize()
