@@ -85,13 +85,19 @@ struct DeveloperAccountPane: View {
     @State private var discard = false
     @State private var returning = false
     @Environment(\.dismiss) private var dismiss
+    @AccessibilityFocusState private var headingFocused: Bool
+    /// 答え終えた後に案内で戻ってきて、何も変えていない。主な操作は「次へ」になる。
+    private var onlyNext: Bool { first && report?.asked == "saved" && !dirty }
 
     private var changes: [String: Any] { report.map { entry.changes(from: $0) } ?? [:] }
     private var dirty: Bool { entry != opened }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("開発者アカウント").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text("開発者アカウント")
+                .font(done == nil ? .title2.bold() : .largeTitle.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: done == nil ? .leading : .center)
+                .accessibilityAddTraits(.isHeader).accessibilityFocused($headingFocused)
             Text(first ? "答えた内容は、次のアプリにも使います。分からない項目は空のままで大丈夫です。"
                  : "次に追加するアプリから使います。登録済みのアプリは変わりません。")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -122,15 +128,15 @@ struct DeveloperAccountPane: View {
                     if back != nil {
                         Button("戻る") { returning = true; close() }.disabled(busy)
                     }
-                    // 一度答えた後に案内で戻ってきたときは、変えずに進む。
-                    Button(!first ? "閉じる" : report?.asked == "saved" ? "次へ" : "あとで", role: .cancel) {
+                    Button(!first ? "閉じる" : onlyNext ? "次へ" : "あとで") {
                         returning = false
                         close()
                     }
-                        .keyboardShortcut(.cancelAction).disabled(busy).launchTowerCheckID("developer-later")
+                        .keyboardShortcut(onlyNext ? .defaultAction : .cancelAction).disabled(busy).launchTowerCheckID("developer-later")
                     Button(first ? "保存して進む" : "保存") { save() }
                         .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                         .disabled(busy || changes.isEmpty || !entry.complete)
+                        .keyboardShortcut(first && !onlyNext ? .defaultAction : nil)
                         .launchTowerCheckID("developer-save")
                 }
             }
@@ -145,7 +151,10 @@ struct DeveloperAccountPane: View {
             Button("入力に戻る", role: .cancel) {}
         }
         .onChange(of: entry) { if dirty { saved = false } }
-        .task { run([]) }
+        .task {
+            if done != nil { headingFocused = true }
+            run([])
+        }
     }
 
     private func heading(_ title: String, _ icon: String) -> some View {
