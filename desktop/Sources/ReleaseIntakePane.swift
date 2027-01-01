@@ -105,6 +105,7 @@ struct ReleaseIntakePane: View {
                     Text("審査連絡先・テスターの宛先・パスワードは、アプリごとの既存の設定を使います。")
                         .font(.callout).foregroundStyle(Color.subtle)
                 }
+                .disabled(busy)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -114,15 +115,17 @@ struct ReleaseIntakePane: View {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("保存・確認中") }
                 if dirty { Text("編集中・未保存").font(.caption) }
                 Spacer()
-                Button("閉じる", role: .cancel) { if dirty { discard = true } else { close() } }
-                    .keyboardShortcut(.cancelAction).disabled(busy)
-                    .launchTowerCheckID("release-sheet-close")
-                Button(changedDeclarations.isEmpty ? "保存して準備を進める" : "このバージョンの申告変更を確認") {
-                    if changedDeclarations.isEmpty { save(answers) } else { confirming = true }
-                }
+                FittingRow {
+                    Button("閉じる", role: .cancel) { if dirty { discard = true } else { close() } }
+                        .keyboardShortcut(.cancelAction).disabled(busy)
+                        .launchTowerCheckID("release-sheet-close")
+                    Button(changedDeclarations.isEmpty ? "保存して準備を進める" : "このバージョンの申告変更を確認") {
+                        if changedDeclarations.isEmpty { save(answers) } else { confirming = true }
+                    }
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
                     .disabled(busy)
                     .launchTowerCheckID("intake-save")
+                }
             }
             // この画面には申告変更の確認（alert）もあるので、破棄の確認は下の段に付ける。
             .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discard) {
@@ -134,6 +137,7 @@ struct ReleaseIntakePane: View {
         // 下部のボタンが、ウィンドウの最小の高さでも切れない大きさにする。
         .frame(width: 660, height: 540)
         .task(id: intake.id) { await loadEvidence() }
+        .interactiveDismissDisabled(busy || dirty)
         .tracksUnsavedInput(dirty)
         .alert("このバージョンだけの申告を変更しますか？", isPresented: $confirming) {
             Button("入力に戻る", role: .cancel) {}

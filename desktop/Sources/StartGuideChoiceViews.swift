@@ -41,6 +41,15 @@ struct ChoiceBoxes: View {
     }
 }
 
+/// 商品IDが空だと価格などを書いた行が送信対象から落ちる。完了する前に親のフォームに知らせる。
+struct ProductNeedsID: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        let missing = nextValue()
+        value = value || missing
+    }
+}
+
 /// The in-app products, one row each: ID, kind, price and, for a subscription, how often it renews.
 struct ProductRows: View {
     let builder: StartGuideReport.ProductBuilder
@@ -62,6 +71,9 @@ struct ProductRows: View {
                         Button("この商品を消す", systemImage: "minus.circle") { rows.removeAll { $0.id == row.id } }
                             .labelStyle(SquareIconLabel()).buttonStyle(.borderless).help("この商品を消す")
                     }
+                    if row.needsID {
+                        Text("商品IDを入力するか、この商品を消してください。").foregroundStyle(Color.warning)
+                    }
                     HStack {
                         TextField("通貨", text: $row.currency)
                             .textFieldStyle(.roundedBorder).frame(width: 64).accessibilityLabel("通貨（例 JPY）")
@@ -81,8 +93,18 @@ struct ProductRows: View {
             }
             Button("商品を足す", systemImage: "plus") { rows.append(StartGuideChoices.Product()) }
         }
-        .onAppear { if rows.isEmpty { rows = StartGuideChoices.products(answer) } }
-        .onChange(of: rows) { _, new in answer = StartGuideChoices.encoded(new, repeating: builder.repeating) }
+        .preference(key: ProductNeedsID.self, value: rows.contains(where: \.needsID))
+        .onChange(of: answer, initial: true) { _, value in
+            // 取消・再読込は親の回答に戻す。入力中は行のIDや未入力の欄を作り直さない。
+            if value != StartGuideChoices.encoded(rows, repeating: builder.repeating) {
+                rows = StartGuideChoices.products(value)
+            }
+        }
+        .onChange(of: rows) { _, new in
+            // 保存済みの行を開いただけで未保存の入力にしない。
+            guard new != StartGuideChoices.products(answer) else { return }
+            answer = StartGuideChoices.encoded(new, repeating: builder.repeating)
+        }
     }
 }
 

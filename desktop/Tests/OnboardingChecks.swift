@@ -19,25 +19,27 @@ struct OnboardingChecks {
         precondition(direct.page == .concern && direct.page.addCompletion == .skipped)
         for choice in OnboardingFocus.allCases {
             var guide = OnboardingState()
-            precondition(guide.progressText == "1 / 11" && guide.progressSpokenText == "11ページ中1ページ目")
+            precondition(!guide.showsProgress && guide.pages.count == 11)
             precondition(guide.pages.compactMap(\.step) == [1, 2, 3])
             precondition(!guide.practice() && !guide.finish(.completed) && !guide.choose(choice))
             precondition(guide.advance(from: .welcome) && guide.page == .concern)
+            precondition(guide.showsProgress && guide.progressText == "2 / 11" && guide.progressSpokenText == "11ページ中2ページ目")
             precondition(!guide.advance(from: .welcome) && !guide.advance(from: .concern))
             precondition(guide.choose(.starting) && guide.back() && guide.choose(choice))
             precondition(guide.page == .answer && guide.focus == choice && !guide.choose(choice))
             precondition(guide.pages[4] == (choice == .checks ? .review : .continuation))
             precondition(guide.pages.suffix(5) == [.folder, .stores, .settings, .launch, .start])
             for page in guide.pages.dropFirst(2).dropLast() {
-                precondition(guide.dots.count == 5 && guide.dots.contains(guide.index))
+                precondition(guide.showsProgress)
                 precondition(guide.advance(from: page))
             }
-            precondition(guide.page == .start && guide.dots.last == guide.index && !guide.advance(from: .start))
+            precondition(guide.page == .start && guide.showsProgress && !guide.advance(from: .start))
             precondition(guide.page.addCompletion == .completed)
             precondition(guide.progressText == "11 / 11")
             precondition(guide.back() && guide.page == .launch)
         }
         precondition(flow.restart(at: .practice) && flow.pages == [.practice, .practiceResult] && flow.progressText == "1 / 2")
+        precondition(flow.showsProgress)
         precondition(!flow.advance(from: .practice) && !flow.finish(.completed))
         precondition(flow.practice() && flow.hasPracticed && flow.practicedThisRun)
         precondition(flow.advance(from: .practice) && flow.page == .practiceResult)
@@ -182,6 +184,6 @@ struct OnboardingChecks {
         var counters = OnboardingState(); counters.counters["test"] = Int.max
         counters.count("test")
         precondition(counters.counters["test"] == 1_000_000)
-        print("Onboarding: three choices, three steps, moving dots, practice/defer/skip, legacy states, resume, version gates, conflicts and failed storage passed.")
+        print("Onboarding: three choices, three steps, page count, practice/defer/skip, legacy states, resume, version gates, conflicts and failed storage passed.")
     }
 }

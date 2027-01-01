@@ -250,6 +250,10 @@ struct TestingPane: View {
                 .disabled(stage == .qa && testing.installedDevices.isEmpty)
                 .launchTowerCheckID("test-stage-\(stage.rawValue)")
         }
+        if stage == .qa && testing.installedDevices.isEmpty {
+            Button("先にインストールした端末を記録…") { edit = .observation(.installation, nil) }
+                .buttonStyle(.link)
+        }
         ForEach(items) { item in
             observation(item, inHistory: false)
         }
@@ -307,6 +311,24 @@ struct TestEntrySheet: View {
     @State private var url: String
     @State private var error: String?
 
+    @State private var initial: [String]?
+
+    private var values: [String] {
+        [device, source.rawValue, outcome, severity, operation, os, version, build, buildSource.rawValue, note, url]
+    }
+
+    private var dirty: Bool { initial.map { $0 != values } ?? false }
+
+    private func resultChoice(_ code: String, _ title: String) -> some View {
+        Button(title, systemImage: outcome == code ? "largecircle.fill.circle" : "circle") {
+            outcome = code
+        }
+        .buttonStyle(.borderless)
+        .tint(outcome == code ? Color.launchTower : Color.primary)
+        .accessibilityAddTraits(outcome == code ? .isSelected : [])
+        .launchTowerCheckID("test-outcome-\(code)")
+    }
+
     init(releaseID: String, scope: String, stage: TestStage?, entry: TestObservation?, device: String? = nil, installedDevices: [String], isTestFlight: Bool,
          invite: String?, busy: Bool, save: @escaping ([String], @escaping (String?) -> Void) -> Void) {
         self.releaseID = releaseID
@@ -319,7 +341,7 @@ struct TestEntrySheet: View {
         self.save = save
         _device = State(initialValue: entry?.device ?? device ?? (stage == .qa ? installedDevices.first ?? "" : ""))
         _source = State(initialValue: entry?.source ?? stage?.sources.first ?? .tester)
-        _outcome = State(initialValue: entry?.outcome ?? "pass")
+        _outcome = State(initialValue: entry?.outcome ?? "")
         _severity = State(initialValue: entry?.severity ?? "")
         _operation = State(initialValue: entry?.operation ?? "")
         _os = State(initialValue: entry?.os ?? "")
@@ -337,6 +359,7 @@ struct TestEntrySheet: View {
                 Form {
                     if stage == .qa {
                         Picker("端末", selection: $device) {
+                            if !installedDevices.contains(device) { Text("端末を選択").tag(device) }
                             ForEach(installedDevices, id: \.self) { Text($0).tag($0) }
                         }
                         TextField("操作名", text: $operation, prompt: Text("例　PDFの取り込み"))
@@ -344,19 +367,6 @@ struct TestEntrySheet: View {
                     } else if stage != .distribution {
                         TextField("端末名", text: $device, prompt: Text("例　テスト用iPhone"))
                             .launchTowerCheckID("test-device")
-                    }
-                    Picker("結果", selection: $outcome) {
-                        Text("確認済み").tag("pass")
-                        Text("要対応").tag("blocked")
-                        if stage == .availability { Text("ストアの反映待ち").tag("waiting") }
-                    }
-                    if stage == .qa && outcome == "blocked" {
-                        Picker("実際に観測した問題", selection: $severity) {
-                            Text("未確定").tag("")
-                            Text("中").tag("medium")
-                            Text("高").tag("high")
-                            Text("重大").tag("critical")
-                        }
                     }
                     if stage != .distribution {
                         Picker("確認方法", selection: $source) {
@@ -373,12 +383,27 @@ struct TestEntrySheet: View {
                             }
                         }
                     }
+                    LabeledContent("結果") {
+                        FittingRow {
+                            resultChoice("pass", "確認済み")
+                            resultChoice("blocked", "要対応")
+                            if stage == .availability { resultChoice("waiting", "ストアの反映待ち") }
+                        }
+                    }
+                    if stage == .qa && outcome == "blocked" {
+                        Picker("実際に観測した問題", selection: $severity) {
+                            Text("未確定").tag("")
+                            Text("中").tag("medium")
+                            Text("高").tag("high")
+                            Text("重大").tag("critical")
+                        }
+                    }
                     TextField("結果の点検記録", text: $note, axis: .vertical).lineLimit(2...4)
                         .launchTowerCheckID("test-note")
                 }
-                .formStyle(.columns)
+                .formStyle(.columns).disabled(busy)
             } else {
-                TextField("テスト参加URL", text: $url)
+                TextField("テスト参加URL", text: $url).disabled(busy)
                 if isTestFlight {
                     Text("内部テスターにはApp Store Connectから招待します。")
                         .foregroundStyle(Color.subtle)
@@ -390,7 +415,7 @@ struct TestEntrySheet: View {
                     Button("リンクを外す") { submit(["test-link", releaseID, "--clear"]) }
                 }
                 Spacer()
-                Button("キャンセル", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                CancelEditingButton(dirty: dirty) { dismiss() }
                 Button("保存") { submit(arguments) }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent).tint(.launchTowerFill)
@@ -401,13 +426,21 @@ struct TestEntrySheet: View {
         }
         .padding(22)
         .frame(width: 490)
-        .interactiveDismissDisabled(busy)
+        .onAppear { if initial == nil { initial = values } }
+        .onChange(of: [device, operation, os, version, build, source.rawValue, buildSource.rawValue]) { _, _ in
+            // メモだけの追記は同じ確認。対象や確認方法を変えたら前の結果を使わない。
+            outcome = ""
+            severity = ""
+        }
+        .tracksUnsavedInput(dirty)
+        .interactiveDismissDisabled(busy || dirty)
     }
 
     private var canSave: Bool {
         guard let stage else { return !trim(url).isEmpty }
-        return !trim(note).isEmpty && (stage == .distribution || !trim(device).isEmpty)
-            && (stage != .qa || !trim(operation).isEmpty)
+        let validOutcome = outcome == "pass" || outcome == "blocked" || (stage == .availability && outcome == "waiting")
+        return validOutcome && !trim(note).isEmpty && (stage == .distribution || !trim(device).isEmpty)
+            && (stage != .qa || (installedDevices.contains(device) && !trim(operation).isEmpty))
     }
 
     private var arguments: [String] {

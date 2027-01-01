@@ -40,6 +40,7 @@ struct ArchivePane: View {
                             TextField(".xcarchive のパス", text: $archivePath)
                                 .accessibilityLabel("アーカイブのパス")
                                 .autocorrectionDisabled()
+                                .disabled(inspecting)
                                 .onSubmit { inspectPath() }
                             Button("点検") { inspectPath() }
                                 .disabled(inspecting || archivePath.isBlank)
@@ -59,6 +60,7 @@ struct ArchivePane: View {
                 case .failure: error = "アーカイブを選べませんでした。パスの貼り付けかドラッグも使えます。"
                 }
             }
+            .preference(key: StepHasEdits.self, value: !newBuild.isEmpty || !archivePath.isEmpty)
             .dropDestination(for: URL.self) { urls, _ in
                 guard project.phase.editable, urls.count == 1, urls[0].isFileURL, !inspecting else { return false }
                 archivePath = urls[0].path(percentEncoded: false)
@@ -126,7 +128,7 @@ struct ArchivePane: View {
                     error = "配信するバージョンの設定が変わりました。表示されているバージョンで点検し直してください。"
                     return
                 }
-                store.update(project.id) { $0.recordArchive(result) }
+                if store.update(project.id, { $0.recordArchive(result) }) { archivePath = "" }
             } catch {
                 self.error = error.localizedDescription
             }

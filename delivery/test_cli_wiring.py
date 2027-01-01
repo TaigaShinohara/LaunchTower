@@ -40,6 +40,24 @@ class ChoiceLiteralTests(unittest.TestCase):
     def setUp(self):
         self.parser = launchtower.build_parser()
 
+    def test_entry_points_and_recovery(self):
+        commands = next(action.choices for action in self.parser._actions
+                        if isinstance(action, argparse._SubParsersAction))
+        help_text = self.parser.format_help()
+        for name in commands:
+            self.assertRegex(help_text, rf"(?m)^ +{re.escape(name)}\s")
+        for args in ([], ["resuem"]):
+            result = subprocess.run([sys.executable, ROOT / "launchtower.py", *args], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(result.stdout)
+            self.assertIn("start", result.stderr)
+            self.assertIn("resume", result.stderr)
+            self.assertLess(len(result.stderr), 300)
+            self.assertIn("python3 delivery/launchtower.py ", result.stderr)
+            self.assertIn("--help", result.stderr.splitlines()[-1])
+            if args:
+                self.assertNotIn(args[0], result.stderr)
+
     def test_choices_follow_their_modules(self):
         import app_preview
         import device_import

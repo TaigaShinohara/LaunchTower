@@ -28,6 +28,10 @@ class JourneyTest(unittest.TestCase):
         self.assertEqual([item["owner"] for item in result["stages"]],
                          [turn if key == current else "none" for key in KEYS])
 
+    def test_apple_manual_store_step_is_not_local_preparation(self):
+        result = journey("production", [step("apple_screen", "owner", "blocked")], NON_GATING)
+        self.check(result, "review", "owner", "apple_screen", "done done done done skipped attention upcoming")
+
     def test_normal_progress_points_at_the_earliest_open_stage(self):
         result = journey("production", [step("storefront"), step("artifact"),
                                         step("local_draft", "ai", "ready"), step("screenshots")], NON_GATING)

@@ -35,6 +35,10 @@ struct MissingQuestionsPane: View {
     @State private var correcting = false
     @State private var preview: MissingQuestionsReport.Preview?
     @Environment(\.dismiss) private var dismiss
+    /// 訂正で最後の印を外しても、空欄の送信はせず、保存した値には戻せるようにする。
+    @State private var productNeedsID = false
+    @State private var formRevision = 0
+    private var dirty: Bool { productNeedsID || (correcting ? !answers.isEmpty : !given().isEmpty) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -42,7 +46,12 @@ struct MissingQuestionsPane: View {
             Picker("編集する項目", selection: $correcting) {
                 Text("あとで答える質問").tag(false)
                 Text("保存した申告の訂正").tag(true)
-            }.pickerStyle(.segmented).disabled(busy || !given().isEmpty)
+            }.pickerStyle(.segmented).disabled(report == nil || busy || dirty)
+                .onChange(of: correcting) { _, _ in
+                    answers = [:]
+                    saved = nil
+                    error = nil
+                }
             Text(correcting ? "ここで直せるのは申告だけです。テスター・連絡先・掲載文の書き手・ポリシーの置き場所は、決めた後はこの画面で変えられません。訂正は表示されたストアに共通です。バージョンごとに保存した回答は維持します。今回だけの変更は「最初の質問の回答を編集」から行います。" :
                   "回答した項目だけを追加します。保存済みの値は変わりません。テスター・連絡先・掲載文の書き手・ポリシーの置き場所は、決めた後はこの画面で変えられません。URL・メールアドレス・鍵は入力しません。")
                 .font(.callout).foregroundStyle(Color.subtle)
@@ -69,13 +78,13 @@ struct MissingQuestionsPane: View {
                             }
                             Divider()
                         }
-                    } else if busy {
-                        ProgressView().controlSize(.small).accessibilityLabel("読み込み中")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
             }
+            .id(formRevision)
+            .onPreferenceChange(ProductNeedsID.self) { [missing = $productNeedsID] in missing.wrappedValue = $0 }
             .disabled(busy)
             if let saved { Text(saved).font(.callout) }
             if let error {
@@ -84,26 +93,28 @@ struct MissingQuestionsPane: View {
             }
             HStack {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("処理中") }
-                if !given().isEmpty { Text("編集中・未保存").font(.caption) }
+                if dirty { Text("編集中・未保存").font(.caption) }
                 Spacer()
-                Button("閉じる", role: .cancel) { if given().isEmpty { dismiss() } else { discard = true } }
-                    .keyboardShortcut(.cancelAction).disabled(busy)
-                if preview != nil {
-                    Button("入力に戻る") { preview = nil }.disabled(busy)
-                } else if !given().isEmpty {
-                    Button("入力を取り消す") { answers = [:] }.disabled(busy)
+                FittingRow {
+                    Button("閉じる", role: .cancel) { if dirty { discard = true } else { dismiss() } }
+                        .keyboardShortcut(.cancelAction).disabled(busy)
+                    if preview != nil {
+                        Button("入力に戻る") { preview = nil }.disabled(busy)
+                    } else if dirty {
+                        Button("入力を取り消す") { answers = [:]; formRevision += 1; error = nil }.disabled(busy)
+                    }
+                    Button(correcting ? (preview == nil ? "影響するバージョンを確認" : "共通申告を訂正") : "保存") { save() }
+                        .buttonStyle(.borderedProminent).tint(.launchTowerFill)
+                        // Return で進むのは、足すだけの「保存」に限る。訂正は影響を見てから押す。
+                        .keyboardShortcut(correcting ? nil : .defaultAction)
+                        .disabled(busy || given().isEmpty || productNeedsID)
                 }
-                Button(correcting ? (preview == nil ? "影響するバージョンを確認" : "共通申告を訂正") : "保存") { save() }
-                    .buttonStyle(.borderedProminent).tint(.launchTowerFill)
-                    // Return で進むのは、足すだけの「保存」に限る。訂正は影響を見てから押す。
-                    .keyboardShortcut(correcting ? nil : .defaultAction)
-                    .disabled(busy || given().isEmpty)
             }
         }
         .padding(22)
         .frame(width: 660, height: 540)
-        .interactiveDismissDisabled(busy || !given().isEmpty)
-        .tracksUnsavedInput(!given().isEmpty)
+        .interactiveDismissDisabled(busy || dirty)
+        .tracksUnsavedInput(dirty)
         .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discard) {
             Button("破棄して閉じる", role: .destructive) { dismiss() }
             Button("入力に戻る", role: .cancel) {}
@@ -112,8 +123,9 @@ struct MissingQuestionsPane: View {
     }
 
     private func binding(_ question: StartGuideReport.Question) -> Binding<String> {
-        Binding(get: { answers[question.key] ?? (correcting ? question.defaultValue ?? "" : "") },
-                set: { answers[question.key] = $0; saved = nil })
+        let original = correcting ? question.defaultValue ?? "" : ""
+        return Binding(get: { answers[question.key] ?? original },
+                       set: { answers[question.key] = $0 == original ? nil : $0; saved = nil })
     }
 
     private func given() -> [String: String] {

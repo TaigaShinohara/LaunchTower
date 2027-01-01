@@ -81,6 +81,12 @@ enum StartGuideChoices {
         var amount = ""
         var period = ""
 
+        /// 商品IDのない行はエンジンに送れない。ほかの欄を先に書いた場合は保存前に知らせる。
+        var needsID: Bool {
+            productID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                (!type.isEmpty || currency != "JPY" || !amount.isEmpty || !period.isEmpty)
+        }
+
         static func == (lhs: Product, rhs: Product) -> Bool {
             lhs.productID == rhs.productID && lhs.type == rhs.type && lhs.currency == rhs.currency
                 && lhs.amount == rhs.amount && lhs.period == rhs.period

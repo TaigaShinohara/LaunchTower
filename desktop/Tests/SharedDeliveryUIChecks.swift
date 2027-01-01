@@ -287,6 +287,7 @@ struct SharedDeliveryUIChecks {
         _ = try await anchor("release-\(ios)")
         try await checkSimpleAsk(window, workspace: workspace, board: board)
         try await checkManualRecheck(window, workspace: workspace)
+        try await checkDeviceRetry(window, workspace: workspace)
         try await checkSimpleQuestion(window, workspace: workspace)
         try await checkSimpleStore(window, workspace: workspace)
         try await checkSimpleReview(window, workspace: workspace)
@@ -306,6 +307,7 @@ struct SharedDeliveryUIChecks {
         defaults.removeObject(forKey: key)
         try Data(#"{"releases":[],"legacy":[]}"#.utf8).write(to: empty)
         show(window, workspace: workspace)
+        try await capture(window, workspace: workspace, name: "empty-pad")
         try await click("practice-open", in: window)
         try await click("practice-next", in: window)
         try await click("practice-hold", in: window)
@@ -325,6 +327,7 @@ struct SharedDeliveryUIChecks {
         try await click("practice-next", in: window)
         try await click("practice-add", in: window)
         _ = try await anchor("guide-folder")
+        try await capture(window.attachedSheet ?? window, workspace: workspace, name: "add-folder")
         try await closeSheet(window)
         try await visible("list-empty")
     }
@@ -354,7 +357,7 @@ struct SharedDeliveryUIChecks {
             try JSONSerialization.data(withJSONObject: result).write(to: answer, options: .atomic)
         }
         var expected = try calls()
-        try respond(["state": "confirmation_required", "confirmation": "preview", "sections": sections])
+        try respond(["state": "confirmation_required", "confirmation": String(repeating: "a", count: 64), "sections": sections])
         show(window, workspace: workspace)
         try await click("release-\(ios)", in: window)
         try await click("simple-review-open", in: window)
@@ -375,13 +378,13 @@ struct SharedDeliveryUIChecks {
             throw Failure(description: "戻る操作で承認しました")
         }
         for (button, flag) in [("save", "--save-approval"), ("submit", "--approve")] {
-            let digest = "current-\(button)"
+            let digest = String(repeating: button == "save" ? "b" : "c", count: 64)
             try respond(["state": "confirmation_required", "confirmation": digest, "sections": sections])
             try await click("simple-review-read", in: window)
             _ = try await anchor("simple-review-full")
             expected.append(["submit", ios])
             guard try calls() == expected else { throw Failure(description: "全文を開くだけで承認しました") }
-            try respond(button == "save" ? ["state": "approval_saved"] : ["error": "確認後に内容が変わりました。"])
+            try respond(button == "save" ? ["state": "approval_saved", "confirmation": digest] : ["error": "確認後に内容が変わりました。"])
             if button == "save" {
                 let submit = try await anchor("simple-review-submit")
                 submit.scrollToVisible(submit.bounds)
@@ -399,7 +402,7 @@ struct SharedDeliveryUIChecks {
         }
         _ = try await anchor("simple-attention")
         try await click("simple-review-open", in: window)
-        try respond(["state": "confirmation_required", "confirmation": "incomplete", "sections": []])
+        try respond(["state": "confirmation_required", "confirmation": String(repeating: "d", count: 64), "sections": []])
         try await click("simple-review-read", in: window)
         _ = try await anchor("simple-attention")
         guard DeliveryCheckAnchor.views["simple-review-submit"] == nil, window.attachedSheet == nil else {
@@ -419,7 +422,7 @@ struct SharedDeliveryUIChecks {
         }
         try? manager.removeItem(at: live)
         try manager.copyItem(at: workspace.appendingPathComponent("journey-question.json"), to: live)
-        try Data("{}".utf8).write(to: answer)
+        try Data(#"{"start_missing":{"app":"fixture","missing":[],"next":"","added":["ios.public_pages"]}}"#.utf8).write(to: answer)
         defer {
             try? manager.removeItem(at: live)
             try? manager.removeItem(at: answer)
@@ -508,13 +511,30 @@ struct SharedDeliveryUIChecks {
         try await gone("simple-ask-open")
         try await capture(window, workspace: workspace, name: "simple-ask-copied")
 
-        // 外部に依頼した状態から再開する。再コピーと受領の記録では作業を起動しない。
-        let arranged = SimpleStatus.Handoffs(saved ?? Data()).saving(.arranged, for: key)
-        UserDefaults.standard.set(arranged, forKey: "handoffStates.v1")
-        // 擬似応答がある間だけ、テスト用エンジンが prepare と go の呼び出しを記録する。
+        // 再起動時にクリップボードの内容が違っても、コピーし直せる。貼り付けも送信も自動化しない。
+        board.clearContents()
+        _ = board.setString("別の内容", forType: .string)
+        show(window, workspace: workspace)
+        try await click("release-\(ios)", in: window)
+        _ = try await anchor("simple-ask-arrange")
+        try await click("simple-ask-copy", in: window)
+        _ = try await anchor("simple-ask-done")
+        guard board.string(forType: .string) == text else { throw Failure(description: "再開した依頼の文面がコピーされていません") }
+
+        // コピーと依頼は別の操作。依頼を記録しても作業を起動しない。
         try Data(#"""
         {"go":{"state":"in_progress","app":"fixture","releases":[],"left":{"person":[],"agent":[],"store":[]},"next":""}}
         """#.utf8).write(to: answer)
+        let prior = calls()
+        let copied = SimpleStatus.Handoffs(UserDefaults.standard.data(forKey: "handoffStates.v1") ?? Data())
+        guard copied.state(key) == .copied else { throw Failure(description: "コピーだけで依頼済みになりました") }
+        try await click("simple-ask-arrange", in: window)
+        _ = try await anchor("simple-ask-receive")
+        let arranged = SimpleStatus.Handoffs(UserDefaults.standard.data(forKey: "handoffStates.v1") ?? Data())
+        guard calls() == prior, arranged.state(key) == .arranged else {
+            throw Failure(description: "外部への依頼の記録で作業が始まったか、記録が残っていません")
+        }
+        // 再開後も、再コピーと受領の記録では作業を起動しない。
         show(window, workspace: workspace)
         try await click("release-\(ios)", in: window)
         _ = try await anchor("simple-ask-receive")
@@ -582,6 +602,40 @@ struct SharedDeliveryUIChecks {
         }
     }
 
+    /// 実機には接続しない。照合拒否の後、入力し直さずに同じ対象を再試行できること。
+    private static func checkDeviceRetry(_ window: NSWindow, workspace: URL) async throws {
+        let live = workspace.appendingPathComponent("journey-fixture.json")
+        let result = workspace.appendingPathComponent("device-result.json")
+        defer {
+            try? FileManager.default.removeItem(at: live)
+            try? FileManager.default.removeItem(at: result)
+        }
+        let template = workspace.appendingPathComponent("journey-ask.json")
+        var journey = try JSONSerialization.jsonObject(with: Data(contentsOf: template)) as! [String: Any]
+        journey["next"] = ["code": "device_identity", "device": "Test", "title": "端末を確認", "owner": "operator",
+                           "state": "blocked", "category": "operator_action", "reason": "未確認", "resume_when": "照合"]
+        try JSONSerialization.data(withJSONObject: journey).write(to: live, options: .atomic)
+        func writeResult(_ outcome: String) throws {
+            let row: [String: Any] = ["id": 1, "source": "devicectl", "kind": "device", "subject": "Test",
+                                      "outcome": outcome, "observed_at": "2026-01-01", "release_id": ios]
+            let reply: [String: Any] = ["id": ios, "readbacks": ["history": [row]],
+                                        "progress": [["check": "device", "device": "Test", "outcome": outcome]]]
+            try JSONSerialization.data(withJSONObject: ["resume": reply]).write(to: result, options: .atomic)
+        }
+        try writeResult("unconfirmed")
+        show(window, workspace: workspace)
+        try await click("release-\(ios)", in: window)
+        try await click("device-read", in: window)
+        try await type("fixture-device", at: "device-identifier", in: window)
+        try await click("device-save", in: window)
+        _ = try await anchor("record-failure")
+        guard let sheet = window.attachedSheet else { throw Failure(description: "端末照合の失敗で入力が消えました") }
+        try await capture(sheet, workspace: workspace, name: "device-retry")
+        try writeResult("matches")
+        try await click("device-save", in: window)
+        try await waitForSheetToClose(window)
+    }
+
     private static func gone(_ id: String) async throws {
         for _ in 0..<50 {
             if DeliveryCheckAnchor.views[id] == nil { return }
@@ -647,10 +701,15 @@ struct SharedDeliveryUIChecks {
         try await click("test-stage-availability", in: window)
         try await type("Android QA", at: "test-device", in: window)
         try await type("配布ページが開いた", at: "test-note", in: window)
+        // 端末と記録だけでは合格にしない。結果を明示して初めて保存できる。
+        try await click("test-save", in: window)
+        guard window.attachedSheet != nil else { throw Failure(description: "結果を選ばず保存できました") }
+        try await click("test-outcome-pass", in: window)
         try await save(in: window)
         try await click("test-stage-qa", in: window)
         try await type("PDFを開く", at: "test-operation", in: window)
         try await type("合成PDFを表示できた", at: "test-note", in: window)
+        try await click("test-outcome-pass", in: window)
         try await save(in: window)
         let first = try testing(workspace, stage: "qa").first
         guard let id = first?["id"] as? Int else { throw Failure(description: "QAを読み戻せません") }
@@ -753,16 +812,86 @@ struct SharedDeliveryUIChecks {
             try String(contentsOf: workspace.appendingPathComponent("calls.jsonl"), encoding: .utf8)
                 .split(separator: "\n").map { try JSONDecoder().decode([String].self, from: Data($0.utf8)) }
         }
-        try Data(#"""
-        {"state":"confirmation_required","confirmation":"abc","summary":{"version":"1.0.12"},
-         "sections":[{"id":"release","title":"対象版","rows":[{"label":"版","value":"1.0.12"}]}]}
-        """#.utf8).write(to: workspace.appendingPathComponent("submit-fixture.json"))
+        let packet = try cli(workspace, ["approval-packet", ios])["approval_packet"] as? [String: Any]
+        guard let sections = packet?["sections"] as? [[String: Any]] else { throw Failure(description: "確認票がありません") }
+        let digest = String(repeating: "a", count: 64)
+        func response(_ rows: [[String: Any]], _ code: String) throws -> Data {
+            let result: [String: Any] = ["state": "confirmation_required", "confirmation": code,
+                                         "summary": ["version": "1.0.12"], "sections": rows]
+            return try JSONSerialization.data(withJSONObject: result)
+        }
+        for required in ["release", "artifact", "listing", "images", "store", "checks", "evidence"] {
+            let missing = try response(sections.filter { $0["id"] as? String != required }, digest)
+            guard ReleaseApprovalPacket(confirmation: missing)?.hasReviewContent != true else {
+                throw Failure(description: "確認票の必須項目がありません \(required)")
+            }
+        }
+        for code in ["", " ", "abc", String(repeating: "g", count: 64), String(repeating: "1", count: 65)] {
+            guard !ReleaseApprovalPacket.validConfirmation(code) else {
+                throw Failure(description: "不正な確認値を受け入れました")
+            }
+        }
+        // 画面提出の承認と自動公開は別々。確認値の欠落や取り違えでは進めない。
+        func screenPacket(_ publication: String?) throws -> ReleaseApprovalPacket {
+            var screen = ["next": "approval", "hold": "", "confirmation": digest]
+            screen["publication_confirmation"] = publication
+            let report: [String: Any] = ["action": "submit", "sections": sections, "changes": [], "screen": screen]
+            return try JSONDecoder().decode(ReleaseApprovalPacket.self, from: JSONSerialization.data(withJSONObject: report))
+        }
+        let manual = try screenPacket(nil)
+        let automatic = try screenPacket(String(repeating: "b", count: 64))
+        let reused = try screenPacket(digest)
+        guard manual.matches(action: "submit", screenActive: true, automatic: false),
+              !manual.matches(action: "submit", screenActive: true, automatic: true),
+              automatic.matches(action: "submit", screenActive: true, automatic: true),
+              !automatic.matches(action: "publish", screenActive: true, automatic: true),
+              !automatic.matches(action: "submit", screenActive: false, automatic: true),
+              !reused.matches(action: "submit", screenActive: true, automatic: true) else {
+            throw Failure(description: "画面提出と自動公開の確認値を区別できません")
+        }
+        let answer = workspace.appendingPathComponent("submit-fixture.json")
+        var expected = [[String]]()
+        for invalid in [try response(sections.filter { $0["id"] as? String != "store" }, digest), try response(sections, " ")] {
+            try invalid.write(to: answer, options: .atomic)
+            try await click("packet-proceed", in: window)
+            expected.append(["submit", ios])
+            _ = try await anchor("operation-message")
+            _ = try await anchor("delivery-idle")
+            guard try calls() == expected, window.attachedSheet == nil, DeliveryCheckAnchor.views["approval-content"] == nil else {
+                throw Failure(description: "不完全な確認票で承認へ進みました")
+            }
+            try await click("approval-packet", in: window)
+            _ = try await anchor("packet-content")
+        }
+        try response(sections, digest).write(to: answer, options: .atomic)
         try await click("packet-proceed", in: window)
+        expected.append(["submit", ios])
         let approval = try await anchor("approval-content")
         guard approval.window === window.attachedSheet else { throw Failure(description: "承認の画面を開けません") }
-        guard try calls() == [["submit", ios]] else { throw Failure(description: "承認の前に送信が呼ばれました") }
+        guard try calls() == expected else { throw Failure(description: "承認の前に送信が呼ばれました") }
         try await closeSheet(window)
-        guard try calls() == [["submit", ios]] else { throw Failure(description: "「戻る」で送信が呼ばれました") }
+        guard try calls() == expected else { throw Failure(description: "「戻る」で送信が呼ばれました") }
+
+        // 送信要求に確認票と同じ応答が返っても、再承認させない。実際の送信先には接続しない。
+        try await click("approval-packet", in: window)
+        try await click("packet-proceed", in: window)
+        expected.append(["submit", ios])
+        try await click("send-confirm", in: window)
+        try await click("approval-submit", in: window)
+        expected.append(["submit", ios, "--approve", digest])
+        // 模擬応答はシートの終了アニメーションより先に届くことがある。処理と表示の両方を待つ。
+        _ = try await anchor("operation-message")
+        _ = try await anchor("delivery-idle")
+        guard try calls() == expected else {
+            throw Failure(description: "模擬送信の呼び出し回数か対象が違います")
+        }
+        try await waitForSheetToClose(window)
+        let notice = try await anchor("send-outcome-unknown")
+        guard notice.window === window, window.attachedSheet == nil,
+              DeliveryCheckAnchor.views["approval-content"]?.window?.isVisible != true else {
+            throw Failure(description: "送信結果が分からないまま再承認へ進みました")
+        }
+        guard try calls() == expected else { throw Failure(description: "不明な送信結果の後に再送しました") }
 
         try Data(#"""
         {"go":{"state":"in_progress","app":"fixture","releases":[{"id":"fixture/ios/1.0.12/108/production","progress":[]}],
@@ -803,14 +932,15 @@ struct SharedDeliveryUIChecks {
         // 登録すると、登録した版に移って自動の作業が始まる。
         // 結果の表示後も一覧の再読み込み中は「アプリを追加」が無効。操作の終了を待つ。
         try await gone("operation-cancel")
-        try await click("start-guide", in: window)
+        try await click("start-draft-link", in: window)
         try await click("guide-finish", in: window)
         try await click("guide-register", in: window)
         for _ in 0..<200 where try calls().last == run { try await Task.sleep(for: .milliseconds(100)) }
         guard let started = try calls().last, started.count >= 4, started.contains("--expected-release"), started[0] == "go", started[1] != "fixture" else {
             throw Failure(description: "登録しても自動の作業が始まりません")
         }
-        try await closeSheet(window)
+        try await click("guide-open-pad", in: window)
+        try await waitForSheetToClose(window)
         _ = try await anchor("release-detail-\(started[1])/ios/1.0/1/production")
         for name in ["submit-fixture.json", "go-fixture.json"] {
             try FileManager.default.removeItem(at: workspace.appendingPathComponent(name))

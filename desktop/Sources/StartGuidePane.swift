@@ -198,6 +198,13 @@ struct StartGuideReport: Decodable, Sendable {
     var source: Source?
     var draft_revision, proposal_fingerprint, file_token, id_conflict, repo_path, internal_id: String?
     var drafts: [Draft]?
+    var resumed_note: String?
+    var dropped_note: String?
+    struct DroppedProposal: Decodable, Sendable {
+        let title, value, reason: String
+        let evidence: [String]
+    }
+    var proposal_dropped: [DroppedProposal]?
     var repair: [Question]?
     var file_changes: [String]?
     var quick: Bool? = nil
@@ -219,6 +226,12 @@ struct StartGuideReport: Decodable, Sendable {
     /// 控えてある途中の回答を消す操作。`confirm_required` は消す前の確認、`discarded` は消した後。
     struct Discard: Decodable, Sendable { let id: String; let state: String; let title: String?; let message: String? }
     var discard: Discard? = nil
+
+    var asksForFolder: Bool { round?.questions.contains { $0.key == "repo" } == true }
+    var needsStoreCorrection: Bool {
+        dropped_note != nil && repair?.contains { $0.key == "platforms" } == true
+            && (state == "ready" || (state == "files_ready" && file_token == nil))
+    }
 }
 
 struct StartGuideResponse: Decodable, Sendable {
@@ -266,7 +279,11 @@ struct StartGuidePane: View {
     @State private var localName = ""
     @State private var confirmedFiles = false
     @State private var changes = ""
-    private var dirty: Bool { !answers.isEmpty || !localName.isEmpty }
+    /// 設問が切り替わったときと明示的な入力取消時に、検索語や書きかけの商品行もリセットする。
+    @State private var formRevision = 0
+    @AccessibilityFocusState private var errorFocused: Bool
+    @State private var productNeedsID = false
+    private var dirty: Bool { productNeedsID || !answers.isEmpty || !localName.isEmpty }
     @State private var busy = false
     @State private var error: String?
     @State private var errorKind: String?
@@ -277,18 +294,17 @@ struct StartGuidePane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("アプリを追加").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if report?.state != "registered" {
-                Text("フォルダから読み取れることは、聞かずに埋めます。答えは保存され、閉じても続きから始められます。")
-                    .font(.callout).foregroundStyle(Color.subtle)
+                Text("アプリを追加").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             }
             if let error {
                 // 入力の誤りは、画面に残っている欄で直す。読み直しは、途中の回答が変わったときと、読めなかったときに出す。
-                if StartGuideRules.offersReload(errorKind: errorKind) {
+                // 開く対象が見つからなかったとき、引数なしで別のアプリを開かない。
+                if (report != nil || opening.isEmpty), StartGuideRules.offersReload(errorKind: errorKind) {
                     Button("保存した回答を読み直す") { run([]) }.disabled(busy)
                 }
                 Text(error).foregroundStyle(Color.danger).font(.callout.bold()).textSelection(.enabled)
-                    .accessibilityLabel(error)
+                    .accessibilityFocused($errorFocused)
                 if DeveloperToolsInstallButton.applies(to: error) { DeveloperToolsInstallButton() }
             }
             ScrollView {
@@ -296,16 +312,21 @@ struct StartGuidePane: View {
                     if let report {
                         sessions(report)
                         if correcting {
-                            ForEach(report.repair ?? []) { entry($0) }
+                            ForEach(report.repair ?? []) { question in
+                                if question.key == "bundle_confirm", let rows = report.confirmation, !rows.isEmpty {
+                                    DisclosureGroup("保存した値の確認表") { confirmation(rows).padding(.top, 4) }
+                                }
+                                entry(question)
+                            }
                         } else { content(report) }
-                    } else if busy {
-                        ProgressView().controlSize(.small).accessibilityLabel("読み込み中")
                     }
                 }
                 .disabled(busy)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
             }
+            .id(formRevision)
+            .onPreferenceChange(ProductNeedsID.self) { [missing = $productNeedsID] in missing.wrappedValue = $0 }
             .confirmationDialog("この途中の回答を消しますか？",
                                 isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
                                 presenting: discarding) { ask in
@@ -321,82 +342,113 @@ struct StartGuidePane: View {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("処理中") }
                 if dirty { Text("編集中・未保存").font(.caption) }
                 Spacer()
-                Button("閉じる", role: .cancel) { if dirty { discard = true } else { dismiss() } }.disabled(busy).keyboardShortcut(.cancelAction).launchTowerCheckID("release-sheet-close")
-                if correcting {
-                    Button("訂正を保存") { run(["--answers-json", encodedAnswers()]) }.disabled(busy || encodedAnswers() == "{}")
-                } else if let report { primary(report) }
+                FittingRow {
+                    if report?.state != "registered" {
+                        Button("閉じる", role: .cancel) { if dirty { discard = true } else { dismiss() } }
+                            .disabled(busy).keyboardShortcut(.cancelAction).launchTowerCheckID("release-sheet-close")
+                    }
+                    if correcting {
+                        Button("訂正を保存") { run(["--answers-json", encodedAnswers()]) }.disabled(busy || productNeedsID || encodedAnswers() == "{}")
+                            .buttonStyle(.borderedProminent).tint(.launchTowerFill)
+                    } else if let report { primary(report).disabled(productNeedsID) }
+                }
             }
         }
         .padding(22)
-        .frame(width: 660, height: 540)
+        // 最初の選択だけのときは、案内のすぐ下に主操作を置く。回答やエラーには元の広さを使う。
+        .frame(width: 660, height: compactFolder ? 240 : 540)
         .interactiveDismissDisabled(busy || dirty)
         .tracksUnsavedInput(dirty)
         .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discard) {
             Button("破棄して閉じる", role: .destructive) { dismiss() }
             Button("入力に戻る", role: .cancel) {}
         }
+        .onChange(of: error) { _, message in errorFocused = message != nil }
         .task { run(opening) }
+    }
+
+    private var compactFolder: Bool {
+        guard error == nil, !correcting, done.isEmpty, changes.isEmpty else { return false }
+        guard let report else { return opening.isEmpty || opening == ["--new-draft"] }
+        return report.asksForFolder && (report.drafts ?? []).isEmpty && report.dropped_note == nil
+            && report.resumed_note == nil && report.source?.message == nil
     }
 
     @ViewBuilder private func sessions(_ value: StartGuideReport) -> some View {
         if value.state != "registered" {
-            HStack {
-                if let path = value.repo_path, !path.isEmpty {
-                    Label(URL(fileURLWithPath: path).lastPathComponent, systemImage: "folder").help(path)
-                } else {
-                    Text("新しいアプリ")
-                }
-                Spacer()
-                Menu("ほかの操作") {
-                    // 質問に答えている間は、答え直しを脇に置く。止まったときと確認のときは、画面に出す。
-                    if value.state == "in_progress", !(value.repair ?? []).isEmpty, !correcting {
-                        Button("前の回答を直す") { correcting = true }
-                    }
-                    if let path = value.repo_path, !path.isEmpty {
-                        Button("ソースの保管状態を確認") { run(["--check-source"]) }
-                        Divider()
-                    }
-                    Button("新しく追加") { run(["--new-draft"]) }
-                    ForEach(value.drafts ?? []) { item in
-                        Button("再開　\(item.title)　\(item.repo)") { run(["--resume-draft", item.id]) }
-                    }
-                    if !(value.drafts ?? []).isEmpty {
-                        Divider()
-                        // 間違えて選んだフォルダの回答を片づける。消す前に、対象を見せて確認する。
-                        Menu("途中の回答を消す") {
-                            ForEach(value.drafts ?? []) { item in
-                                Button("\(item.title)　\(item.repo)…") {
-                                    run(StartGuideRules.discardArguments(id: item.id, confirmed: false))
-                                }
-                            }
-                        }
-                    }
-                }.fixedSize().disabled(dirty)
+            if !value.asksForFolder || !(value.drafts ?? []).isEmpty {
+                sessionMenu(value)
             }
+            if let resumed = value.resumed_note { Text(resumed).font(.callout) }
             if !done.isEmpty { Text(done).font(.callout) }
-            if let apps = value.registered_apps, !apps.isEmpty {
-                Text("このフォルダのアプリは、もう一覧にあります（\(apps.map { $0.name ?? $0.id }.joined(separator: "、"))）。次のバージョンを足すときは、アプリの画面の「次のバージョンを準備…」を使います。同じ管理名で追加し直すと、保存済みのストア側のIDと回答は残ります。")
+            if let note = value.dropped_note {
+                Label(note, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.warning).fixedSize(horizontal: false, vertical: true)
+            } else if let apps = value.registered_apps, !apps.isEmpty {
+                Text("このフォルダのアプリは追加済みです（\(apps.map { $0.name ?? $0.id }.joined(separator: "、"))）。更新するには、アプリの画面で「次のバージョンを準備…」を選びます。")
                     .font(.callout)
             }
             if let message = value.source?.message { Text(message).font(.callout) }
             if !changes.isEmpty { Text(changes).foregroundStyle(Color.danger) }
-            if !(value.repair ?? []).isEmpty, correcting || value.state != "in_progress" {
+            if correcting || (!(value.repair ?? []).isEmpty && !value.needsStoreCorrection && ["ready", "files_ready"].contains(value.state)) {
                 Button(correcting ? "戻る" : "保存した回答・未定の項目を直す") { correcting.toggle() }.disabled(dirty)
             }
-            if let conflict = value.id_conflict {
+            if !correcting, let conflict = value.id_conflict {
                 Text(conflict)
                 TextField("管理名（内部ID）", text: $localName)
                 Text("管理名は、このMacの中だけで使う名前です。英小文字・数字・ハイフンで書きます（例 beta-2）。ストアのIDは変わりません。")
                     .font(.caption).foregroundStyle(Color.subtle)
                 Button("管理名を変更") { run(["--id", localName]) }.disabled(localName.isEmpty || !answers.isEmpty)
             }
-            if let files = value.file_changes, !files.isEmpty {
+            if !correcting, let files = value.file_changes, !files.isEmpty {
                 Text(files.joined(separator: "\n")).textSelection(.enabled)
                 if value.file_token != nil {
                     Toggle("設定ファイルの変更と対象のバージョンを確認しました", isOn: $confirmedFiles)
                 }
             }
-            if dirty { Button("この画面の入力を取り消す") { answers = [:]; localName = ""; editing = [] } }
+            if dirty {
+                Button("この画面の入力を取り消す") {
+                    answers = [:]
+                    localName = ""
+                    editing = []
+                    confirmedFiles = false
+                    formRevision += 1
+                }
+            }
+        }
+    }
+
+    private func sessionMenu(_ value: StartGuideReport) -> some View {
+        HStack {
+            if let path = value.repo_path, !path.isEmpty {
+                Label(URL(fileURLWithPath: path).lastPathComponent, systemImage: "folder").help(path)
+            }
+            Spacer()
+            Menu("ほかの操作") {
+                // 質問に答えている間は、答え直しを脇に置く。止まったときと確認のときは、画面に出す。
+                if value.state == "in_progress", !(value.repair ?? []).isEmpty, !correcting {
+                    Button("前の回答を直す") { correcting = true }
+                }
+                if let path = value.repo_path, !path.isEmpty {
+                    Button("ソースの保管状態を確認") { run(["--check-source"]) }
+                    Divider()
+                    Button("別のアプリを追加…") { run(["--new-draft"]) }
+                }
+                ForEach(value.drafts ?? []) { item in
+                    Button("再開　\(item.title)　\(item.repo)") { run(["--resume-draft", item.id]) }
+                }
+                if !(value.drafts ?? []).isEmpty {
+                    Divider()
+                    // 間違えて選んだフォルダの回答を片づける。消す前に、対象を見せて確認する。
+                    Menu("途中の回答を消す") {
+                        ForEach(value.drafts ?? []) { item in
+                            Button("\(item.title)　\(item.repo)…") {
+                                run(StartGuideRules.discardArguments(id: item.id, confirmed: false))
+                            }
+                        }
+                    }
+                }
+            }.fixedSize().disabled(dirty)
         }
     }
 
@@ -418,23 +470,27 @@ struct StartGuidePane: View {
     }
 
     @ViewBuilder private func content(_ report: StartGuideReport) -> some View {
-        if report.state != "registered", let rows = report.confirmation, !rows.isEmpty { confirmation(rows) }
+        let confirming = report.round?.questions.contains { $0.key == "bundle_confirm" } == true
+        if confirming || ["ready", "files_ready"].contains(report.state), let rows = report.confirmation, !rows.isEmpty {
+            confirmation(rows)
+        }
         if ["ready", "files_ready"].contains(report.state) { versionNote(report) }
         // 回の番号は出さない。聞かない回を飛ばすと番号も飛び、残りの量を誤って伝える。
-        if let round = report.round, round.questions.contains(where: { $0.key == "repo" }) {
-            Text(round.title).font(.headline)
-            Text(folderHint ?? "最初に、この端末にあるアプリのソースのフォルダを選びます。中のファイルを読み取るだけで、何も書き換えません。")
-                .font(.callout)
+        if report.asksForFolder {
+            Text(folderHint ?? "アプリのソースから配信設定の候補を探します。").font(.headline)
+            Text("ファイルは変更しません。保存した回答は一覧から再開できます。")
+                .font(.callout).foregroundStyle(Color.subtle)
         } else if report.state == "review", let rows = report.proposal {
-            review(rows, later: report.later ?? [], laterNote: report.later_note)
+            review(rows, dropped: report.proposal_dropped ?? [], later: report.later ?? [], laterNote: report.later_note)
         } else if let round = report.round {
-            Text(round.title).font(.headline)
-            pace(report)
+            Text(round.title).font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(round.questions) { question in entry(question) }
+            pace(report)
         } else if report.state == "files_ready", let folder = report.folder {
-            Text("追加の準備ができました").font(.headline)
-            Text("追加すると、点検とビルドを自動で始めます。ストアには何も送りません。署名の確認で、開発者アカウントに接続することがあります。")
-                .font(.callout)
+            if !report.needsStoreCorrection {
+                Text("追加すると、点検とビルドを自動で始めます。ストアには何も送りません。署名の確認で、開発者アカウントに接続することがあります。")
+                    .font(.callout)
+            }
             DisclosureGroup("作った設定ファイル") {
                 Text(([folder] + (report.files ?? [])).joined(separator: "\n")).textSelection(.enabled).font(.callout)
                     .foregroundStyle(Color.subtle).frame(maxWidth: .infinity, alignment: .leading)
@@ -464,12 +520,12 @@ struct StartGuidePane: View {
         } else if !report.blockers.isEmpty {
             Text("先に答える項目").font(.headline)
             Text(report.blockers.joined(separator: "、")).font(.callout)
-            if !(report.repair ?? []).isEmpty {
-                Text("下のボタンを押すと、この項目から答え直せます。答えると、設定ファイルを作れます。").font(.callout)
-            }
+        }
+        if !confirming, ["in_progress", "incomplete"].contains(report.state), let rows = report.confirmation, !rows.isEmpty {
+            DisclosureGroup("ストアに入力する値") { confirmation(rows).padding(.top, 4) }
         }
         // フォルダ選びと推奨値の確認では、読むものを画面の主役だけにする。
-        if !["review", "registered"].contains(report.state), report.round?.questions.contains(where: { $0.key == "repo" }) != true {
+        if !["review", "registered"].contains(report.state), !report.asksForFolder {
             DisclosureGroup("今後の作業と待ち時間") { extras(report) }
         }
     }
@@ -482,14 +538,17 @@ struct StartGuidePane: View {
                     .font(.callout.bold()).textSelection(.enabled)
                 if let warnings = report.version_warnings, !warnings.isEmpty {
                     ForEach(warnings, id: \.self) { Text($0).font(.callout).foregroundStyle(Color.warning).textSelection(.enabled) }
-                    Text("回答のバージョンは、上の「保存した回答・未定の項目を直す」から変えられます。")
-                        .font(.caption).foregroundStyle(Color.subtle)
+                    if !report.needsStoreCorrection, !(report.repair ?? []).isEmpty {
+                        Text("回答のバージョンは、上の「保存した回答・未定の項目を直す」から変えられます。")
+                            .font(.caption).foregroundStyle(Color.subtle)
+                    }
                 }
             }
         }
     }
 
-    private func review(_ rows: [StartGuideReport.Proposal], later: [String], laterNote: String?) -> some View {
+    private func review(_ rows: [StartGuideReport.Proposal], dropped: [StartGuideReport.DroppedProposal],
+                        later: [String], laterNote: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text("フォルダから分かったこと").font(.headline)
@@ -498,6 +557,18 @@ struct StartGuidePane: View {
             }
             Text("違うところだけ「変更」を押します。取り消せない値は、追加の前にもう一度確かめます。")
                 .font(.callout).foregroundStyle(Color.subtle)
+            ForEach(Array(dropped.enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("候補から除外　" + item.title + (item.value.isEmpty ? "" : "　" + item.value),
+                          systemImage: "exclamationmark.triangle")
+                        .font(.callout.bold()).foregroundStyle(Color.warning)
+                    Text(item.reason).font(.callout)
+                    if !item.evidence.isEmpty {
+                        Text(item.evidence.joined(separator: "、")).font(.caption).foregroundStyle(Color.subtle)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
             ForEach(rows) { row in
                 VStack(alignment: .leading, spacing: 4) {
                     if editing.contains(row.key) {
@@ -613,14 +684,14 @@ struct StartGuidePane: View {
 
     @ViewBuilder private func primary(_ report: StartGuideReport) -> some View {
         switch report.state {
-        case "in_progress" where report.round?.questions.contains(where: { $0.key == "repo" }) == true:
+        case "in_progress" where report.asksForFolder:
             Button("アプリのフォルダを選ぶ…") { chooseFolder() }
                 .buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy)
                 .launchTowerCheckID("guide-folder")
         case "in_progress":
             // 押せない理由を黙らせない。答えが1つもないときは、何をすれば進めるかを書く。
-            if !busy && encodedAnswers() == "{}" {
-                Text("1つ答えると進めます。「未定」も選べます。")
+            if !busy && !productNeedsID && encodedAnswers() == "{}" {
+                Text("1つ答えると進めます。")
                     .font(.caption).foregroundStyle(Color.subtle).launchTowerCheckID("guide-answer-hint")
             }
             Button("保存して次へ") { run(["--answers-json", encodedAnswers()]) }
@@ -633,6 +704,9 @@ struct StartGuidePane: View {
             .buttonStyle(.borderedProminent).tint(.launchTowerFill)
             .disabled(busy || !StartGuideAnswers.blanked(answers, keys: (report.proposal ?? []).map(\.key)).isEmpty)
             .launchTowerCheckID("guide-adopt")
+        case _ where report.needsStoreCorrection:
+            Button("対象ストアを見直す") { correcting = true }
+                .buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy || dirty)
         case "ready":
             blockedReason(report)
             Button("設定ファイルを作る") { run(["--finish"]) }.buttonStyle(.borderedProminent).tint(.launchTowerFill).disabled(busy)
@@ -653,6 +727,7 @@ struct StartGuidePane: View {
                 .launchTowerCheckID("guide-answer-open")
         case "registered":
             Button("発射台を見る") { dismiss() }.buttonStyle(.borderedProminent).tint(.launchTowerFill)
+                .keyboardShortcut(.cancelAction)
                 .launchTowerCheckID("guide-open-pad")
         default:
             EmptyView()
@@ -669,9 +744,20 @@ struct StartGuidePane: View {
     }
 
     private func entry(_ question: StartGuideReport.Question, allowsBlank: Bool = true) -> some View {
-        let answer = Binding(get: { answers[question.key] ?? question.defaultValue ?? "" }, set: { answers[question.key] = $0 })
+        let suggestion = StartGuideAnswers.suggestion(key: question.key, value: question.defaultValue, correcting: correcting)
+        let answer = Binding(get: { answers[question.key] ?? (suggestion == nil ? question.defaultValue ?? "" : "") },
+                             set: { answers[question.key] = $0 })
         return VStack(alignment: .leading, spacing: 4) {
             Text(question.title)
+            if let suggestion {
+                Text(question.shownHint).font(.caption).foregroundStyle(Color.subtle)
+                if answer.wrappedValue.isEmpty {
+                    Text("検出した候補　" + (question.shown(suggestion) ?? suggestion)).font(.callout)
+                    Button("この候補に印を付ける") { answer.wrappedValue = suggestion }
+                        .accessibilityLabel("\(question.title)の候補に印を付ける")
+                        .launchTowerCheckID("guide-suggestion-\(question.key)")
+                }
+            }
             if question.key == "platforms" {
                 // 決まった3つから選ぶので、文字を打たせない。送る値はエンジンの形式のまま。
                 HStack(spacing: 16) {
@@ -689,7 +775,9 @@ struct StartGuidePane: View {
             } else {
                 QuestionInput(question: question, allowsBlank: allowsBlank, answer: answer)
             }
-            if question.key != "platforms" { Text(question.shownHint).font(.caption).foregroundStyle(Color.subtle) }
+            if question.key != "platforms", suggestion == nil {
+                Text(question.shownHint).font(.caption).foregroundStyle(Color.subtle)
+            }
             if let rules = question.rules, !rules.isEmpty { IdRulesBox(rules: rules, permanent: question.irreversible == true) }
         }
     }
@@ -745,7 +833,7 @@ struct StartGuidePane: View {
     }
 
     private func encodedAnswers() -> String {
-        // 触っていない問いは既定値で答える（`start --accept-defaults` と同じ）。「未記入」を選んだ問いは送らない。
+        // 未記入の回答と、本人が選んでいない申告の候補は送らない。
         let defaults = (correcting ? [] : report?.round?.questions ?? []).map { (key: $0.key, value: $0.defaultValue) }
         let given = StartGuideAnswers.encode(answers, defaults: defaults)
         guard let data = try? JSONEncoder().encode(given) else { return "{}" }
@@ -813,6 +901,7 @@ struct StartGuidePane: View {
                     editing = []
                     correcting = false
                     localName = ""
+                    formRevision += 1
                 }
                 report = value
                 if let ask = value.discard {

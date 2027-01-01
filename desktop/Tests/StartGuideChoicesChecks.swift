@@ -20,7 +20,10 @@ struct StartGuideChoicesChecks {
                "products written back the same")
         var one = c.Product(productID: "coins", type: "consumable", currency: "jpy", amount: "120", period: "P1M")
         expect(c.encoded([one], repeating: ["subscription"]) == "coins consumable JPY 120", "no period for a one-time product")
+        expect(!one.needsID && !c.Product().needsID, "a complete or untouched product does not block the form")
         one.productID = "  "
+        expect(one.needsID && c.Product(amount: "120").needsID && c.Product(type: "subscription").needsID,
+               "price or type entered before an ID must not silently disappear")
         expect(c.encoded([one], repeating: ["subscription"]) == "", "a row without an ID is left out")
         expect(c.products("half typed").first?.productID == "half typed", "a short entry is kept, not lost")
 
@@ -105,7 +108,27 @@ struct StartGuideChoicesChecks {
         let guide = read("StartGuidePane.swift"), missing = read("MissingQuestionsPane.swift")
         let ids = read("StoreIdsPane.swift"), intake = read("ReleaseIntakePane.swift")
         let list = read("SharedDeliveryView.swift"), inputs = read("StartGuideChoiceViews.swift")
+        let welcome = read("OnboardingView.swift")
 
+        expect(welcome.contains("Label(\"アプリを追加…\"") && welcome.contains("\"アプリ一覧へ\"")
+               && welcome.contains("store.state.showsProgress") && !welcome.contains("store.state.dots"),
+               "welcome: add, practice and the optional guide share a single progress display")
+        expect(guide.contains("if !value.asksForFolder || !(value.drafts ?? []).isEmpty")
+               && !guide.contains("Text(\"新しいアプリ\")") && guide.contains("report != nil || opening.isEmpty"),
+               "guide: a fresh start shows one folder action and a failed resume cannot open a different draft")
+        expect(guide.contains("value.resumed_note") && guide.contains("report.proposal_dropped")
+               && guide.contains("value.dropped_note") && guide.contains("case _ where report.needsStoreCorrection:"),
+               "guide: explain a resumed folder and excluded candidates, and offer to restore missing stores")
+        expect(guide.contains("StartGuideAnswers.suggestion(") && guide.contains("suggestion == nil ? question.defaultValue")
+               && guide.contains("Button(\"この候補に印を付ける\") { answer.wrappedValue = suggestion }"),
+               "guide: a partial declaration starts unchecked and has its own explicit action")
+        expect(inputs.contains(".onChange(of: answer, initial: true)") && inputs.contains("rows = StartGuideChoices.products(value)")
+               && inputs.contains("guard new != StartGuideChoices.products(answer)") && guide.contains(".id(formRevision)"),
+               "products: the parent answer restores the displayed rows without creating unsaved input")
+        let lines = guide.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n")
+        expect(lines.contains("if report?.state != \"registered\" {\nButton(\"閉じる\"")
+               && lines.contains(".keyboardShortcut(.cancelAction)\n.launchTowerCheckID(\"guide-open-pad\")"),
+               "guide: after registration one action closes the sheet, including Escape")
         // 止まった画面に次の一手がある。
         expect(guide.contains("case \"incomplete\" where !(report.repair ?? []).isEmpty:") && guide.contains("\"未定の項目に答える\") { correcting = true }"),
                "guide: a stopped screen has its next step as the main button")
@@ -140,6 +163,9 @@ struct StartGuideChoicesChecks {
         for (name, text) in [("missing", missing), ("ids", ids), ("intake", intake), ("guide", guide)] {
             expect(text.contains("保存していない入力を破棄しますか？") && text.contains("編集中・未保存"),
                    "\(name): closing with unsaved input asks first")
+            expect(text.contains("FittingRow {") && text.contains(".interactiveDismissDisabled(busy ||") && text.contains(".disabled(busy)")
+                   && text.components(separatedBy: "ProgressView()").count == 2,
+                   "\(name): saving protects edits and dismissal with one progress indicator")
         }
         expect(intake.contains("if dirty { discard = true } else { close() }") && intake.contains("launchTowerCheckID(\"release-sheet-close\")"),
                "intake: an unchanged sheet closes at once, and the check ID stays")
@@ -148,6 +174,12 @@ struct StartGuideChoicesChecks {
         expect(missing.contains("StartGuideRules.savedNote(added: value.added, sent: sent, correcting: wasCorrecting)")
                && !missing.contains("Text(\"保存しました。\")"), "missing: saved is said only when something was added")
         expect(missing.contains(".keyboardShortcut(correcting ? nil : .defaultAction)"), "missing: Return saves additions only")
+        expect(missing.contains("correcting ? !answers.isEmpty : !given().isEmpty")
+               && missing.contains(".disabled(busy || given().isEmpty || productNeedsID)"),
+               "missing: clearing a saved choice can be cancelled even if there is no valid answer to save")
+        expect(inputs.contains("if row.needsID") && guide.contains("primary(report).disabled(productNeedsID)")
+               && [guide, missing].allSatisfy { $0.contains(".onPreferenceChange(ProductNeedsID.self)") && $0.contains(".id(formRevision)") },
+               "products: block partial rows until fixed or explicitly removed, reset local edits on cancel")
         expect(missing.contains("決めた後はこの画面で変えられません"), "missing: what cannot be changed here is said")
         expect(!guide.contains(".defaultAction") && !ids.contains(".defaultAction"), "guide and ids: Return does not confirm values that cannot be taken back")
         // 候補と、商品を消すボタン。

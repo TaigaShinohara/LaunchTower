@@ -62,10 +62,10 @@ struct SimpleStatusChecks {
                         step: SimpleStatus.Step? = step(), fallback: String? = nil, launched: Bool = false,
                         phase: String? = "test", last: SimpleStatus.Last = .none,
                         handed: SimpleStatus.Handed? = nil, stage: SimpleStatus.Stage? = nil, store: String? = nil,
-                        storeOpened: Bool = false, openAfterLaunch: Bool = false) -> SimpleStatus.Display {
+                        storeOpened: Bool = false, copiedNow: Bool = false, openAfterLaunch: Bool = false) -> SimpleStatus.Display {
         SimpleStatus.display(release: release, busy: busy, running: running, askIntake: askIntake, step: step,
                              fallback: fallback, launched: launched, phase: phase, last: last, handed: handed, stage: stage,
-                             store: store, storeOpened: storeOpened, openAfterLaunch: openAfterLaunch)
+                             store: store, storeOpened: storeOpened, copiedNow: copiedNow, openAfterLaunch: openAfterLaunch)
     }
 
     /// 作業中の言葉は短い「〜中」。配信エンジンのコマンド名や引数は出さない。
@@ -242,6 +242,14 @@ struct SimpleStatusChecks {
     }
 
     static func checkResumedPhase() {
+        let problem = SimpleStatus.deviceProblem
+        expect(problem("A", "A", "matches", nil) == nil, "readback: a confirmed match closes the sheet")
+        expect(problem("A", "B", "matches", nil) != nil && problem("A", nil, nil, nil) != nil,
+               "readback: wrong or missing device keeps the sheet")
+        expect(problem("A", "A", "unconfirmed", "接続を確認") == "接続を確認"
+               && problem("A", "A", "mismatch", nil) != nil && problem("A", "A", "not_installed", nil) != nil,
+               "readback: preserve the reason and input for another attempt")
+
         let both = ["test", "production"]
         for (current, other) in [("production", "test"), ("test", "production")] {
             expect(SimpleStatus.phase(simple: true, selected: other, defaultPhase: current, available: both) == current,
@@ -287,12 +295,17 @@ struct SimpleStatusChecks {
                == ["copy:頼む文面をコピー:main", "open:自分で書く:quiet"], "ask: copy the request, or do it yourself")
 
         let copied = display(step: listing, handed: .copied)
-        expect(copied.note == SimpleStatus.copiedNote && copied.note?.contains("ほかの操作") == true && copied.attention == nil,
-               "ask: copying is answered at once and the person can find the separate request action")
+        expect(copied.note == SimpleStatus.copiedNote && copied.detail == nil && copied.quote == nil && copied.attention == nil,
+               "ask: copying is answered once without repeating the preview and instructions")
         expect(labels(SimpleStatus.askButtons(both, code: "metadata", title: "ストアの紹介文", handed: .copied))
-               == ["done:紹介文ができた:main", "copy:もう一度コピー:quiet"], "ask: after copying, done is the main button")
+               == ["arrange:依頼済みと記録:main", "copy:もう一度コピー:quiet"] && copied.note?.contains("貼り付け") == false,
+               "ask: after reopening do not invite pasting an unrelated clipboard")
+        expect(display(step: listing, handed: .copied, copiedNow: true).note == SimpleStatus.copySuccess,
+               "ask: acknowledge a fresh copy once")
+        expect(labels(SimpleStatus.askButtons(both, code: "metadata", title: "ストアの紹介文", handed: .copied, copiedNow: true))
+               == ["arrange:依頼済みと記録:main", "done:このバージョンを再点検:quiet"], "ask: record a request explicitly, or recheck without it")
         let opened = display(step: listing, handed: .opened)
-        expect(opened.note == SimpleStatus.openedNote, "ask: opening the folder is answered at once")
+        expect(opened.note == SimpleStatus.openedNote, "ask: explain how to finish work after opening the folder")
         expect(labels(SimpleStatus.askButtons(both, code: "metadata", title: "ストアの紹介文", handed: .opened))
                == ["done:紹介文ができた:main", "open:もう一度開く:quiet"], "ask: after opening, done is the main button")
 
@@ -334,7 +347,7 @@ struct SimpleStatusChecks {
         expect(unread.note == "このバージョンの再点検の結果を確認できませんでした。", "ask: a result comes before the note of what was pressed")
         let arranged = display(step: listing, handed: .arranged)
         expect(arranged.kind == .turn && arranged.title == "成果を待っています"
-               && SimpleStatus.turnWord(arranged) == "外部に依頼済み" && SimpleStatus.turnWord(copied) == "あなたの番・AIに頼めます",
+               && SimpleStatus.turnWord(arranged) == "外部に依頼済み" && SimpleStatus.turnWord(copied) == "あなたの番",
                "ask: only a recorded request waits for the external result, without watching the store")
         expect(labels(SimpleStatus.askButtons(both, code: "metadata", title: "紹介文", handed: .arranged))
                == ["receive:成果を受け取った:main", "copy:もう一度コピー:quiet", "open:フォルダを開く:quiet"],
@@ -568,7 +581,7 @@ struct SimpleStatusChecks {
         expect(SimpleStatus.storeName(platform: "android") == "Play Console" && SimpleStatus.storeName(platform: "ios") == "App Store Connect"
                && SimpleStatus.storeName(platform: "macos") == "App Store Connect", "store: the console's name by platform")
         // 「終わった」はストアの読み取りで確かめる工程だけ。見て記録する工程は、今までの記録のボタンのまま。
-        for code in ["account", "account_setup", "declarations", "storefront", "store_declarations", "child_law_attestation"] {
+        for code in ["account", "account_setup", "declarations", "storefront", "store_declarations", "child_law_attestation", "managed_publishing"] {
             expect(!SimpleStatus.confirmedByStore.contains(code), "store: \(code) is recorded by the person, not by pressing done")
         }
         expect(SimpleStatus.confirmedByStore.contains("distribution") && SimpleStatus.confirmedByStore.contains("registration"),
@@ -695,14 +708,14 @@ struct SimpleStatusChecks {
                == SimpleStatus.Coverage(passed: 2, planned: 4, held: 1, open: 1), "coverage: numbers from the engine win")
         expect(SimpleStatus.coverage(title: "x", remaining: [], planned: 0, passed: 0) == nil, "coverage: a plan of zero is no plan")
 
-        // いまの配信エンジンの文（コマンド名は無い）。記録の操作はこのアプリに無いので、誰に頼むかまで言い換える。
+        // 設定変更と、本人が読んだ結果をこの画面で記録する操作を分ける。
         let asked = SimpleStatus.plainTask(code: "managed_publishing",
                                            text: "Play Consoleの「公開の概要」で、公開の管理がオンかオフかを読む。読んだ結果を、画面のURLと一緒に記録する（記録は24時間有効）。")
-        expect(asked == "Play Consoleの「公開の概要」で、公開の管理がオンかを確かめます。結果の記録は、この画面からはできません。AIアシスタントに頼んで記録します（24時間有効）。"
-               && !asked.contains("画面のURLと一緒に記録する"), "words: a record the app cannot make is handed to the assistant")
+        expect(asked == "Play Consoleの「公開の概要」で、公開の管理がオンかを確かめます。見た結果と対象アプリの管理画面URLをここで記録します（24時間有効）。"
+               && !asked.contains("AIアシスタント"), "words: the owner records the observed value and URL here")
         let turnOn = SimpleStatus.plainTask(code: "managed_publishing",
                                             text: "Play Consoleの「公開の概要」で公開の管理をオンにする。オンにしたら、オンだったことを画面のURLと一緒に記録し直す（記録は24時間有効）。")
-        expect(turnOn.hasPrefix("Play Consoleの「公開の概要」で、公開の管理をオンにします。") && turnOn.contains("AIアシスタントに頼んで記録します"),
+        expect(turnOn.hasPrefix("Play Consoleの「公開の概要」で、公開の管理をオンにします。") && turnOn.contains("見た結果と対象アプリの管理画面URLをここで記録します"),
                "words: turning it on keeps its own instruction")
         // 前の配信エンジンの文（コマンド名入り）も、同じ言い換えになる。
         let old = SimpleStatus.plainTask(code: "managed_publishing",
@@ -722,6 +735,20 @@ struct SimpleStatusChecks {
             try String(contentsOf: desktop.appendingPathComponent(path), encoding: .utf8)
         }
         let screen = try read("Sources/SharedDeliveryView.swift")
+        if let start = screen.range(of: "private struct ManagedPublishingForm: View {"),
+           let end = screen.range(of: "\n}\n", range: start.upperBound..<screen.endIndex) {
+            let form = String(screen[start.lowerBound..<end.lowerBound])
+            expect(screen.contains("step.code == \"managed_publishing\"") && screen.contains(".sheet(item: $managedRelease)")
+                   && form.contains("@State private var value = \"\"") && form.contains("@State private var source = \"\"")
+                   && form.contains("ConsoleRegionsInput.source") && form.contains(".disabled(value.isEmpty || !validSource)"),
+                   "store: managed publishing starts undecided and needs the app's console URL")
+            expect(form.contains(#"save(["record-store-state", release.id, "managed_publishing", "--value", value, "--source", url])"#)
+                   && form.contains("if let problem { error = problem } else { dismiss() }")
+                   && !form.contains("\"submit\"") && !form.contains("\"publish\""),
+                   "store: record only what was observed, keeping the form when refused")
+        } else {
+            expect(false, "store: managed publishing has a record form")
+        }
         expect(screen.contains("SimpleStatus.phase(simple: simple, selected: selectedPhase, defaultPhase: $0.default_phase")
                && screen.contains("owner: next.owner, ask: ask"),
                "screen: use the phase selector and preserve the engine's owner")
@@ -736,7 +763,7 @@ struct SimpleStatusChecks {
         if let start = screen.range(of: "private func runAsk("), let end = screen.range(of: "\n    }\n", range: start.upperBound..<screen.endIndex) {
             let body = String(screen[start.lowerBound..<end.upperBound])
             expect(body.contains("case .receive:") && body.contains("handoffData = handoffs.saving(.received, for: key)")
-                   && screen.contains("via == .copied || via == .received || via == .checked"),
+                   && body.contains("case .arrange:") && body.contains("handoffData = handoffs.saving(.arranged, for: key)"),
                    "screen: recording receipt changes a local state and a new request needs an explicit action")
             expect(body.contains("recheck(release, code: code, key: key)") && screen.contains("perform([\"prepare\", release.id], inlineReview: false, handoff:"), "screen: done runs the local checks again")
             for forbidden in ["toStore: true", "perform(", "\"submit\"", "\"publish\"", "--to-store"] {
@@ -810,7 +837,7 @@ struct SimpleStatusChecks {
                "screen: the check results have a fixed heading, so the next step is said in one place")
         expect(screen.contains("message = nil\n                handoffData = handoffs.saving(.copied, for: key)")
                && screen.contains("message = nil\n                handoffData = handoffs.saving(.opened, for: key)")
-               && screen.contains("Button(\"成果を受け取った\") { message = nil; handoffData = handoffs.saving(.received, for: askKey) }"),
+               && screen.contains("runAsk(.receive, ask: ask, key: askKey, release: release, code: step.code)"),
                "screen: a press that worked clears the older result, so its own note is shown")
         expect(screen.contains("Menu(\"ほかの操作\")") && screen.contains(".modifier(NextButtonLook(quiet: question != nil))"),
                "screen: secondary request actions are one quiet menu, and a follow-up question is the only main button")

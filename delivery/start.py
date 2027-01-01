@@ -658,8 +658,10 @@ def prefilled(item, found):
         value = clean(item["key"], hint["value"])
     except ValueError:
         return item
-    return {**item, "default": value,
-            "hint": f"{item['hint']}\n{repo_hints.PARTIAL_NOTE}（根拠: {'、'.join(hint['evidence'][:3])}）"}
+    evidence = f"{repo_hints.PARTIAL_NOTE}（根拠: {'、'.join(hint['evidence'][:3])}）"
+    # The desktop picker replaces the CLI hint. The scope of a partial finding matters in both.
+    notes = {key: f"{item[key]}\n{evidence}" for key in ("hint", "choice_hint") if item.get(key)}
+    return {**item, "default": value, **notes}
 
 
 def platforms_of(values):

@@ -9,6 +9,7 @@ struct DeliveryCommandTextChecks {
     static func main() throws {
         checkOperationNames()
         checkStoredApprovalConfirmation()
+        checkApprovalResponses()
         checkStartGuideAnswers()
         checkListReloadQueue()
         try checkWorkspaceDatabaseStamp()
@@ -61,6 +62,45 @@ struct DeliveryCommandTextChecks {
         }
     }
 
+    static func checkApprovalResponses() {
+        let id = "demo/ios/1/7/production"
+        for action in ["submit", "publish"] {
+            let preview = [action, id]
+            expect(DeliveryCommandText.unresolvedApproval(preview) == nil, "approval: a preview never reports a possible send")
+            for suffix in [["--approve", "x"], ["--use-approval"]] {
+                let problem = DeliveryCommandText.unresolvedApproval(preview + suffix) ?? ""
+                expect(problem.contains("送信結果は未確認") && problem.contains("送り直さず") && !problem.contains("送信もしていません"),
+                       "approval: an unreadable reply to a send does not deny sending")
+            }
+            for state in ["confirmation_required", "approval_changed"] {
+                expect(DeliveryCommandText.acceptsApprovalRequest(preview, state: state) == (state == "confirmation_required"),
+                       "approval: previews never claim a previous approval changed")
+                expect(DeliveryCommandText.acceptsApprovalRequest(preview + ["--use-approval"], state: state),
+                       "approval: a saved approval may be missing or outdated")
+                for suffix in [["--approve", "x"], ["--withdraw-approval"], ["--save-approval", "x"], ["--use-approval", "x"]] {
+                    expect(!DeliveryCommandText.acceptsApprovalRequest(preview + suffix, state: state),
+                           "approval: a reply after \(suffix[0]) must not trigger a second approval")
+                }
+            }
+        }
+        let scopes = ["upload": "u", "draft": "d", "build_selection": "d"]
+        let approve = ["apple-screen", id, "--approve", "x"]
+        let cancel = ["apple-screen", id, "--withdraw"]
+        let saved = Data(#"{"apple_screen":{"next":"submission","hold":"","active":true,"automatic":false,"scopes":{"upload":"u","draft":"d","build_selection":"d"}}}"#.utf8)
+        let withdrawn = Data(#"{"apple_screen":{"next":"approval","hold":"未提出を確認","active":true,"automatic":false,"scopes":{"upload":"u","draft":"d","build_selection":"d"}}}"#.utf8)
+        expect(DeliveryCommandText.screenApprovalRecorded(approve, response: saved, scopes: scopes)
+               && DeliveryCommandText.screenApprovalRecorded(cancel, response: withdrawn, scopes: scopes),
+               "approval: screen approval and withdrawal have different completed steps")
+        expect(!DeliveryCommandText.screenApprovalRecorded(approve, response: withdrawn, scopes: scopes)
+               && !DeliveryCommandText.screenApprovalRecorded(cancel, response: saved, scopes: scopes)
+               && !DeliveryCommandText.screenApprovalRecorded(approve, response: saved, scopes: ["upload": "different"]),
+               "approval: a mismatched step or target never confirms a change")
+        for command in [approve, cancel] {
+            expect(!DeliveryCommandText.screenApprovalRecorded(command, response: Data("{}".utf8), scopes: scopes),
+                   "approval: an empty screen reply never confirms a change")
+        }
+    }
+
     /// 保存した承認で送る前の確認は、アプリ名・版・送信先を示し、確認した後にだけ --use-approval を渡す。
     static func checkStoredApprovalConfirmation() {
         let submit = StoredApprovalConfirmation(releaseID: "demo/ios/1.2.0/34/production", action: "submit", app: "デモ",
@@ -83,6 +123,7 @@ struct DeliveryCommandTextChecks {
     static func checkStartGuideAnswers() {
         let defaults: [(key: String, value: String?)] = [
             (key: "pages_place", value: "github_pages"), (key: "distribution", value: "worldwide"), (key: "name", value: nil),
+            (key: "data_types", value: "identifiers,usage"), (key: "regulated", value: "vpn"),
         ]
         let untouched = StartGuideAnswers.encode([:], defaults: defaults)
         expect(untouched == ["pages_place": "github_pages", "distribution": "worldwide"], "answers: untouched questions take the default (\(untouched))")
@@ -91,6 +132,20 @@ struct DeliveryCommandTextChecks {
         let mixed = StartGuideAnswers.encode(["pages_place": "", "distribution": "list", "name": "デモ"], defaults: defaults)
         expect(mixed == ["distribution": "list", "name": "デモ"], "answers: given values are sent as they are (\(mixed))")
         expect(StartGuideAnswers.blanked(["a": "", "b": "x"], keys: ["a", "b", "c"]) == ["a"], "answers: blanked review rows")
+        let declarations = Array(defaults.suffix(2))
+        expect(StartGuideAnswers.encode(["tracking": "no"], defaults: declarations) == ["tracking": "no"],
+               "answering another question does not confirm a detection")
+        let selected = ["data_types": "usage", "regulated": "none"]
+        expect(StartGuideAnswers.encode(selected, defaults: declarations) == selected, "only the chosen answers are saved")
+        for item in declarations {
+            guard let value = item.value else { expect(false, "missing test declaration"); continue }
+            let suggested = StartGuideAnswers.suggestion(key: item.key, value: item.value, correcting: false)
+            expect(suggested == value, "the detected list is offered separately")
+            expect(StartGuideAnswers.suggestion(key: item.key, value: item.value, correcting: true) == nil,
+                   "a saved declaration being corrected is not a detection")
+            expect(StartGuideAnswers.encode([item.key: suggested ?? ""], defaults: declarations) == [item.key: value],
+                   "adopting one list explicitly does not adopt the other")
+        }
     }
 
     /// 実行中に来た一覧の読み直しは捨てず、終わった後に1回だけ行う。
@@ -541,7 +596,7 @@ struct DeliveryCommandTextChecks {
                && view.contains("let stale: String? = releases.isEmpty ? nil : listLoad.staleNotice"),
                "screen: a list that could not be read again is said in the notice bar only, not in the result as well")
         expect(view.contains("savingEvidence = true\n        perform(arguments, inlineReview: false, settled: { error in\n            savingEvidence = false")
-               && view.contains(".keyboardShortcut(.cancelAction)\n                    .disabled(savingEvidence)"),
+               && view.contains("CancelEditingButton(dirty: dirty) { evidenceTarget = nil }\n                    .disabled(savingEvidence)"),
                "screen: the record sheet cannot be closed while its save is running, so a refusal has a place to be shown")
         expect(view.contains("stop: runningControl == nil ? nil : {\n                                cancelling = true\n                                runningControl?.cancel()")
                && view.contains("Button(stopping ? \"中止しています…\" : \"中止\") { stop() }"),

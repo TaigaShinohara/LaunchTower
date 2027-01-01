@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 // Simple Glass の面。数値は simple-glass-ui-skill の tokens に合わせる。
@@ -128,13 +129,15 @@ struct TitledField<Field: View>: View {
 /// 保存していない入力がある画面を数える。アプリの終了の前に、入力が消えることを確かめるために使う。
 /// 入力の中身は持たない（あるかどうかだけ）。
 @MainActor
-enum UnsavedInput {
-    private static var holders = Set<UUID>()
+@Observable
+final class UnsavedInput {
+    private static let shared = UnsavedInput()
+    private var holders = Set<UUID>()
 
-    static var exists: Bool { !holders.isEmpty }
+    static var exists: Bool { !shared.holders.isEmpty }
 
     static func set(_ id: UUID, dirty: Bool) {
-        if dirty { holders.insert(id) } else { holders.remove(id) }
+        if dirty { shared.holders.insert(id) } else { shared.holders.remove(id) }
     }
 }
 
@@ -153,6 +156,25 @@ private struct UnsavedInputTracking: ViewModifier {
 extension View {
     /// 入力の画面に付ける。`dirty` の間は、終了の前に確認が出る。画面を閉じると外れる。
     func tracksUnsavedInput(_ dirty: Bool) -> some View { modifier(UnsavedInputTracking(dirty: dirty)) }
+}
+
+/// 編集のないときはそのまま閉じる。Escでも未保存の入力を保護する。
+struct CancelEditingButton: View {
+    var title = "キャンセル"
+    let dirty: Bool
+    let close: () -> Void
+    @State private var discarding = false
+
+    var body: some View {
+        Button(title, role: .cancel) {
+            if dirty { discarding = true } else { close() }
+        }
+        .keyboardShortcut(.cancelAction)
+        .confirmationDialog("保存していない入力を破棄しますか？", isPresented: $discarding, titleVisibility: .visible) {
+            Button("入力を破棄", role: .destructive, action: close)
+            Button("編集を続ける", role: .cancel) {}
+        }
+    }
 }
 
 /// ボタンの並び。幅が足りなければ縦に並べ、文字を省略しない。

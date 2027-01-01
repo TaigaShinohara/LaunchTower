@@ -80,7 +80,7 @@ struct StoreIdsPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("ストア側のIDを登録").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text("ストア側のIDを登録 · \(app)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             Text("ストアでアプリを作成した後に分かるIDだけを入力します。鍵・パスワード・認証用ファイルの中身は入力しません。保存したIDは、この画面では変えられません。保存の前に、ストアの画面と見比べてください。")
                 .font(.callout).foregroundStyle(Color.subtle)
             ScrollView {
@@ -90,10 +90,9 @@ struct StoreIdsPane: View {
                         ForEach(report.platforms.keys.sorted(), id: \.self) { platform in
                             if let value = report.platforms[platform] { section(platform, value) }
                         }
-                    } else if busy {
-                        ProgressView().controlSize(.small).accessibilityLabel("読み込み中")
                     }
                 }
+                .disabled(busy)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
             }
@@ -104,11 +103,13 @@ struct StoreIdsPane: View {
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("処理中") }
                 if !given().isEmpty { Text("編集中・未保存").font(.caption) }
                 Spacer()
-                Button("閉じる", role: .cancel) { if given().isEmpty { dismiss() } else { discard = true } }
-                    .keyboardShortcut(.cancelAction).disabled(busy)
-                Button("保存") { save() }
-                    .buttonStyle(.borderedProminent).tint(.launchTowerFill)
-                    .disabled(busy || given().isEmpty)
+                FittingRow {
+                    Button("閉じる", role: .cancel) { if given().isEmpty { dismiss() } else { discard = true } }
+                        .keyboardShortcut(.cancelAction).disabled(busy)
+                    Button("保存") { save() }
+                        .buttonStyle(.borderedProminent).tint(.launchTowerFill)
+                        .disabled(busy || given().isEmpty)
+                }
             }
         }
         .padding(22)
@@ -200,7 +201,7 @@ struct StoreIdsPane: View {
 
     private func binding(_ platform: String, _ key: String) -> Binding<String> {
         Binding(get: { answers[platform]?[key] ?? "" },
-                set: { answers[platform, default: [:]][key] = $0 })
+                set: { answers[platform, default: [:]][key] = $0; saved = false })
     }
 
     private func given() -> [String: [String: String]] {

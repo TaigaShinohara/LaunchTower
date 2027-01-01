@@ -95,6 +95,8 @@ struct AliasSheet: View {
     let original: String
     let save: (String) -> Bool
     @State var alias: String
+    @State private var initial: String?
+    private var dirty: Bool { initial.map { $0 != alias } ?? false }
     @State private var failed = false
     @Environment(\.dismiss) private var dismiss
 
@@ -107,12 +109,15 @@ struct AliasSheet: View {
             if failed { Text("別名を保存できませんでした。保存先を確認してください。").foregroundStyle(Color.danger) }
             HStack {
                 Spacer()
-                Button("キャンセル", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                CancelEditingButton(dirty: dirty) { dismiss() }
                 Button("保存", action: commit).buttonStyle(.borderedProminent).tint(.launchTowerFill).keyboardShortcut(.defaultAction)
             }
         }
         .padding(22)
         .frame(width: 420)
+        .onAppear { if initial == nil { initial = alias } }
+        .interactiveDismissDisabled(dirty)
+        .tracksUnsavedInput(dirty)
     }
 
     private func commit() {

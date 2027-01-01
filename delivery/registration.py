@@ -343,7 +343,7 @@ def open_start_drafts(db):
     active = saved_setting(db, guide.DRAFT_ID) or {}
     rows = []
     if active.get("answers") and not active.get("registered"):
-        rows.append({**start_draft_row("", active), "active": True})
+        rows.append({**start_draft_row("", active), "active": True, "draft_revision": fingerprint(active)})
     archive = (saved_setting(db, START_ARCHIVE) or {}).get("items", {})
     return rows + [{**start_draft_row(key, item), "active": False} for key, item in archive.items()]
 

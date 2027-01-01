@@ -40,6 +40,7 @@ struct ReleaseReadbacks: Decodable, Sendable {
     struct Observation: Decodable, Identifiable, Sendable {
         let id: Int
         let kind: String
+        let release_id: String?
         let subject: String
         let source: String
         let outcome: String
@@ -62,6 +63,7 @@ struct ReleaseReadbacks: Decodable, Sendable {
 }
 
 struct ReleaseApprovalPacket: Decodable, Sendable {
+    let action: String?
     let baseline_at: String?
     let changes: [Change]
     let sections: [Section]
@@ -72,12 +74,45 @@ struct ReleaseApprovalPacket: Decodable, Sendable {
     struct ScreenApproval: Decodable, Sendable {
         let next, hold: String
         let confirmation, publication_confirmation, owner_notice: String?
+
+        var valid: Bool {
+            guard ["upload", "draft", "build_selection", "approval", "submission", "received"].contains(next) else { return false }
+            guard let confirmation else {
+                return publication_confirmation == nil && (next != "approval" || !hold.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            return next == "approval" && hold.isEmpty && ReleaseApprovalPacket.validConfirmation(confirmation)
+                && publication_confirmation != confirmation
+                && (publication_confirmation.map(ReleaseApprovalPacket.validConfirmation) ?? true)
+        }
     }
 
+    /// 配信エンジンが返す照合値の形式。内容の再照合と本人認証は実行直前にエンジンが行う。
+    static func validConfirmation(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// 根拠などが0件の場合も区分そのものは必要。重複した区分は画面で区別できない。
     var hasReviewContent: Bool {
-        let ids = Set(sections.filter { !$0.rows.isEmpty }.map(\.id))
-        return ["release", "artifact", "listing", "images", "store"].allSatisfy(ids.contains)
-            && sections.contains { $0.id == "checks" } && sections.contains { $0.id == "evidence" }
+        let ids = Set(sections.map(\.id))
+        guard ids.count == sections.count, ids.contains("checks"), ids.contains("evidence"),
+              sections.allSatisfy({ !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+              screen?.valid != false else { return false }
+        let populated = Set(sections.filter { section in
+            !section.rows.isEmpty && section.rows.allSatisfy { row in
+                !row.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !row.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        }.map(\.id))
+        return ["release", "artifact", "listing", "images", "store"].allSatisfy(populated.contains)
+    }
+
+    /// 確認票の読み直しでは、操作の種類と画面手順の有無も再確認する。
+    func matches(action expected: String, screenActive: Bool, automatic: Bool?) -> Bool {
+        guard hasReviewContent, action == expected, (screen != nil) == (screenActive && expected == "submit") else {
+            return false
+        }
+        guard let screen, screen.confirmation != nil else { return true }
+        return automatic == (screen.publication_confirmation != nil)
     }
 
     struct ReviewSummary: Decodable, Sendable {
@@ -88,6 +123,7 @@ struct ReleaseApprovalPacket: Decodable, Sendable {
     }
 
     init(baseline_at: String? = nil, changes: [Change], sections: [Section]) {
+        self.action = nil
         self.review_summary = nil
         self.play_console_ready = nil
         self.screen = nil
@@ -98,10 +134,12 @@ struct ReleaseApprovalPacket: Decodable, Sendable {
 
     /// 送信の確認で返る応答（`submit`・`publish`）から作る。変更がない応答には `changes` がない。
     init?(confirmation data: Data) {
-        struct Parts: Decodable { let sections: [Section] }
-        struct Changed: Decodable { let changes: [Change] }
+        struct Parts: Decodable {
+            let sections: [Section]
+            let changes: [Change]?
+        }
         guard let parts = try? JSONDecoder().decode(Parts.self, from: data), !parts.sections.isEmpty else { return nil }
-        self.init(changes: (try? JSONDecoder().decode(Changed.self, from: data))?.changes ?? [], sections: parts.sections)
+        self.init(changes: parts.changes ?? [], sections: parts.sections)
     }
 
     struct Change: Decodable, Identifiable, Sendable {
@@ -221,15 +259,15 @@ struct ResumePane: View {
                 .font(.callout).foregroundStyle(Color.subtle)
             if !summarized {
                 Text(SimpleStatus.plainReason(code: step.code, text: step.reason))
-                if let output = step.output, !output.isEmpty {
-                    // 主役は日本語の要約。規則・直し方・規制の期限の原文は、必要な人だけ開く。
-                    DisclosureGroup("点検の出力（英語の原文）") {
-                        Text(output).font(.caption.monospaced()).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .font(.callout)
-                    .launchTowerCheckID(Self.anchor(step.id) + "-output")
+            }
+            // 「次にすること」に重ねないのは題と要約、操作だけ。原文はこの行でしか読めない。
+            if let output = step.output, !output.isEmpty {
+                DisclosureGroup("点検の出力（英語の原文）") {
+                    Text(output).font(.caption.monospaced()).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .font(.callout)
+                .launchTowerCheckID(Self.anchor(step.id) + "-output")
             }
             if step.state != "complete" {
                 if let impact = step.impact { Text(impact).font(.callout) }

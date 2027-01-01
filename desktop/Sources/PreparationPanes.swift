@@ -43,7 +43,11 @@ struct ChecksPane: View {
                       draft: checkDraft(selectedCheck))
                 .id(selectedCheck)
         }
+        // 選択中でない項目にも入力が残り得る。
         Color.clear.frame(height: 0)
+            .preference(key: StepHasEdits.self, value:
+                checkDrafts.contains { project.checks[$0.key] == nil && $0.value.edited }
+                || ruleNotes.contains { project.ruleProof[$0.key] == nil && !$0.value.isEmpty })
             .accessibilityHidden(true)
             .onAppear {
                 section = !project.sourceReady ? 0 : !project.rulesReady ? 1 : 2
@@ -209,6 +213,8 @@ struct ListingPane: View {
                 }
             }
         }
+        .preference(key: StepHasEdits.self, value:
+            !newLanguage.isEmpty || (project.checks[.storefront] == nil && storefrontDraft.edited))
         .onAppear {
             section = project.listingBlocked ? 0 : project.reviewNotes.isBlank ? 1 : 2
         }

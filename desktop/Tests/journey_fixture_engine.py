@@ -55,6 +55,12 @@ def overlay(output):
 def run(arguments, stdin=None):
     if (workspace / "ui-delay").exists():
         time.sleep(3)
+    # A synthetic device ID must never reach a real device tool.
+    if arguments[:1] == ["resume"] and any(arg.split("=", 1)[0] in ("--device-id", "--device") for arg in arguments):
+        if "--device-id=fixture-device" not in arguments:
+            return b'{"error":"unexpected device in UI check"}', 0
+        result = workspace / "device-result.json"
+        return result.read_bytes() if result.exists() else b'{"error":"missing device fixture"}', 0
     if arguments == ["list"] and list_fault.exists():
         return list_fault.read_bytes(), 0
     answer = workspace / f"{arguments[0]}-fixture.json" if arguments and arguments[0] in ("go", "submit", "start") else None

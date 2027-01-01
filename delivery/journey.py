@@ -17,7 +17,7 @@ CODES = {
               "test_regressions"),
     "test": ("distribution", "test_approval", "test_audience", "participation", "availability", "installation",
              "device_mismatch", "device_identity", "running_app_mismatch", "test_plan", "test_complete"),
-    "review": ("production_access", "storefront", "review_draft", "review", "review_feedback", "store_readback",
+    "review": ("apple_screen", "production_access", "storefront", "review_draft", "review", "review_feedback", "store_readback",
                "store_state", "managed_publishing", "approval", "play_resubmit"),
     "publish": ("play_publish", "publication", "complete"),
 }

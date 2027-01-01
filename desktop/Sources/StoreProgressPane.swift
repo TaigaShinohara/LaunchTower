@@ -29,6 +29,8 @@ struct StoreProgressPane: View {
             if publication { publicationActions } else if requiresHandoffVerification { handoffActions } else { reviewActions }
         }
 
+        .preference(key: StepHasEdits.self, value: !publicURL.isEmpty || !publicVersion.isEmpty || !region.isEmpty)
+
         if let revision = project.revisions.last, project.phase == .revision {
             WorkCard(title: "差し戻しの理由と修正範囲") {
                 Text(revision.note).textSelection(.enabled)
@@ -220,7 +222,7 @@ struct StoreProgressPane: View {
         case .published:
             Label("対象のバージョンが全地域で公開されていることを記録しました。", systemImage: "checkmark.circle.fill")
             // この画面は提出時の記録として残る。次のバージョンの入口をここに書く（この案件のままでは始められない）。
-            Text("次のバージョンは、アプリ一覧の「アプリを追加」から、新しく追加して始めます。")
+            Text("Mac専用の手順を続けるには、アプリ一覧の「その他」から「Mac専用の手順で追加」を選びます。")
                 .foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
         default:
             Text("審査の承認後、公開方法に応じた手順をここに表示します。")
@@ -284,6 +286,7 @@ private struct ObservationSheet: View {
     @State private var appID = ""
     @State private var note = ""
     @State private var issue: String?
+    private var dirty: Bool { !version.isEmpty || !build.isEmpty || !appID.isEmpty || !note.isEmpty }
     @State private var acceptedForRetry = false
     @State private var checking = false
 
@@ -305,8 +308,7 @@ private struct ObservationSheet: View {
             if let problem = store.saveProblem { WorkNotice(text: problem) }
             HStack {
                 Spacer()
-                Button(store.saveProblem == nil ? "キャンセル" : "閉じる") { dismiss() }
-                    .keyboardShortcut(.cancelAction).disabled(checking)
+                CancelEditingButton(title: store.saveProblem == nil ? "キャンセル" : "閉じる", dirty: dirty) { dismiss() }.disabled(checking)
                 if acceptedForRetry && store.saveProblem != nil {
                     Button("保存を再試行") {
                         store.retrySave()
@@ -322,6 +324,8 @@ private struct ObservationSheet: View {
         }
         .padding(24)
         .frame(width: 485)
+        .interactiveDismissDisabled(checking || dirty)
+        .tracksUnsavedInput(dirty)
     }
 
     private func submit() {
@@ -370,6 +374,7 @@ private struct RevisionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var note = ""
     @State private var areas: Set<RevisionArea> = []
+    private var dirty: Bool { !note.isEmpty || !areas.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -388,7 +393,7 @@ private struct RevisionSheet: View {
             if let problem = store.saveProblem { WorkNotice(text: problem) }
             HStack {
                 Spacer()
-                Button(store.saveProblem == nil ? "キャンセル" : "閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
+                CancelEditingButton(title: store.saveProblem == nil ? "キャンセル" : "閉じる", dirty: dirty) { dismiss() }
                 if store.saveProblem != nil {
                     Button("保存を再試行") {
                         store.retrySave()
@@ -406,5 +411,7 @@ private struct RevisionSheet: View {
         }
         .padding(24)
         .frame(width: 485)
+        .interactiveDismissDisabled(dirty)
+        .tracksUnsavedInput(dirty)
     }
 }

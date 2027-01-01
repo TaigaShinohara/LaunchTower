@@ -21,9 +21,9 @@ enum OnboardingFocus: String, Codable, CaseIterable {
 
     var folderHint: String {
         switch self {
-        case .starting: "まずはソースが入ったフォルダを選びましょう。設定の候補が見つかれば、ここに表示します。"
-        case .checks: "点検したいアプリのソースが入ったフォルダを選びましょう。設定の候補を出典と一緒に確認できます。"
-        case .exploring: "フォルダを選ぶと設定の候補を確認できます。この段階ではストアに送信しません。"
+        case .starting: "アプリのソースから配信設定の候補を探します。"
+        case .checks: "アプリのソースから配信設定の候補と出典を読み取ります。"
+        case .exploring: "アプリのソースにある配信設定を確認できます。"
         }
     }
 }
@@ -65,7 +65,7 @@ enum OnboardingPage: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .welcome: "つくることに夢中でいられるように。"
+        case .welcome: "アプリをストアに届ける準備"
         case .concern: "公開の準備で、気になることは？"
         case .answer: "ようこそ、あなたの管制室へ"
         case .control: "大切な判断は、あなたの手に"
@@ -83,7 +83,7 @@ enum OnboardingPage: String, Codable, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .welcome: "アプリのフォルダを選ぶと、配信の設定候補がわかります。追加した後は、点検の結果と次にすることをお知らせします。"
+        case .welcome: "アプリのフォルダを選ぶと、配信に必要な設定と次の作業が分かります。"
         case .concern, .answer, .practice: ""
         case .control: "自動でできる点検は任せて、審査に提出するかどうかはあなたが決めます。"
         case .continuation: "次に開いたときも、アプリごとに進み具合と次の作業がわかります。"
@@ -119,12 +119,8 @@ struct OnboardingState: Codable, Equatable {
         let values: [OnboardingPage] = focus == .checks ? [.review, .continuation] : [.continuation, .review]
         return [.welcome, .concern, .answer, .control] + values + [.folder, .stores, .settings, .launch, .start]
     }
-    var dots: Range<Int> {
-        let count = min(5, pages.count)
-        let first = min(max(0, index - 2), pages.count - count)
-        return first..<(first + count)
-    }
-    // ドットは最大5個しか出ないので、全体の長さは数字で伝える。
+    /// 案内を読むかどうか決める入口では、読み進める必要があるように見せない。
+    var showsProgress: Bool { page != .welcome }
     var progressText: String { "\(index + 1) / \(pages.count)" }
     var progressSpokenText: String { "\(pages.count)ページ中\(index + 1)ページ目" }
     mutating func choose(_ choice: OnboardingFocus) -> Bool {

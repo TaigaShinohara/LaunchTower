@@ -79,6 +79,7 @@ struct SimpleStatusView<Action: View>: View {
                         .padding(.vertical, 16)
                         .frame(maxWidth: .infinity, minHeight: space.size.height)
                 }
+                .id(seed)
             }
         }
     }

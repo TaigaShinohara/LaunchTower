@@ -54,6 +54,59 @@ enum DeliveryCommandText {
         ["submit", "publish"].contains(arguments.first ?? "") && !Set(arguments).isDisjoint(with: ["--approve", "--use-approval"])
     }
 
+    /// 確認票が返り得るのは照会と、保存済みの承認を使えなかった場合だけ。送信後の応答で再承認させない。
+    static func acceptsApprovalRequest(_ arguments: [String], state: String?) -> Bool {
+        guard arguments.count >= 2, ["submit", "publish"].contains(arguments[0]), !arguments[1].isEmpty else { return false }
+        if arguments.count == 2 { return state == "confirmation_required" }
+        return arguments.count == 3 && arguments[2] == "--use-approval"
+            && (state == "approval_changed" || state == "confirmation_required")
+    }
+
+    /// 不明な応答に対して実行の成否を断定しない。送信か、このMacの承認を変えるだけかで確認先が異なる。
+    static func unresolvedApproval(_ arguments: [String]) -> String? {
+        if sends(arguments) {
+            return "送信結果は未確認です。送り直さず、「審査と公開の状況を取得」かストアの管理画面で受け付けを確認してください。"
+        }
+        if arguments.first == "apple-screen" {
+            return "画面提出の承認が変わったかを確認できません。提出する前に一覧を読み直し、本番の確認票を確認してください。"
+        }
+        if ["submit", "publish"].contains(arguments.first ?? ""),
+           arguments.contains("--save-approval") || arguments.contains("--withdraw-approval") {
+            return "承認の変更結果は未確認です。一覧を読み直し、ストア操作の履歴を確認してください。"
+        }
+        return nil
+    }
+
+    /// 画面提出の承認と取り消しでは、対象のビルドと下書きが一致し、工程が進んだ（戻った）応答を必要とする。
+    static func screenApprovalRecorded(_ arguments: [String], response: Data, scopes: [String: String]?) -> Bool {
+        struct Plan: Decodable {
+            let active, automatic: Bool
+            let next, hold: String
+            let confirmation, publication_confirmation: String?
+            let scopes: [String: String]
+        }
+        struct Reply: Decodable {
+            let apple_screen: Plan
+            let error, outcome: String?
+        }
+        guard arguments.first == "apple-screen", arguments.count >= 3, let scopes,
+              let reply = try? JSONDecoder().decode(Reply.self, from: response),
+              reply.error == nil, reply.outcome == nil else { return false }
+        let plan = reply.apple_screen
+        guard plan.active, plan.confirmation == nil,
+              ["upload", "draft", "build_selection"].allSatisfy({ scopes[$0] != nil && scopes[$0] == plan.scopes[$0] })
+        else { return false }
+        if arguments[2] == "--withdraw" {
+            return arguments.count == 3 && plan.next == "approval" && !plan.hold.isEmpty
+        }
+        guard arguments[2] == "--approve", plan.next == "submission", plan.hold.isEmpty else { return false }
+        if plan.automatic {
+            return arguments.count == 6 && arguments[4] == "--approve-publication"
+                && plan.publication_confirmation == arguments[5]
+        }
+        return arguments.count == 4 && plan.publication_confirmation == nil
+    }
+
     /// 提出や公開が失敗で終わったとき、ストアに届いたかを1文で言う。配信エンジンは送る直前に記録を残すので、
     /// 失敗の前後で記録が増えていなければ、送る前に止まっている。言い切れないときは確かめる場所を言う。
     /// - Parameter state: 失敗の後に増えた記録の状態。増えていなければ nil。
@@ -575,11 +628,19 @@ struct StoredApprovalConfirmation: Identifiable, Equatable, Sendable {
 
 /// 開始ガイドで送る回答。
 enum StartGuideAnswers {
-    /// 触っていない問い（値がない）は、既定値があればそれで答える（`start --accept-defaults` と同じ）。
+    /// ソースから見つかるのは申告の一部。訂正時の保存済みの値とは区別する。
+    static func suggestion(key: String, value: String?, correcting: Bool) -> String? {
+        guard !correcting, key == "data_types" || key == "regulated",
+              let value, !value.isEmpty else { return nil }
+        return value
+    }
+
+    /// 未操作の質問では、部分的な候補を除く既定値だけを使う。
     /// 本人が「未記入」を選んだ問い（空文字）は送らない。既定値でも埋めない。
     static func encode(_ answers: [String: String], defaults: [(key: String, value: String?)]) -> [String: String] {
         var given = answers.filter { !$0.value.isEmpty }
         for item in defaults where answers[item.key] == nil {
+            guard suggestion(key: item.key, value: item.value, correcting: false) == nil else { continue }
             if let value = item.value, !value.isEmpty { given[item.key] = value }
         }
         return given
