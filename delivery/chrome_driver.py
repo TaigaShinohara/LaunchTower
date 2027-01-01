@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import builds
 import chrome_rehearsal
 from chrome_draft_evidence import PAGES
 
@@ -57,7 +58,9 @@ def execute(repo, workspace, *, create_new=False):
     profile = workspace / "chrome-store-profile"
     if profile.is_symlink() or profile.resolve().is_relative_to(repo.resolve()):
         raise ValueError("専用ブラウザの保存先を確認してください。")
-    with tempfile.TemporaryDirectory(prefix="lt-browser-") as temp:
+    workspace.mkdir(parents=True, exist_ok=True)
+    busy = ValueError("専用ブラウザは、ほかの拡張機能の作業が使っています。終わってから、もう一度実行してください。")
+    with builds.lock(workspace / ".chrome-store.lock", busy), tempfile.TemporaryDirectory(prefix="lt-browser-") as temp:
         driver = install_driver(Path(temp))
         prepared = chrome_rehearsal.prepare_run(repo, workspace, create_new=create_new, standalone=True)
         profile.mkdir(mode=0o700, parents=True, exist_ok=True)

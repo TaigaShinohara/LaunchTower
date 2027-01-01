@@ -464,7 +464,7 @@ struct SimpleStatusChecks {
         // 審査に提出する呼び出しの前の知らせは、保存済みの承認の確認。送ったとは言わない。
         let approval = SimpleStatus.workingTitle(["resume", ios, "--run", "--store", "--submit"], stage: stage("approval", ios), release: ios)
         expect(approval == "承認を確認中" && !approval.contains("提出") && !approval.contains("送"), "stage: checking an approval is not a submission")
-        for name in ["release_checks", "update_diff", "store", "device", "build_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa", "local_draft",
+        for name in ["release_checks", "update_diff", "store", "device", "audit_wait", "build_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa", "local_draft",
                      "publication", "upload_build", "apple_draft", "review_draft", "play_edit", "approval"] {
             let title = SimpleStatus.stageTitle(name) ?? ""
             expect(!title.isEmpty && title.count <= 12 && !title.contains(name) && !title.contains("%"), "stage: \(name) has a short word")
@@ -477,6 +477,8 @@ struct SimpleStatusChecks {
                "wait: the title says why, and the detail says nothing is needed, without the polling interval")
         expect(display(busy: true, running: go, stage: stage("build_wait")).detail == SimpleStatus.buildWaitDetail
                && !SimpleStatus.buildWaitDetail.contains("秒"), "wait: the same words while another build runs")
+        let queued = display(busy: true, running: go + ["--wait", "120"], stage: stage("audit_wait"))
+        expect(queued.title == "ほかの点検の終了待ち" && queued.detail == SimpleStatus.auditWaitDetail, "wait: another app's check")
         let working = display(busy: true, running: go, stage: stage("build"))
         expect(working == SimpleStatus.Display(kind: .working, title: "ビルド中", detail: nil, attention: nil, note: nil, locked: false),
                "stage: the working screen shows the part and nothing else")
@@ -844,7 +846,7 @@ struct SimpleStatusChecks {
             expect(false, "screen: the store's work has one place for its buttons")
         }
         expect(screen.contains("[\"go\", \"resume\"].contains(arguments[0])") && screen.contains("onProgress: onProgress")
-               && screen.contains("where runningControl === control"),
+               && screen.contains("where lane.runningControl === control"),
                "screen: the parts of a long run are asked for, and a late note is not shown on the next run")
 
         // シンプル表示の上には、切り替えや件数の行を積まない。要る場面でだけ、ボタンの下に出す。

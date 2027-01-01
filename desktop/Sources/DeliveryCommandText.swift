@@ -685,6 +685,31 @@ enum StartGuideAnswers {
     }
 }
 
+/// 同時に進める作業の分け方。
+enum WorkLane {
+    /// アプリを問わない操作（設定ファイルの読み込み、全体の再点検）。
+    static let shared = ""
+    /// 一覧の読み込み。読むだけなので、ほかの作業を止めない。
+    static let list = "#list"
+
+    /// その操作がどのアプリのものか。同じアプリの操作は1件ずつ、違うアプリの操作は同時に進める。
+    static func key(_ arguments: [String]) -> String {
+        guard let command = arguments.first else { return shared }
+        if command == "list" { return list }
+        if let named = arguments.firstIndex(of: "--app"), arguments.indices.contains(named + 1) { return arguments[named + 1] }
+        guard arguments.count > 1 else { return shared }
+        if command == "go" { return arguments[1] }
+        // 「/」で始まるのはファイルの場所（設定ファイルの読み込み）で、バージョンの名指しではない。
+        guard arguments[1].contains("/"), !arguments[1].hasPrefix("/") else { return shared }
+        return HandsFreeRun.app(of: arguments[1])
+    }
+
+    /// 始めてよいか。同じアプリの作業中と、すべてのアプリを点検し直している間は始めない。
+    static func canStart(_ key: String, working: Set<String>, everyApp: Bool) -> Bool {
+        !working.contains(key) && (key == list || !everyApp)
+    }
+}
+
 /// 実行中に来た一覧の読み直しを捨てず、終わった後に1回だけ行うための予約。
 struct ListReloadQueue: Equatable, Sendable {
     private(set) var queued = false

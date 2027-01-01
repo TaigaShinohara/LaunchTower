@@ -71,6 +71,11 @@ def run(arguments, stdin=None):
     if answer and answer.exists():
         with open(workspace / "calls.jsonl", "a") as calls:
             calls.write(json.dumps(arguments) + "\n")
+        # go-hold がある間は終わらない。2つのアプリの作業が重なる様子を確かめる。
+        for _ in range(600):
+            if arguments[0] != "go" or not (workspace / "go-hold").exists():
+                break
+            time.sleep(0.1)
         return answer.read_bytes(), 0
     result = subprocess.run([sys.executable, str(real), "--workspace", str(workspace), *arguments],
                             capture_output=True, stdin=stdin)

@@ -190,7 +190,7 @@ class InProcessWorkerTests(unittest.TestCase):
         chosen = re.search(r"task = next\(.*?\), None\)", inspect.getsource(launchtower.resume_release), re.S).group(0)
         tasks = {code for group in re.findall(r'item\["code"\] (?:in \{([^}]+)\}|== ("[a-z_]+"))', chosen)
                  for code in re.findall(r'"([a-z_]+)"', "".join(group))}
-        self.assertEqual(named, {"source", "update_diff", "release_checks", "store", "device", "build", "build_wait", "memory_wait", "approval"})
+        self.assertEqual(named, {"source", "update_diff", "release_checks", "store", "device", "build", "audit_wait", "build_wait", "memory_wait", "approval"})
         self.assertEqual(audits, {"source", "build_preflight", "metadata"})
         self.assertEqual(len(tasks), 8)
         self.assertEqual(named | audits | tasks, set(launchtower.STAGES))

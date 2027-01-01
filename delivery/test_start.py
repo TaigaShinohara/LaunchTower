@@ -821,8 +821,11 @@ class StartTests(unittest.TestCase):
         other.mkdir()
         self.start({"repo": str(other)})
         self.answer_all(repo=str(other))
-        with self.assertRaisesRegex(ValueError, "未登録の別のアプリ"):
+        # Two registrations are open, so a finish that does not name its folder stops before it writes anything.
+        with self.assertRaisesRegex(ValueError, "複数あります"):
             self.start(finish=True)
+        with self.assertRaisesRegex(ValueError, "未登録の別のアプリ"):
+            self.start({"repo": str(other)}, finish=True)
 
     def test_registering_a_profile_file_over_another_app_is_refused(self):
         self.answer_all()

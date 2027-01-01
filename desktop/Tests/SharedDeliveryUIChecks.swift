@@ -213,12 +213,14 @@ struct SharedDeliveryUIChecks {
         let delay = workspace.appendingPathComponent("ui-delay")
         try Data().write(to: delay)
         show(window, workspace: workspace)
-        _ = try await anchor("journey-activity-running")
-        try await capture(window, workspace: workspace, name: "running")
         _ = try await anchor("release-detail-\(android)")
         try await click("release-details", in: window, disclosure: true)
         try await click("journey-stage-preflight", in: window)
+        // 一覧の読み直しは作業に数えない。実行中として出すのは、本人が始めた操作だけ。
+        guard DeliveryCheckAnchor.views["journey-activity-running"] == nil else { throw Failure(description: "一覧の読み込みが作業中と表示されています") }
         try await click("preflight-open", in: window)
+        _ = try await anchor("journey-activity-running")
+        try await capture(window, workspace: workspace, name: "running")
         _ = try await anchor("preflight-content")
         try manager.removeItem(at: delay)
         try await closeSheet(window)
@@ -943,36 +945,46 @@ struct SharedDeliveryUIChecks {
          "left":{"person":[{"title":"契約の確認","optional":false}],"agent":[],"store":[]},"next":""}}
         """#.utf8).write(to: workspace.appendingPathComponent("go-fixture.json"))
         try await gone("operation-cancel")
-        let before = try calls().count
-        try await click("go-run", in: window)
-        guard try calls().count == before, let confirm = window.attachedSheet else {
-            throw Failure(description: "対象版の確認前に処理が始まったか、確認が開きません")
-        }
-        // 承認シートを閉じた直後のReturnは取りこぼしやすい。テスト用のローカル点検の
-        // ダイアログが表示されてから、そのボタンを一度だけ押し、実際の呼び出しを照合する。
-        func localRunButton(_ view: NSView) -> NSButton? {
-            if let button = view as? NSButton, button.title == "点検とビルドを進める" { return button }
-            for child in view.subviews {
-                if let button = localRunButton(child) { return button }
+        /// 対象の版を確かめる画面で「点検とビルドを進める」を押し、呼び出しが1件増えたことを返す。
+        func startRun(whileBusy: Bool = false) async throws -> [String] {
+            let before = try calls().count
+            try await click("go-run", in: window, whileBusy: whileBusy)
+            guard try calls().count == before, let confirm = window.attachedSheet else {
+                throw Failure(description: "対象版の確認前に処理が始まったか、確認が開きません")
             }
-            return nil
-        }
-        var pressed = false
-        for turn in 0..<150 where try calls().count == before {
-            try await Task.sleep(for: .milliseconds(80))
-            guard !pressed, window.attachedSheet === confirm, confirm.isVisible, turn >= 8,
-                  let content = confirm.contentView else { continue }
-            if let button = localRunButton(content), button.isEnabled {
-                button.performClick(nil)
-                pressed = true
-            } else if turn % 25 == 10 {
-                // SwiftUIがNSButtonを公開しない環境では同じ確認のデフォルト操作を使う。
-                pressed = confirm.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: confirm.windowNumber, context: nil,
-                    characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+            // 承認シートを閉じた直後のReturnは取りこぼしやすい。テスト用のローカル点検の
+            // ダイアログが表示されてから、そのボタンを一度だけ押し、実際の呼び出しを照合する。
+            func localRunButton(_ view: NSView) -> NSButton? {
+                if let button = view as? NSButton, button.title == "点検とビルドを進める" { return button }
+                for child in view.subviews {
+                    if let button = localRunButton(child) { return button }
+                }
+                return nil
             }
+            var pressed = false
+            for turn in 0..<150 where try calls().count == before {
+                try await Task.sleep(for: .milliseconds(80))
+                guard !pressed, window.attachedSheet === confirm, confirm.isVisible, turn >= 8,
+                      let content = confirm.contentView else { continue }
+                if let button = localRunButton(content), button.isEnabled {
+                    button.performClick(nil)
+                    pressed = true
+                } else if turn % 25 == 10 {
+                    // SwiftUIがNSButtonを公開しない環境では同じ確認のデフォルト操作を使う。
+                    pressed = confirm.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: confirm.windowNumber, context: nil,
+                        characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+                }
+            }
+            guard try calls().count == before + 1, let run = try calls().last else {
+                throw Failure(description: "自動で進める操作が実行されていません pressed=\(pressed) sheet=\(window.attachedSheet === confirm)")
+            }
+            return run
         }
-        guard try calls().count == before + 1, let run = try calls().last, run.prefix(3) == ["go", "fixture", "--expected-release"], run.contains(ios), !run.contains("--to-store") else { throw Failure(description: "自動で進める操作が実行されていません pressed=\(pressed) sheet=\(window.attachedSheet === confirm)") }
+        let run = try await startRun()
+        guard run.prefix(3) == ["go", "fixture", "--expected-release"], run.contains(ios), !run.contains("--to-store") else {
+            throw Failure(description: "自動で進める操作の対象が違います \(run)")
+        }
 
         // 登録すると、登録した版に移って自動の作業が始まる。
         // 結果の表示後も一覧の再読み込み中は「アプリを追加」が無効。操作の終了を待つ。
@@ -986,7 +998,23 @@ struct SharedDeliveryUIChecks {
         }
         try await click("guide-open-pad", in: window)
         try await waitForSheetToClose(window)
-        _ = try await anchor("release-detail-\(started[1])/ios/1.0/1/production")
+        let second = "\(started[1])/ios/1.0/1/production"
+        _ = try await anchor("release-detail-\(second)")
+        // 1つのアプリの作業中に、別のアプリへ移って、そちらの作業も始められる。
+        try await gone("operation-cancel")
+        let hold = workspace.appendingPathComponent("go-hold")
+        try Data().write(to: hold)
+        defer { try? FileManager.default.removeItem(at: hold) }
+        guard try await startRun()[1] == started[1] else { throw Failure(description: "追加したアプリの作業が始まりません") }
+        _ = try await anchor("operation-cancel")
+        ReleaseMonitor.shared.destination = ios
+        _ = try await anchor("release-detail-\(ios)")
+        try await gone("operation-cancel")
+        guard try await startRun(whileBusy: true)[1] == "fixture" else { throw Failure(description: "別のアプリの作業中に始められません") }
+        _ = try await anchor("operation-cancel")
+        try await capture(window, workspace: workspace, name: "parallel")
+        try FileManager.default.removeItem(at: hold)
+        try await gone("operation-cancel")
         // 覚えた選択がない起動では、登録順の先頭（内部テスト）でも直前に開いた版でもなく、一覧で最初に見えるバージョンを開く。
         show(window, workspace: workspace, selecting: nil)
         _ = try await anchor("release-detail-\(ios)")
@@ -1004,14 +1032,14 @@ struct SharedDeliveryUIChecks {
         throw Failure(description: "UI項目が見つかりません \(id)")
     }
 
-    private static func click(_ id: String, in window: NSWindow, disclosure: Bool = false) async throws {
+    private static func click(_ id: String, in window: NSWindow, disclosure: Bool = false, whileBusy: Bool = false) async throws {
         // 再読み込み中にも次の画面のボタンは先に現れる。処理の終了と配置の両方を待つ。
         var previous: NSPoint?
         var ready: NSPoint?
         for _ in 0..<150 {
             try await Task.sleep(for: .milliseconds(80))
             let views = DeliveryCheckAnchor.views
-            guard views["delivery-idle"]?.window === window, views["delivery-busy"] == nil,
+            guard whileBusy || (views["delivery-idle"]?.window === window && views["delivery-busy"] == nil),
                   let view = views[id], view.window === (window.attachedSheet ?? window),
                   !view.isHiddenOrHasHiddenAncestor, !view.bounds.isEmpty else { previous = nil; continue }
             let point = NSPoint(x: disclosure ? view.bounds.minX + 5 : view.bounds.midX, y: view.bounds.midY)

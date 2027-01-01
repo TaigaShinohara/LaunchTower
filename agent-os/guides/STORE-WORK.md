@@ -51,6 +51,19 @@ Then work from `update-status <ID>`: read every `browser` item in one pass over 
 - Feature graphic: `screenshot-compose feature <ID> --template <json> --out <new folder> [--icon <png>]` draws Google Play's 1024×500 graphic from the listing's `name.txt` and the `feature.catchphrase` the person writes in the caption file. The same rule holds: never write or translate the catchphrase. When an icon is used, pass on Google's advice against branding like the icon. The import puts one graphic per language into the pack's feature folder.
 - Drawing needs macOS; the first run compiles a helper into the workspace after the memory and running-build checks. Never stop another process to make room.
 
+## Take your turn before you touch a screen, a browser or a device
+
+Several apps move at the same time, in several agent sessions, and this Mac has one pointer, one keyboard and one clipboard. Before you operate anything shared, take a turn with `claim`:
+
+1. `python3 delivery/launchtower.py claim take <ID> --use browser:chrome --by <your name> --for "<what you will do>"`. Name everything the work needs in one call: `mac-screen` (any computer use: pointer, keyboard, clipboard, iPhone Mirroring, Transporter, a Finder drag), `browser:<name>` (one signed-in browser, whatever the number of tabs), `device:<serial or UDID>`. Add `--writes` when you will save anything on a store.
+2. `state: waiting` means do not operate. Do other work, then ask again with the same `--token`. Turns are given in order. The Mac's screen also waits until the person has left the keyboard and pointer alone for two minutes; pass `--person-present` only when the person asked, in this chat, for the screen work now.
+3. Right before each entry, save or send, read the app from the screen and run `claim check --token <token> --seen-bundle <ID on the screen>` (or `--seen-store-id`, with `--seen-version` and `--seen-build` when they are shown). If it refuses, stop: type nothing and save nothing. Never pass the expected value in place of what you read.
+4. Give the turn back with `claim release --token <token>` when you finish, and also while you wait for a sign-in, an approval or an answer. After you take it again, read the screen again from the start.
+
+A turn with no answer for ten minutes is silent. A silent turn that only read is passed on. A silent turn that had `--writes` stops the line: read the state on the store's screen, then `claim clear <number> --checked "<what you read>"`. `claim list` shows who uses what. `claim pause` is the person's stop; never run `claim unpause` unless they ask. Turns only hold between agents that take them, so never skip this because you seem to be alone. Approval stays per app and per version, and a turn is not an approval.
+
+`device-capture` guards its own device; pass `--claim <token>` when you hold that device. Use a different simulator per app when you can. When you add two apps at once, use `go <folder>` for each, or put `repo` in every `start --answers-json`.
+
 ## Do store procedures through browser use
 
 Steps a release needs on a store's own screens (App Store Connect, Apple Developer account pages, Play Console) are done by the agent through browser use, not handed to the person as a list of clicks. Use the session's browser tool and read its skill first. If none is available, say so, give the steps to the person, and never report a step as done that was not read back from the screen. Sign-in, two-step verification, accepting agreements or declarations, payments and identity, issuing or downloading keys, and the final submission and publication stay with the person; submission still needs the per-app, per-version approval (or, on the App Store, the owner's standing approval). Before typing an ID or name that is fixed once the app exists, show the exact value and wait for a yes. See `docs/BROWSER-PROCEDURES.md`.
