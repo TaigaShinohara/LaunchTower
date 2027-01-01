@@ -652,7 +652,8 @@ struct SharedDeliveryView: View {
                     selectionNote = "前回選んでいたバージョンが一覧にありません。一覧から選び直してください。"
                 }
             }
-            selectedID = last == nil ? releases.first?.id : nil
+            // 台帳の登録順の先頭は、古いテスト版のことがある。一覧で最初に見える版から始める。
+            selectedID = last == nil ? makeListIndex().firstRelease(sectioned: sort == .status) ?? releases.first?.id : nil
         }
     }
 
@@ -1012,9 +1013,10 @@ struct SharedDeliveryView: View {
     /// 別名があるときは、元のアプリ名を対象の行に残す。
     private func row(id: String, app: String, detail: String, source: IconSource?,
                      status: (label: String, symbol: String, tone: ReleaseTone), flight: Flight? = nil,
-                     change: String? = nil) -> ReleaseRow {
+                     change: String? = nil, lastStore: String? = nil) -> ReleaseRow {
         ReleaseRow(name: aliases[id] ?? app, detail: aliases[id] == nil ? detail : "\(app) · \(detail)",
-                   icon: source.flatMap { icons[$0.key] }, seed: id, status: status, parts: flight?.state == "launched" ? [] : flight?.parts ?? [], change: change)
+                   icon: source.flatMap { icons[$0.key] }, seed: id, status: status, parts: lastStore != nil || ["launched", "confirming"].contains(flight?.state) ? [] : flight?.parts ?? [],
+                   change: change, lastStore: lastStore)
     }
 
     /// 一覧の行に出す発射台。
@@ -1031,18 +1033,45 @@ struct SharedDeliveryView: View {
 
     private var listItems: [(key: ReleaseListKey, item: ListItem)] {
         func key(id: String, app: String, detail: String, version: String, build: String,
-                 status: (label: String, symbol: String, tone: ReleaseTone)) -> ReleaseListKey {
+                 status: (label: String, symbol: String, tone: ReleaseTone), cleared: Bool = false,
+                 asksIntake: Bool = false, lineage: String = "") -> ReleaseListKey {
             ReleaseListKey(id: id, name: aliases[id] ?? app,
                            text: [aliases[id] ?? "", app, detail, status.label].joined(separator: " "),
-                           version: version, build: build, tone: status.tone)
+                           version: version, build: build, tone: status.tone, cleared: cleared,
+                           asksIntake: asksIntake, lineage: lineage)
         }
         return releases.map { release in
             (key(id: release.id, app: release.app, detail: detail(release), version: release.version,
-                 build: release.build, status: status(release)), .release(release))
+                 build: release.build, status: status(release), cleared: cleared(release), asksIntake: asksIntake(release),
+                 lineage: SimpleStatus.app(of: release.id) + "/" + release.platform), .release(release))
         } + delivery.workspace.projects.map { project in
             (key(id: project.id.uuidString, app: project.name, detail: detail(project), version: project.scope.version,
                  build: "", status: status(project)), .project(project))
         }
+    }
+
+    /// 審査を通過し、公開前の点検が残っているか。
+    private func cleared(_ release: SharedRelease) -> Bool {
+        guard let workflow = release.workflow, let phase = workflow.default_phase else { return false }
+        return (workflow.journey?[phase]?.next?.before_publish ?? 0) > 0
+    }
+
+    private func asksIntake(_ release: SharedRelease) -> Bool {
+        Self.orderedSteps(release, phase: release.workflow?.default_phase).intake
+    }
+
+    /// 最初の質問が残る版で、ストアを最後に読めた記録。今の状態とは言わず、読んだ日を添える。
+    private func lastStoreNote(_ release: SharedRelease) -> String? {
+        guard asksIntake(release) else { return nil }
+        let rows = (release.readbacks?.history ?? []).filter {
+            ["test_store", "production_store"].contains($0.kind) && ($0.release_id ?? release.id) == release.id
+                && $0.outcome == "observed"
+        }
+        // いちばん新しい記録だけを使う。別のビルドや「見つからない」の記録の後に、古い状態を出さない。
+        guard let last = rows.max(by: { $0.observed_at < $1.observed_at }), let state = last.state,
+              (last.build ?? last.versionCode ?? release.build) == release.build else { return nil }
+        return SimpleStatus.lastStore(state: state, observedAt: last.observed_at, platform: release.platform,
+                                      test: last.kind == "test_store", source: last.source)
     }
 
     private func detail(_ release: SharedRelease) -> String {
@@ -1086,16 +1115,26 @@ struct SharedDeliveryView: View {
             }
             return keys.compactMap { key in items[key.id].map { (key.id, $0) } }
         }
+
+        /// 一覧で最初に見える版。区分けして並べているときは、区分けの順に見る。
+        func firstRelease(sectioned: Bool) -> String? {
+            let shown = sectioned ? ReleaseTurn.allCases.flatMap { turn in ordered.filter { turns[$0.id] == turn } } : ordered
+            return shown.first { if case .release = items[$0.id] { true } else { false } }?.id
+        }
     }
 
-    private func recomputeArranged() {
+    private func makeListIndex() -> ListIndex {
         let items = listItems
         let byID = Dictionary(items.map { ($0.key.id, $0.item) }, uniquingKeysWith: { first, _ in first })
         let all = ReleaseListArrangement.arrange(items.map(\.key), query: "", sort: sort, order: order.ids, dates: dates)
         let states = handoffs.byKey
         let turns = Dictionary(items.map { ($0.key.id, turn($0.key, $0.item, handoffStates: states)) },
                                uniquingKeysWith: { first, _ in first })
-        let fresh = ListIndex(ordered: all, items: byID, turns: turns)
+        return ListIndex(ordered: all, items: byID, turns: turns)
+    }
+
+    private func recomputeArranged() {
+        let fresh = makeListIndex()
         listIndex = fresh
         cachedVisibleItems = fresh.visible(query: query, scope: scopeFilter)
     }
@@ -1131,7 +1170,8 @@ struct SharedDeliveryView: View {
                 row(id: id, app: release.app, detail: detail(release),
                     source: release.repo.map { IconSource(folder: $0, platform: release.platform) },
                     status: status(release), flight: listFlight(release)?.flight,
-                    change: listFlight(release).flatMap { flightSeen.change($0.key, to: $0.flight.snapshot) })
+                    change: listFlight(release).flatMap { flightSeen.change($0.key, to: $0.flight.snapshot) },
+                    lastStore: lastStoreNote(release))
             }
             .buttonStyle(.plain)
             .tag(release.id)
@@ -2122,6 +2162,16 @@ struct SharedDeliveryView: View {
                 Button("質問に答える…") { openIntake(intake, release: release) }
                     .modifier(NextButtonLook(quiet: false))
                     .launchTowerCheckID("simple-intake")
+                // ストアの画面で直接進めた版は、質問より先に、ストアの今の状態から続けられる。読み取りだけ。
+                if release.track == "production" {
+                    VStack(spacing: 4) {
+                        Button("ストアの状態を確認") { catchUp(release) }
+                            .modifier(NextButtonLook(quiet: true))
+                            .launchTowerCheckID("simple-catch-up")
+                        Text("\(SimpleStatus.storeName(platform: release.platform))で先に進めたときは、ここで確かめられます。")
+                            .font(.callout).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
+                    }
+                }
             } else if let step, step.code == "review_feedback", let store, let console = release.console {
                 // 理由はストアの画面にしかない。まず開き、読んだ後に記録する。
                 storeWork(release, phase: phase, step: step, store: store, console: console,
@@ -2448,6 +2498,21 @@ struct SharedDeliveryView: View {
         }
     }
 
+    /// 質問の前に、ストアで先へ進んでいないかを読む。読めても次にすることが同じなら、そのことを言う。
+    private func catchUp(_ release: SharedRelease) {
+        perform(["resume", release.id, "--phase", "production", "--store"], inlineReview: false, settled: { problem in
+            // 読めなかったとき（unconfirmedNote）は、質問に答えられない理由に見えないように、何が起きたかを先に言う。
+            if let reason = message, reason == unconfirmedNote {
+                message = SimpleStatus.notCaughtUp(reason)
+                unconfirmedNote = message
+                return
+            }
+            guard problem == nil, let now = releases.first(where: { $0.id == release.id }),
+                  Self.orderedSteps(now, phase: now.workflow?.default_phase).intake else { return }
+            message = SimpleStatus.caughtUp(message)
+        })
+    }
+
     /// その場の質問の答えを保存する。`start --app <ID> --missing` と同じ保存で、決まっている値は変えない。
     /// ストアには何も送らない。保存の後、一覧を読み直して次の一手へ進む。
     private func answer(_ key: String, with value: String, release: SharedRelease, settled: ((String?) -> Void)? = nil) {
@@ -2558,6 +2623,15 @@ struct SharedDeliveryView: View {
     }
 
     /// 次の一手の正本は `journey.next`。古い出力では工程一覧の先頭を使う。
+    /// 自動の確認で読む工程。ストア待ちの版と、最初の質問が残る本番の版（ストアの画面で先に進めたことに気づくため）。
+    /// 公開を確認した版は読まない。
+    fileprivate static func watchedPhase(_ release: SharedRelease) -> String? {
+        guard let phase = release.workflow?.default_phase else { return nil }
+        let steps = orderedSteps(release, phase: phase)
+        if steps.next?.category == "store_wait" { return phase }
+        return steps.intake && release.track == "production" && release.arrival == nil ? "production" : nil
+    }
+
     fileprivate static func orderedSteps(_ release: SharedRelease, phase: String?) -> (intake: Bool, next: HandoffStep?, steps: [HandoffStep]) {
         let steps = phase.flatMap { release.workflow?.phases[$0] } ?? []
         guard let journey = phase.flatMap({ release.workflow?.journey?[$0] }) else {
@@ -2708,7 +2782,7 @@ struct SharedDeliveryView: View {
         // 下の「シンプル表示／現在地を隠す」のバーと同じ余白と文字の大きさ。オフで読み取りの失敗もないときは、切り替えだけを出す。
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Toggle("待機中の全バージョンを30分ごとに確認", isOn: Binding(get: { monitor.enabled }, set: { monitor.setEnabled($0) }))
+                Toggle("待機中と、最初の質問が残る本番の全バージョンを30分ごとに確認", isOn: Binding(get: { monitor.enabled }, set: { monitor.setEnabled($0) }))
                     .launchTowerCheckID("watch-store")
                 if monitor.enabled {
                     Button("今すぐ確認") { Task { await monitor.checkDue(force: true) } }.disabled(busy || monitor.running)
@@ -2731,11 +2805,8 @@ struct SharedDeliveryView: View {
                     Text("このバージョンの最終確認 " + success.formatted() + (result.changed.map { "・変更検知 " + $0.formatted() } ?? "・変化なし"))
                 } else { Text("このバージョンは未取得") }
             } else if monitor.enabled {
-                // 自動で読むのは、ストアの処理や審査を待っているバージョンだけ。
-                let waiting = selected.flatMap { release in
-                    release.workflow?.default_phase.map { Self.orderedSteps(release, phase: $0).next?.category == "store_wait" }
-                } ?? false
-                Text(waiting ? "このバージョンは未取得" : "このバージョンは自動確認の対象外（ストアの処理待ちのときだけ読み取ります）")
+                let watched = selected.flatMap { Self.watchedPhase($0) } != nil
+                Text(watched ? "このバージョンは未取得" : "このバージョンは自動確認の対象外（ストアの処理待ちか、最初の質問が残る本番のバージョンだけを読み取ります）")
             }
         }
         .font(.callout)
@@ -4323,8 +4394,7 @@ final class ReleaseMonitor: ObservableObject {
             issue = nil
             for release in listed.releases {
                 guard current == generation else { return }
-                guard let phase = release.workflow?.default_phase,
-                      SharedDeliveryView.orderedSteps(release, phase: phase).next?.category == "store_wait" else { continue }
+                guard let phase = SharedDeliveryView.watchedPhase(release) else { continue }
                 let id = release.id
                 let data = await Task.detached {
                     try? LaunchTowerBridge.shared.call(script: script, workspace: workspace.path,

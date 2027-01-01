@@ -81,10 +81,38 @@ struct ReleaseListKey {
     let version: String
     let build: String
     let tone: ReleaseTone
+    /// 審査を通過し、公開前の点検だけが残る。色は変えずに、並びだけを承認待ちと同じ順位にする。
+    var cleared = false
+    /// 次が最初の質問。要対応の印があっても、急ぎの不具合とは分ける。
+    var asksIntake = false
+    /// 同じアプリ・同じOSの版の組。同じ順位の中では、新しい版を先に置く。
+    var lineage = ""
+
+    fileprivate func isNewer(than other: ReleaseListKey) -> Bool {
+        let order = version.compare(other.version, options: .numeric)
+        return order == .orderedSame ? build.compare(other.build, options: .numeric) == .orderedDescending
+            : order == .orderedDescending
+    }
 }
 
 enum ReleaseListArrangement {
     private static let urgency: [ReleaseTone] = [.attention, .hold, .approval, .preparing, .waiting, .tested, .published]
+
+    private static func rank(_ key: ReleaseListKey) -> Int {
+        let tone: ReleaseTone = key.asksIntake && key.tone == .attention ? .preparing
+            : key.cleared && key.tone == .preparing ? .approval : key.tone
+        return urgency.firstIndex(of: tone) ?? 0
+    }
+
+    /// 同じ順位に並ぶ同じアプリの版だけを、新しい順に入れ替える。ほかのアプリの位置は動かさない。
+    private static func newestFirst(_ keys: [ReleaseListKey]) -> [ReleaseListKey] {
+        var result = keys
+        let groups = Dictionary(grouping: keys.indices.filter { !keys[$0].lineage.isEmpty }) { "\(rank(keys[$0]))/\(keys[$0].lineage)" }
+        for places in groups.values where places.count > 1 {
+            for (place, key) in zip(places, places.map { keys[$0] }.sorted { $0.isNewer(than: $1) }) { result[place] = key }
+        }
+        return result
+    }
 
     /// 検索語を一度だけ分ける。順序と担当は既に確定している。
     static func filter(_ ordered: [ReleaseListKey], query: String,
@@ -113,7 +141,8 @@ enum ReleaseListArrangement {
                 "\(b.version) \(b.build)".localizedStandardCompare("\(a.version) \(a.build)") == .orderedAscending
             }
         case .status:
-            sorted = manual.sorted { (urgency.firstIndex(of: $0.tone) ?? 0) < (urgency.firstIndex(of: $1.tone) ?? 0) }
+            let ranked = manual.sorted { rank($0) < rank($1) }
+            sorted = order.isEmpty ? newestFirst(ranked) : ranked
         }
         return query.isEmpty ? sorted : filter(sorted, query: query)
     }
@@ -285,12 +314,13 @@ enum AppIconFinder {
 
 /// 依頼文を作っただけでは他の人の番にならない。承認と公開は常に版ごとの本人判断。
 enum ReleaseTurn: Equatable, CaseIterable {
-    case mine, elsewhere, deferred, done
+    case mine, confirming, elsewhere, deferred, done
 
     /// 一覧の見出し。
     var heading: String {
         switch self {
         case .mine: "あなたの番"
+        case .confirming: "公開の確認が残り"
         case .elsewhere: "待っている"
         case .deferred: "実機の確認を保留中"
         case .done: "済んだ"
@@ -302,6 +332,8 @@ enum ReleaseTurn: Equatable, CaseIterable {
         if code == "test_complete" && heldQA > 0 { self = .deferred }
         else if state == "complete" { self = .done }
         else if ["approval", "play_publish", "play_resubmit"].contains(code) { self = .mine }
+        // ストアで公開を確認した後の、地域ごとの確かめ。急ぎの作業にも、だれかを待つ作業にも混ぜない。
+        else if code == "publication" && state == "ready" { self = .confirming }
         else if arranged || owner == "store" || owner == "tester" || category == "store_wait" { self = .elsewhere }
         else { self = .mine }
     }

@@ -17,6 +17,33 @@ struct ReleaseListChecks {
               && ReleaseTone(flightState: "recorded", label: "保留を記録") != .tested, "実機の保留を済んだ欄に入れない")
         check(ReleaseTurn(code: "approval", owner: "owner", state: "waiting", category: nil, arranged: false, heldQA: 1) == .mine,
               "追加の実機確認を保留しても本番の本人承認を隠さない")
+        check(ReleaseTurn(code: "publication", owner: "ai", state: "ready", category: "runnable", arranged: false) == .confirming
+              && ReleaseTurn(code: "publication", owner: "operator", state: "ready", category: nil, arranged: false) == .confirming,
+              "公開の確認が残る版を、あなたの番にも待っているにも混ぜない")
+        check(ReleaseTurn.confirming.heading == "公開の確認が残り", "一覧の見出しは、シンプル表示の言葉（SimpleStatus.display）と同じ")
+        check(ReleaseTurn(code: "publication", owner: "operator", state: "blocked", category: nil, arranged: false) == .mine,
+              "止まった公開の確認は、あなたの番に残す")
+        func version(_ id: String, _ version: String, _ build: String, tone: ReleaseTone = .attention, cleared: Bool = false,
+                     asks: Bool = true, lineage: String = "a/android") -> ReleaseListKey {
+            ReleaseListKey(id: id, name: id, text: id, version: version, build: build, tone: tone, cleared: cleared,
+                           asksIntake: asks, lineage: lineage)
+        }
+        func statusOrder(_ keys: [ReleaseListKey], order: [String] = []) -> [String] {
+            ReleaseListArrangement.arrange(keys, query: "", sort: .status, order: order).map(\.id)
+        }
+        let old = version("old", "1.0.9", "108"), other = version("other", "2.0", "1", lineage: "b/ios")
+        let new = version("new", "1.0.12", "111")
+        check(statusOrder([old, other, new]) == ["new", "other", "old"], "同じアプリの版は新しい順、ほかのアプリの位置は動かさない")
+        check(statusOrder([old, other, new], order: ["old", "other", "new"]) == ["old", "other", "new"], "自分で並べた順は変えない")
+        check(statusOrder([version("b9", "1.0", "9"), version("b10", "1.0", "10")]) == ["b10", "b9"], "ビルドは数として比べる")
+        check(statusOrder([version("phone", "1.0", "1", lineage: "a/ios"), version("pad", "2.0", "2")]) == ["phone", "pad"],
+              "OSが違う版を同じ組にしない")
+        for tone in [ReleaseTone.preparing, .attention, .approval] {
+            check(statusOrder([new, version("cleared", "1.1", "1", tone: tone, cleared: true, asks: false, lineage: "a/ios")]).first == "cleared",
+                  "審査を通過した版は、最初の質問が残る版より先 \(tone)")
+        }
+        check(statusOrder([new, version("broken", "1.0", "1", asks: false, lineage: "c/ios")]).first == "broken",
+              "本当に止まっている版は、最初の質問が残る版より先")
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("release-list-\(UUID().uuidString)")
         defer { try? manager.removeItem(at: root) }

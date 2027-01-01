@@ -283,7 +283,8 @@ enum SimpleStatus {
             return Display(kind: .turn, title: step.title, detail: instructions.isEmpty ? nil : instructions.joined(separator: "\n"),
                            attention: failure ?? blocked, note: note, locked: busy, turnLabel: "テスターの番")
         }
-        return Display(kind: .turn, title: step.title, detail: detail, attention: failure ?? blocked, note: note, locked: busy)
+        return Display(kind: .turn, title: step.title, detail: detail, attention: failure ?? blocked, note: note, locked: busy,
+                       turnLabel: step.code == "publication" && step.state == "ready" ? "公開の確認が残り" : nil)
     }
 
     /// 「ストアの状態を確認」などの結果を、失敗として（橙の理由で）出すか。応答にエラーがなくても、
@@ -314,6 +315,15 @@ enum SimpleStatus {
         let stop: String?
         /// 読み取れなかったときの1文。
         let trouble: String?
+    }
+
+    /// 「ストアの状態を確認」で読めても次にすることが同じだったときの文。シンプル表示は1行目だけを添えるので、先頭に置く。
+    static func caughtUp(_ summary: String?) -> String {
+        ["ストアの状態を読みました。次にすることは変わりません。", summary].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    static func notCaughtUp(_ reason: String) -> String {
+        "ストアの状態は確認できませんでした。質問には答えられます。" + reason
     }
 
     /// - Parameters:
@@ -466,6 +476,28 @@ enum SimpleStatus {
         words.calendar = Calendar(identifier: .gregorian)
         words.dateFormat = "yyyy年M月d日"
         return words.string(from: date)
+    }
+
+    /// 一覧の行に出す、最後にストアを読めた記録。言葉は配信エンジン（`storestate.py` の `STATE_WORDS`）と揃える。
+    /// 知らない状態と、日付を読めない記録は出さない（API の定数を画面に出さず、今の状態だと思わせない）。
+    static func lastStore(state: String, observedAt: String, platform: String, test: Bool, source: String,
+                          zone: TimeZone = .current) -> String? {
+        let words = [
+            "not_observed": "対象ビルドが見つからない", "PREPARE_FOR_SUBMISSION": "提出準備中", "READY_FOR_REVIEW": "審査に未送信",
+            "WAITING_FOR_REVIEW": "審査待ち", "IN_REVIEW": "審査中", "PENDING_APPLE_RELEASE": "承認済み・Appleの公開待ち",
+            "PROCESSING_FOR_DISTRIBUTION": "承認済み・配信の処理中", "PENDING_DEVELOPER_RELEASE": "承認済み・あなたの公開待ち",
+            "READY_FOR_DISTRIBUTION": "配信中", "READY_FOR_SALE": "配信中", "REJECTED": "差し戻し", "METADATA_REJECTED": "差し戻し",
+            "DEVELOPER_REJECTED": "取り下げ済み", "INVALID_BINARY": "ビルドが無効", "PROCESSING": "ビルドの処理中",
+            "IN_EXPORT_COMPLIANCE_REVIEW": "輸出コンプライアンスの審査中", "MISSING_EXPORT_COMPLIANCE": "輸出コンプライアンスの回答待ち",
+            "RELEASE_LIFECYCLE_STATE_DRAFT": "下書き", "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW": "審査に未送信",
+            "RELEASE_LIFECYCLE_STATE_IN_REVIEW": "審査中", "RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED": "承認済み・未公開",
+            "RELEASE_LIFECYCLE_STATE_PUBLISHED": "公開中", "RELEASE_LIFECYCLE_STATE_NOT_APPROVED": "差し戻し",
+        ]
+        guard let word = words[state], let day = day(observedAt, zone: zone) else { return nil }
+        let store = platform == "ios" && test ? "TestFlight" : storeName(platform: platform)
+        // Play Console の画面から書き写した記録は、配信エンジンもトラックとの照合が済んでいないものとして扱う。
+        let unmatched = platform == "android" && source == "console" ? "・トラック未照合" : ""
+        return "前回の\(store)：\(word)（\(day)\(unmatched)）"
     }
 
     /// ストアの管理画面の名前。
