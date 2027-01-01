@@ -202,7 +202,8 @@ jobs:
       - name: Verdicts and installer
         run: bash .github/scripts/side-by-side.sh agent-os/hooks/launchtower-verdicts-test.sh scripts/install-test.sh scripts/install-harness-test.sh
 
-  # A free account gets five macOS machines at a time. These jobs use at most five.
+  # GitHub cancels a job that gets no macOS machine in about 15 minutes, and that fails the run. So at most three macOS
+  # jobs ask for one at the same time: this one and two of macos-guard.
   macos:
     needs: plan
     if: needs.plan.outputs.app == 'true'
@@ -260,8 +261,9 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        part: [ 1, 2, 3 ]
+        part: [ 1, 2, 3, installer ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -288,40 +290,12 @@ jobs:
         run: rm -rf delivery desktop assets evals agent-os/guides AGENTS.md CHANGELOG*.md
 
       - name: Guard test suite, part ${{ matrix.part }} of 3
+        if: matrix.part != 'installer'
         shell: /bin/bash -e {0}
         run: python3 scripts/run-guard-tests.py --shard ${{ matrix.part }}/3
 
-  macos-installer:
-    needs: plan
-    if: needs.plan.outputs.guard == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-
-      - name: Use macOS /bin/bash 3.2 for every bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/bash32"
-          ln -sf /bin/bash "$RUNNER_TEMP/bash32/bash"
-          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
-
-      - name: bash is 3.2
-        shell: /bin/bash -e {0}
-        run: |
-          bash --version | head -1
-          bash -c '[ "${BASH_VERSINFO[0]}" -eq 3 ]'
-
-      - name: Remove what these suites never read
-        # The same list as UNRELATED_TO_GUARD in .github/scripts/plan-checks.py. A test that begins to read one of
-        # these fails here, so a change to them cannot skip a suite it matters to.
-        run: rm -rf delivery desktop assets evals agent-os/guides AGENTS.md CHANGELOG*.md
-
       - name: Ruling Register, verdicts and installer
+        if: matrix.part == 'installer'
         shell: /bin/bash -e {0}
         run: |
           python3 scripts/ruling-register.py validate
