@@ -53,7 +53,7 @@ struct OnboardingView: View {
                 .id(page)
                 .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
+                .padding(.vertical, page == .welcome ? 10 : 24)
             }
             .id(page)
             .frame(maxHeight: .infinity)
@@ -70,7 +70,7 @@ struct OnboardingView: View {
                             .launchTowerCheckID("onboarding-guide")
                     }
                 }
-                Text("保存した回答は一覧から再開できます。この案内ではストアに何も送りません。審査への提出には、あなたの承認が必要です。")
+                Text("追加はこのMacだけです。審査への提出には、あなたの承認が必要です。")
                     .font(.callout).foregroundStyle(Color.subtle)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -145,36 +145,25 @@ struct OnboardingView: View {
 
     private var header: some View {
         HStack {
-            Button("戻る", systemImage: "chevron.left") {
-                onInteraction()
-                pending = nil
-                if store.problem != nil || !store.back() { store.browse(forward: false) }
-            }
+            if store.state.index > 0 {
+                Button("戻る", systemImage: "chevron.left") {
+                    onInteraction()
+                    pending = nil
+                    if store.problem != nil || !store.back() { store.browse(forward: false) }
+                }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.primary)
                 .keyboardShortcut(.leftArrow, modifiers: [])
-                .disabled(store.state.index == 0)
-                .opacity(store.state.index == 0 ? 0 : 1)
-                .accessibilityHidden(store.state.index == 0)
-            Spacer()
-            HStack(spacing: 8) {
+            }
+            if store.state.showsProgress {
+                Spacer()
                 Text(store.state.progressText)
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(Color.subtle)
-                    .padding(.trailing, 4)
-                ForEach(Array(store.state.dots), id: \.self) { index in
-                    let size: CGFloat = abs(index - store.state.index) > 1 ? 5 : 7
-                    Capsule()
-                        .fill(index == store.state.index ? Color.primary : Color.secondary.opacity(0.35))
-                        .frame(width: index == store.state.index ? 18 : size, height: size)
-                        .transition(.opacity)
-                }
+                    .accessibilityLabel(store.state.progressSpokenText)
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.state.index)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(store.state.progressSpokenText)
             Spacer()
-            Button(store.problem == nil ? "スキップ" : "保存せず閉じる") {
+            Button(store.problem == nil ? "アプリ一覧へ" : "保存せず閉じる") {
                 onInteraction()
                 if store.problem != nil || store.finish(.skipped) { close(.projects) }
             }
@@ -219,7 +208,7 @@ struct OnboardingView: View {
             .disabled(store.problem != nil)
         } else if page == .welcome || isLast {
             Button(action: addApp) {
-                Label("自分のアプリを追加…", systemImage: "plus")
+                Label("アプリを追加…", systemImage: "plus")
                     .padding(.horizontal, 16)
             }
             .buttonStyle(.borderedProminent).tint(.launchTowerFill)

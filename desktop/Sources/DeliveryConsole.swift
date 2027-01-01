@@ -11,10 +11,22 @@ enum ReleaseLinks {
     static let reviewNotes = URL(string: "https://github.com/TaigaShinohara/LaunchTower/blob/main/templates/REVIEW-NOTES-TEMPLATE.md")!
 }
 
+/// 各工程の入力の有無だけを親に伝える。確認内容は保存するまで画面から出さない。
+struct StepHasEdits: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        let more = nextValue()
+        value = value || more
+    }
+}
+
 struct DeliveryConsole: View {
     let project: DeliveryProject
     @ObservedObject var store: DeliveryStore
+    let hasEdits: Bool
     @State private var selected: DeliveryStep?
+    @State private var destination: DeliveryStep?
+    @State private var advanceAfterSave = false
     @AccessibilityFocusState private var headingFocused: Bool
     private var step: DeliveryStep { selected ?? project.activeStep }
 
@@ -49,7 +61,20 @@ struct DeliveryConsole: View {
             }
             .id(step)
         }
-        .onChange(of: project.activeStep) { _, _ in changeStep(nil) }
+        // 保存後、同じ工程の別の欄が編集中なら、自動的に画面を入れ替えない。
+        .onChange(of: hasEdits, initial: true) { _, dirty in
+            if dirty && selected == nil { selected = project.activeStep }
+            if !dirty && advanceAfterSave { showStep(nil) }
+        }
+        .onChange(of: project.activeStep) { _, _ in
+            if hasEdits { advanceAfterSave = true } else { showStep(nil) }
+        }
+        .confirmationDialog("保存していない入力を破棄して移動しますか？",
+                            isPresented: Binding(get: { destination != nil }, set: { if !$0 { destination = nil } }),
+                            titleVisibility: .visible, presenting: destination) { target in
+            Button("入力を破棄して移動", role: .destructive) { showStep(target) }
+            Button("編集を続ける", role: .cancel) {}
+        }
     }
 
     private var sidebar: some View {
@@ -88,6 +113,13 @@ struct DeliveryConsole: View {
     }
 
     private func changeStep(_ selection: DeliveryStep?) {
+        let target = selection ?? project.activeStep
+        guard step != target else { return }
+        if hasEdits { destination = target } else { showStep(selection) }
+    }
+
+    private func showStep(_ selection: DeliveryStep?) {
+        advanceAfterSave = false
         selected = selection
         Task { @MainActor in
             await Task.yield()
@@ -201,6 +233,7 @@ struct ScopePane: View {
             .disabled(!draft.isValid || !project.phase.editable)
         }
         .onAppear { draft = project.scope }
+        .preference(key: StepHasEdits.self, value: project.phase.editable && draft != project.scope)
         .disabled(!project.phase.editable)
     }
 }
@@ -227,7 +260,23 @@ struct AccountPane: View {
             }
         }
         .onAppear { appID = project.storeAppID }
+        .preference(key: StepHasEdits.self, value: project.checks[.account] == nil && appID != project.storeAppID)
+        let changedID = appID != project.storeAppID
+        let changedWait = waiting != project.accountWait
+        if project.checks[.account] == nil {
+            if changedID || changedWait {
+                FittingRow {
+                    Text(changedID ? "先にアプリIDを記録してください。" : "先に待機理由を保存してください。")
+                    Button("入力を元に戻す") {
+                        if changedID { appID = project.storeAppID } else { waiting = project.accountWait }
+                    }
+                }
+            } else if !project.accountWait.isEmpty {
+                Text("確認結果を保存すると待機理由は解除されます。").foregroundStyle(Color.subtle)
+            }
+        }
         CheckCard(key: .account, project: project, store: store)
+            .disabled(project.checks[.account] == nil && (changedID || changedWait))
         if project.checks[.account] == nil {
             WorkDetails(title: project.accountWait.isBlank ? "担当者の対応待ちを記録" : "対応待ちの理由を編集") {
                 Text("待機中も他の工程を準備できます。")
@@ -238,6 +287,7 @@ struct AccountPane: View {
                     .disabled(waiting.isBlank || !project.phase.editable)
             }
             .onAppear { waiting = project.accountWait }
+            .preference(key: StepHasEdits.self, value: waiting != project.accountWait)
         }
     }
 }
@@ -245,6 +295,7 @@ struct AccountPane: View {
 struct CheckEntryDraft {
     var note = ""
     var notApplicable = false
+    var edited: Bool { !note.isEmpty || notApplicable }
 }
 
 struct CheckCard: View {
@@ -302,5 +353,6 @@ struct CheckCard: View {
                 }
             }
         }
+        .preference(key: StepHasEdits.self, value: project.checks[key] == nil && form.wrappedValue.edited)
     }
 }

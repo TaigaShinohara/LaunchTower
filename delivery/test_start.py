@@ -18,6 +18,16 @@ ROUNDS_BY_KEY = __import__("start").FIELDS
 
 
 class StartTests(unittest.TestCase):
+    def test_partial_evidence_visible_in_both_presentations(self):
+        for key in guide.repo_hints.PARTIAL:
+            field = guide.FIELDS[key]
+            suggestion = field["choices"][0]["value"]
+            shown = guide.prefilled(field, [{"key": key, "value": suggestion, "evidence": ["Manifest"]}])
+            for kind in ("hint", "choice_hint"):
+                self.assertIn(guide.repo_hints.PARTIAL_NOTE, shown[kind])
+                self.assertIn("Manifest", shown[kind])
+                self.assertNotIn("Manifest", field[kind])
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

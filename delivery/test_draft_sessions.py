@@ -34,7 +34,8 @@ class DraftSessionTests(unittest.TestCase):
         self.start(screen=True)
         self.assertEqual([], self.listed(), "opening the guide without an answer is not a draft")
         first = self.start({"repo": str(self.repo)}, screen=True)
-        self.assertEqual([{"id": "", "title": "app", "repo": str(self.repo.resolve()), "active": True}], self.listed())
+        self.assertEqual([{"id": "", "title": "app", "repo": str(self.repo.resolve()), "active": True,
+                           "draft_revision": first["draft_revision"]}], self.listed())
         self.start({"name": "Simple Timer"}, screen=True)
         self.assertEqual("Simple Timer", self.listed()[0]["title"])
         second = self.start(new_draft=True, screen=True)
@@ -43,6 +44,15 @@ class DraftSessionTests(unittest.TestCase):
         self.assertEqual(second["drafts"][0]["id"], rows[0]["id"])
         self.assertEqual("Simple Timer", rows[0]["title"])
         self.assertNotEqual(first["draft_revision"], second["draft_revision"])
+
+    def test_opening_a_stale_active_row_does_not_show_another_draft(self):
+        self.start({"repo": str(self.repo)}, screen=True)
+        revision = self.listed()[0]["draft_revision"]
+        self.assertEqual(self.start(screen=True, revision=revision)["draft_revision"], revision)
+        self.start(new_draft=True, screen=True)
+        with self.assertRaisesRegex(ValueError, "途中の回答が変わりました"):
+            self.start(screen=True, revision=revision)
+        self.assertFalse(self.listed()[0]["active"])
 
     def test_list_reads_the_drafts_without_changing_them(self):
         self.start({"repo": str(self.repo)}, screen=True)

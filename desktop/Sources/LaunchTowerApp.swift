@@ -288,7 +288,8 @@ private struct LaunchTowerEntry: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { AppBackdrop() }
         .onChange(of: monitor.destination, initial: true) { _, id in
-            guard id != nil else { return }
+            // Mac専用の入力画面を取り外さない。通知の対象は一覧へ戻った時に開く。
+            guard id != nil, !UnsavedInput.exists else { return }
             showingSample = false
             showingOnboarding = false
             guideFromMac = false

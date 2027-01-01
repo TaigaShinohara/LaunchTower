@@ -15,6 +15,9 @@ struct WorkspaceShell: View {
     @State private var showingNewProject = false
     @State private var editingProject: DeliveryProject?
     @State private var confirmingRestore = false
+    @State private var stepHasEdits = false
+    @State private var confirmingBack = false
+    @ObservedObject private var monitor = ReleaseMonitor.shared
     @AccessibilityFocusState private var accessibilityFocus: FocusTarget?
 
     private enum FocusTarget: Hashable { case projects, loadProblem, saveProblem }
@@ -30,7 +33,14 @@ struct WorkspaceShell: View {
             } else if let project = selectedProject {
                 VStack(spacing: 0) {
                     HStack {
-                        Button("アプリ一覧", systemImage: "chevron.left") { store.select(nil) }
+                        Button("アプリ一覧", systemImage: "chevron.left") {
+                            if stepHasEdits { confirmingBack = true } else { store.select(nil) }
+                        }
+                        .confirmationDialog("保存していない入力を破棄して一覧に戻りますか？",
+                                            isPresented: $confirmingBack, titleVisibility: .visible) {
+                            Button("入力を破棄して戻る", role: .destructive) { store.select(nil) }
+                            Button("編集を続ける", role: .cancel) {}
+                        }
                             .buttonStyle(.borderless)
                             .tint(.primary)
                             .accessibilityLabel("アプリ一覧に戻る")
@@ -47,8 +57,10 @@ struct WorkspaceShell: View {
                             .padding(.horizontal, 22)
                             .padding(.vertical, 12)
                     }
-                    DeliveryConsole(project: project, store: store)
+                    DeliveryConsole(project: project, store: store, hasEdits: stepHasEdits)
                         .id(project.id)
+                        .onPreferenceChange(StepHasEdits.self) { [edits = $stepHasEdits] in edits.wrappedValue = $0 }
+                        .tracksUnsavedInput(stepHasEdits)
                 }
             } else {
                 page { projectList }
@@ -66,7 +78,7 @@ struct WorkspaceShell: View {
         } message: {
             Text("読み取れない保存ファイルは別名で保管し、バックアップを作成した時点のアプリと進み具合を開きます。")
         }
-        .onChange(of: store.workspace.lastProject) { _, _ in focusProjectList() }
+        .onChange(of: store.workspace.lastProject) { _, _ in stepHasEdits = false; focusProjectList() }
         .onChange(of: store.loadProblem, initial: true) { _, problem in
             if problem != nil { accessibilityFocus = .loadProblem }
             else { focusProjectList() }
@@ -77,6 +89,12 @@ struct WorkspaceShell: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            if monitor.destination != nil {
+                HStack {
+                    Text("一覧に戻ると通知のアプリを開きます。")
+                    Button("移動しない") { monitor.destination = nil }
+                }.padding(10)
+            }
             if store.recoveryCopy != nil {
                 HStack {
                     Label("未保存の変更は別ファイルに保管しました。", systemImage: "doc.on.doc")
@@ -175,27 +193,23 @@ struct WorkspaceShell: View {
         let skill = Bundle.main.resourceURL?
             .appendingPathComponent("skills/launchtower-review/SKILL.md")
         let available = skill.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("このアプリは、審査に出せる状態ですか？")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text("審査に出してよいかは、基準（Go/No-Go）で確認できます。同梱の「Launch Tower Review」スキルをお使いのAIアシスタントに読み込ませ、「このアプリは審査に出せますか？」と聞くと、基準に沿って確認し、GO・NO-GO・HOLDで答えます。")
-                .foregroundStyle(Color.subtle)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("提出や公開はスキルでは行いません。最終の承認は、あなたが行います。")
-                .font(.caption)
-                .foregroundStyle(Color.subtle)
-                .fixedSize(horizontal: false, vertical: true)
-            if let skill {
-                Button("スキルのファイルをFinderで表示") {
-                    NSWorkspace.shared.activateFileViewerSelecting([skill])
+        return DisclosureGroup("審査に出せるか確認する") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("同梱の「Launch Tower Review」をAIアシスタントに読み込ませると、審査に出せるか確認できます。")
+                Text("提出や公開は行いません。最終の承認はあなたが行います。")
+                    .foregroundStyle(Color.subtle)
+                if let skill, available {
+                    Button("スキルのファイルをFinderで表示") {
+                        NSWorkspace.shared.activateFileViewerSelecting([skill])
+                    }
+                } else {
+                    Text("スキルのファイルが見つかりません。").foregroundStyle(Color.danger)
                 }
-                .disabled(!available)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .readingGlass()
     }
 
     private func projectRow(_ project: DeliveryProject) -> some View {
@@ -319,6 +333,10 @@ private struct DeliveryProjectEditor: View {
 
     private enum Field: Hashable { case name, folder, bundleID }
 
+    private var dirty: Bool {
+        name != (editing?.name ?? "") || folderPath != (editing?.folder ?? "") || bundleID != (editing?.bundleID ?? "")
+    }
+
     private var creating: Bool { projectIDsBeforeCreation != nil && store.saveProblem == nil }
 
     var body: some View {
@@ -384,8 +402,7 @@ private struct DeliveryProjectEditor: View {
                         .controlSize(.small)
                 }
                 Spacer()
-                Button(store.saveProblem == nil ? "キャンセル" : "閉じる", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                CancelEditingButton(title: store.saveProblem == nil ? "キャンセル" : "閉じる", dirty: dirty) { dismiss() }
                     .disabled(creating)
                 if store.saveProblem != nil {
                     Button("保存を再試行") {
@@ -404,6 +421,8 @@ private struct DeliveryProjectEditor: View {
         }
         .padding(24)
         .frame(width: 560)
+        .tracksUnsavedInput(dirty)
+        .interactiveDismissDisabled(creating || dirty)
         .defaultFocus($field, .name)
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {

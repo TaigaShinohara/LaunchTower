@@ -26,14 +26,34 @@ GO_STORE_HELP = ("--to-store は進行中の全版でストア照会・ビルド
                  "公開操作は行いませんが、公開方式が自動なら審査通過後に公開されます。下書きまでに限る場合は --draft-only を併用してください。")
 
 
+ENTRY_POINTS = """アプリの配信準備
+  start       初めてのアプリを登録する
+  resume      途中の作業を確認する
+  list        登録したアプリと状況を見る"""
+
+
+class LaunchTowerParser(argparse.ArgumentParser):
+    """Only shorten the root command selector. Retain each command's argument diagnostics."""
+
+    def error(self, message):
+        if "invalid choice" in message and "COMMAND" in message:
+            message = "コマンドを確認してください（invalid choice）。一覧は python3 delivery/launchtower.py --help で表示できます。"
+        elif "required" in message and "COMMAND" in message:
+            message = "初回は python3 delivery/launchtower.py start で始めます。全コマンドは --help で確認できます。"
+        else:
+            return super().error(message)
+        self.exit(2, f"{ENTRY_POINTS}\n\n{message}\n")
+
+
 def build_parser():
-    parser = argparse.ArgumentParser(description="Shared local Launch Tower workflow for the CLI and the macOS app.")
-    parser.add_argument("--workspace", type=Path, default=workspace())
-    commands = parser.add_subparsers(dest="command", required=True)
-    listing = commands.add_parser("list")
+    parser = LaunchTowerParser(description=ENTRY_POINTS, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--workspace", type=Path, default=workspace(), help="作業の記録を保存するフォルダ")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND",
+                                     title="コマンド一覧", parser_class=argparse.ArgumentParser)
+    listing = commands.add_parser("list", help="登録したアプリと配信状況を表示する")
     listing.add_argument("--has-releases", action="store_true", help="アーカイブしていない版が1件以上あるかだけを返す")
     commands.add_parser("worker", help="macOSアプリが使う常駐の配信エンジン。1行のJSON要求ごとに1行のJSONで答え、標準入力が閉じると終わる")
-    commands.add_parser("migrate")
+    commands.add_parser("migrate", help="旧Macアプリの配信記録を取り込む")
     safety = commands.add_parser("ledger-backup", help="台帳の自動の控えを一覧する。--now で今すぐ作り、--restore で控えの時点へ戻す")
     safety.add_argument("--now", action="store_true", help="控えを今すぐ1つ作る")
     safety.add_argument("--restore", metavar="名前", help="戻す控えの名前。--confirm がなければ、何が起きるかを示すだけ")
@@ -44,9 +64,9 @@ def build_parser():
     migration.add_argument("--from", dest="source", type=Path, help="移行元。既定は旧保存先")
     migration.add_argument("--to", dest="dest", type=Path, help="移行先。既定は新しい保存先")
     migration.add_argument("--skip-sample", action="store_true", help="訓練モードの記録（StoreGate Prototype）を移さない")
-    commands.add_parser("legacy").add_argument("legacy_id")
-    commands.add_parser("register").add_argument("file", type=Path)
-    commands.add_parser("release").add_argument("file", type=Path)
+    commands.add_parser("legacy", help="取り込んだMacアプリの記録を表示する").add_argument("legacy_id")
+    commands.add_parser("register", help="設定ファイルからアプリを登録する").add_argument("file", type=Path)
+    commands.add_parser("release", help="設定ファイルから配信するバージョンを追加する").add_argument("file", type=Path)
     defaults = commands.add_parser("defaults", help="新規本番案件の配信地域の既定値を表示・変更する")
     defaults.add_argument("--regions", choices=(WORLDWIDE, "unset"))
     intake = commands.add_parser("intake", help="案件の開始時の確認リストを表示・保存する")
@@ -256,7 +276,7 @@ def build_parser():
     kickoff = commands.add_parser("kickoff", help="確認した対象版の開始時質問をまとめて表示する")
     kickoff.add_argument("ids", nargs="+", metavar="ID")
     kickoff.add_argument("--store", action="store_true", help="確認済みの対象だけストアAPIで読み取り照会する")
-    receipt = commands.add_parser("import-qa")
+    receipt = commands.add_parser("import-qa", help="テスト結果を取り込む")
     receipt.add_argument("id")
     receipt.add_argument("file", type=Path)
     precheck = commands.add_parser("preflight", help="配布設定を診断し、初回に必要な確認を表示する")

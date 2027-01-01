@@ -59,11 +59,12 @@ struct ReleaseAliases {
 
 /// 一覧の並べ方。「自分で並べた順」だけが手で動かせる。
 enum ReleaseSort: String, CaseIterable {
-    case manual, status, name, version
+    case manual, status, name, version, checkDate
 
     var title: String {
         switch self {
         case .manual: "自分で並べた順"
+        case .checkDate: "確認日順"
         case .status: "あなたの番を先に"
         case .name: "名前順"
         case .version: "バージョンが新しい順"
@@ -95,7 +96,8 @@ enum ReleaseListArrangement {
     }
 
     /// 同じ順位の行は、自分で並べた順のままにする。並べた記録がない行は後ろに登録順で置く。
-    static func arrange(_ keys: [ReleaseListKey], query: String, sort: ReleaseSort, order: [String]) -> [ReleaseListKey] {
+    static func arrange(_ keys: [ReleaseListKey], query: String, sort: ReleaseSort, order: [String],
+                        dates: [String: Date] = [:]) -> [ReleaseListKey] {
         let place = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         let manual = order.isEmpty ? keys : keys.enumerated().sorted {
             (place[$0.element.id] ?? order.count + $0.offset) < (place[$1.element.id] ?? order.count + $1.offset)
@@ -104,6 +106,7 @@ enum ReleaseListArrangement {
         let sorted: [ReleaseListKey]
         switch sort {
         case .manual: sorted = manual
+        case .checkDate: sorted = byCheckDate(manual, dates: dates)
         case .name: sorted = manual.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .version:
             sorted = manual.sorted { a, b in

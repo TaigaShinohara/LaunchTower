@@ -101,6 +101,9 @@ struct ReleaseListChecks {
         let dated = ReleaseListArrangement.byCheckDate(keys, dates: ["c": now, "b": now.addingTimeInterval(86_400)]).map(\.id).joined()
         check(dated == "cba", "確認日の近い順、確認日のない行は後ろ \(dated)")
         check(ReleaseListArrangement.byCheckDate(keys, dates: [:]).map(\.id).joined() == "abc", "確認日がなければ元の順")
+        let datedSearch = ReleaseListArrangement.arrange(keys, query: "", sort: .checkDate,
+                                                         order: ["c", "b", "a"], dates: ["a": now])
+        check(datedSearch.map(\.id).joined() == "acb", "確認日順でも日付のない行の手動順を保つ")
         let manual = ReleaseListArrangement.arrange(keys, query: "", sort: .manual, order: ["c", "b", "a"])
         let sameDate = ReleaseListArrangement.byCheckDate(manual, dates: ["c": now, "a": now])
         check(sameDate.map(\.id) == ["c", "a", "b"], "日付が並んだときも手動順を保つ")
