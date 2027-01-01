@@ -81,6 +81,8 @@ def identifier(rule, base, app, android=False):
     else:
         raise ValueError("命名規則は domain、github、nickname から選んでください。")
     parts.append(app)
+    if android and not app[0].isalpha():
+        raise ValueError("Androidでは、数字で始まる名前をIDに使えません。アプリの短い名前を、英字で始めてください。")
     if android and any(not part[0].isalpha() for part in parts):
         raise ValueError("Androidでは、数字で始まる名前をIDに使えません。「ニックネームから作る」か「自分で書く」を選んでください。")
     return ".".join(part.replace("-", "_") if android else part for part in parts)

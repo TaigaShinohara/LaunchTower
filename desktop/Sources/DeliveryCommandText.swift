@@ -654,6 +654,12 @@ enum StartGuideAnswers {
         return result
     }
 
+    /// SKUを「Bundle IDと同じ」に戻したら、本人が決めた値として送らない。送ると、登録済みのSKUまで置き換わる。
+    static func followingAgain(_ answers: [String: String], follows: Bool, bundle: String?) -> [String: String] {
+        guard follows, let sku = answers["sku"], sku == answers["bundle"] ?? bundle else { return answers }
+        return answers.filter { $0.key != "sku" }
+    }
+
     /// 命名規則から入れた値と、入れる前の値。作り直す前と規則を変える前に、必ずここへ戻す。
     struct Named: Equatable {
         let before, made: [String: String]

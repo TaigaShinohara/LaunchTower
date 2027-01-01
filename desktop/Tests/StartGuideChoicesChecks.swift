@@ -177,7 +177,7 @@ struct StartGuideChoicesChecks {
         expect(missing.contains("correcting ? !answers.isEmpty : !given().isEmpty")
                && missing.contains(".disabled(busy || given().isEmpty || productNeedsID)"),
                "missing: clearing a saved choice can be cancelled even if there is no valid answer to save")
-        expect(inputs.contains("if row.needsID") && guide.contains("primary(report).disabled(productNeedsID)")
+        expect(inputs.contains("if row.needsID") && guide.contains("primary(report).disabled(productNeedsID || !unmade.isEmpty)")
                && [guide, missing].allSatisfy { $0.contains(".onPreferenceChange(ProductNeedsID.self)") && $0.contains(".id(formRevision)") },
                "products: block partial rows until fixed or explicitly removed, reset local edits on cancel")
         expect(missing.contains("決めた後はこの画面で変えられません"), "missing: what cannot be changed here is said")

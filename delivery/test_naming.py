@@ -169,6 +169,8 @@ class NamingDraftTests(unittest.TestCase):
     def test_a_name_android_refuses_is_explained_once(self):
         with self.assertRaisesRegex(ValueError, "数字で始まる名前"):
             self.start(name_ids="github", name_base="1hana")
+        with self.assertRaisesRegex(ValueError, "アプリの短い名前を、英字で"):
+            self.start(name_ids="nickname", name_base="hana", name_app="2048game")
 
     def test_an_id_to_change_in_the_source_is_a_task(self):
         values = {"repo": str(self.repo), "platforms": "ios,android", "bundle": "com.example.new", "package_name": "same"}

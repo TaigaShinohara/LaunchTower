@@ -887,7 +887,11 @@ struct StartGuidePane: View {
         // Bundle IDと同じにしてあるSKUは、開いた欄でも、保存したときの値で見せる。
         let following = question.naming?.follows == true ? answers["bundle"] : nil
         let answer = Binding(get: { answers[question.key] ?? following ?? (suggestion == nil ? question.defaultValue ?? "" : "") },
-                             set: { answers = StartGuideAnswers.answering(question.key, $0, in: answers, bundle: savedBundle) })
+                             set: {
+                                 answers = StartGuideAnswers.followingAgain(
+                                    StartGuideAnswers.answering(question.key, $0, in: answers, bundle: savedBundle),
+                                    follows: question.key == "sku" && question.naming?.follows == true, bundle: savedBundle)
+                             })
         return VStack(alignment: .leading, spacing: 4) {
             QuestionTitle(title: question.title, recommended: question.recommend != nil && question.recommend == answer.wrappedValue)
             Text(question.brief ?? question.shownHint).font(.callout).foregroundStyle(Color.subtle)

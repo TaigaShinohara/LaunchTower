@@ -133,6 +133,10 @@ struct DeliveryCommandTextChecks {
         expect(StartGuideAnswers.answering("bundle", "com.example.b", in: ["sku": "timer"], bundle: "com.example.a")
                == ["bundle": "com.example.b", "sku": "timer"], "answers: a SKU the person chose stays")
         expect(StartGuideAnswers.answering("name", "Timer", in: [:], bundle: nil) == ["name": "Timer"], "answers: other keys change alone")
+        expect(StartGuideAnswers.followingAgain(["sku": "com.example.a"], follows: true, bundle: "com.example.a") == [:]
+               && StartGuideAnswers.followingAgain(["sku": "com.example.a"], follows: false, bundle: "com.example.a") == ["sku": "com.example.a"]
+               && StartGuideAnswers.followingAgain(["sku": "timer"], follows: true, bundle: "com.example.a") == ["sku": "timer"],
+               "answers: a SKU put back to the bundle ID is not sent as the person's own")
         // 命名規則から作り直しても、規則を戻しても、前に作ったAndroidのIDを残さない。
         let first = StartGuideAnswers.naming(["bundle": "io.github.hana-ko.t", "package_name": "io.github.hana_ko.t"], in: ["name": "T"], bundle: "com.example.t")
         expect(StartGuideAnswers.undoing(first.named, in: first.answers) == ["name": "T"], "naming: undone as a whole")
