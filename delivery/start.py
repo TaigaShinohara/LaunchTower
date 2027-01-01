@@ -1432,7 +1432,8 @@ def report(draft, screen=False, known=None):
         result["suggestions"] = found
         result["dependencies"] = dependencies.scan(repo)
     rows, dropped = _proposal(draft, known) if repo not in (None, PENDING) and draft.get("reviewed") != repo else ([], [])
-    if any("Launch Towerの既定" not in row["evidence"] for row in rows):
+    # What is known about the person alone does not open the review: the rounds ask it with the answer filled in.
+    if any("Launch Towerの既定" not in row["evidence"] and row["key"] not in ACCOUNT_FIELDS for row in rows):
         # このあと聞く質問は、推奨値（対象ストアを含む）をそのまま採用したものとして数える。短縮のときは、追加の前に聞く回だけ。
         assumed = {**values, **{row["key"]: row["value"] for row in rows}}
         result.pop("confirmation", None)

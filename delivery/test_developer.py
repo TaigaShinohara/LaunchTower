@@ -105,6 +105,23 @@ class DeveloperTests(unittest.TestCase):
         self.assertFalse(set(guide.ACCOUNT_FIELDS) & self.rows(report).keys())
         self.assertLessEqual({guide.FIELDS[key]["title"] for key in guide.ACCOUNT_FIELDS}, set(report["later"]))
 
+    def test_a_folder_that_shows_nothing_keeps_its_rounds_and_fills_in_the_accounts(self):
+        empty = self.repo.parent / "empty"
+        empty.mkdir()
+        self.developer({"apple_account": "have"})
+        report = self.start({"repo": str(empty)}, quick=True)
+        values = {"platforms": "ios", "app_source": "existing", "name": "Timer", "bundle": "org.example.timer", "framework": "ci",
+                  "default_language": "ja", "locales": "ja", "sku": "timer", "price_type": "free", "purchases": "no", "app_type": "app",
+                  "version": "1.0", "build": "1", "bundle_confirm": "yes"}
+        for _ in range(20):
+            self.assertEqual("in_progress", report["state"])
+            questions = {row["key"]: row for row in report["round"]["questions"]}
+            if "apple_account" in questions:
+                break
+            report = self.start({key: values[key] for key in questions})
+        self.assertEqual("have", questions["apple_account"]["default"])
+        self.assertIn(developer.SOURCE, questions["apple_account"]["notice"])
+
     def test_no_account_yet_is_asked_again(self):
         self.developer({"apple_account": "none", "play_account": "none"})
         report = self.start({"repo": str(self.repo)})
