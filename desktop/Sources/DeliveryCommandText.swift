@@ -646,6 +646,33 @@ enum StartGuideAnswers {
         return given
     }
 
+    /// Bundle IDと同じにしてあるSKUは、Bundle IDを変えたら一緒に変える。`bundle` は、この画面で変える前のBundle ID。
+    static func answering(_ key: String, _ value: String, in answers: [String: String], bundle: String?) -> [String: String] {
+        var result = answers
+        if key == "bundle", let sku = answers["sku"], !sku.isEmpty, sku == answers["bundle"] ?? bundle { result["sku"] = value }
+        result[key] = value
+        return result
+    }
+
+    /// 命名規則から入れた値と、入れる前の値。作り直す前と規則を変える前に、必ずここへ戻す。
+    struct Named: Equatable {
+        let before, made: [String: String]
+    }
+
+    static func naming(_ given: [String: String], in answers: [String: String], bundle: String?) -> (answers: [String: String], named: Named) {
+        var result = answers
+        for (key, value) in given { result = answering(key, value, in: result, bundle: bundle) }
+        let changed = result.keys.filter { result[$0] != answers[$0] }
+        return (result, Named(before: answers.filter { changed.contains($0.key) }, made: result.filter { changed.contains($0.key) }))
+    }
+
+    /// 入れた後に本人が別の値へ変えた項目は、そのまま残す。
+    static func undoing(_ named: Named, in answers: [String: String]) -> [String: String] {
+        var result = answers
+        for (key, value) in named.made where result[key] == value { result[key] = named.before[key] }
+        return result
+    }
+
     /// 推奨値の採用では、空欄を送っても推奨値が採られる。空欄にした行のキーを返す（採用の前に埋めてもらう）。
     static func blanked(_ answers: [String: String], keys: [String]) -> [String] {
         keys.filter { answers[$0] == "" }

@@ -239,6 +239,10 @@ def carry_registered(saved, profile, defaulted=()):
         old = saved.get("targets", {}).get(platform)
         if not isinstance(old, dict) or old.get("bundle") != target.get("bundle"):
             continue
+        if "sku" in defaulted and old.get("sku") and target.get("sku") != old["sku"]:
+            # App Store Connect does not let a SKU change: the one proposed this time never replaces the registered one.
+            target["sku"] = old["sku"]
+            kept.append(f"{platform}.sku")
         for group in CARRY_GROUPS:
             if ((guide.is_open(group[0], target.get(group[0])) or group[0] in not_given)
                     and not guide.is_open(group[0], old.get(group[0]))):

@@ -595,6 +595,21 @@ def read_apple_results(db, profile, release, phase=None, wait=0, *, sleep=None, 
 REGISTERED_NEXT = "ストア画面でアプリを作ったら、その直後に `store-ids {app}` で不足しているIDと確認場所を表示し、`--values-json` で登録します（Play は開発者IDとアプリID。未登録だと `record-readback` が失敗します）。続きは `resume <ID>` と `kickoff <ID>` で進めます。"
 
 
+def name_ids(db, args):
+    """`start --name-ids`: the ID a naming rule gives for the draft in use. Read-only: nothing is saved."""
+    if args.finish or args.register or getattr(args, "adopt_proposal", False):
+        raise ValueError("--name-ids は、保存や登録の操作と一緒には使えません。")
+    try:
+        typed = json.loads(args.answers_json) if args.answers_json is not None else {}
+    except ValueError:
+        typed = None
+    if not isinstance(typed, dict):
+        raise ValueError("回答をJSONオブジェクトで指定してください。")
+    draft = saved_setting(db, guide.DRAFT_ID) or {"answers": {}}
+    return {"id_names": guide.name_ids(draft, args.name_ids, getattr(args, "name_base", None), getattr(args, "name_app", None),
+                                       getattr(args, "name_field", None) or "bundle", typed)}
+
+
 def start_session(folder, db, args):
     screen = getattr(args, "screen", False)
     active = saved_setting(db, guide.DRAFT_ID)
@@ -697,7 +712,7 @@ def start_session(folder, db, args):
         if report.get("file_token"):
             report.update(folder=str(target), next="変更された設定を確認し、登録または再作成時に --confirm-files <file_token> を指定してください。")
         # 追加するバージョンとビルド番号を、追加の前に見せる。ソースと食い違えば、その文も付ける。
-        report.update(version=values["version"], build=values["build"], **start_version_warnings(profile, values["version"]))
+        report.update(version=values["version"], build=values["build"], **start_source_warnings(profile, values["version"]))
     if args.register and not args.finish:
         kept = []
         app, ids = register_start(folder, db, draft, confirmation, kept)
@@ -743,6 +758,22 @@ def start_version_warnings(profile, version):
     where = "、".join(f"{path}: {value}" for path, value in differing.items())
     return {"version_warnings": [f"追加するバージョン {version} と、ソースのバージョン名が違います（{where}）。"
                                  "このまま追加すると、ストアへ出すバージョンと記録が食い違います。回答のバージョンかソースを直してください。"]}
+
+
+def start_source_warnings(profile, version):
+    """The version warning, and the same kind of line for an ID that the source does not hold yet: the build check
+    refuses such a build, so it is said before the long build and not after it."""
+    found = guide.source_ids(profile.get("repo"))
+    texts = start_version_warnings(profile, version).get("version_warnings", [])
+    for platform, target in profile["targets"].items():
+        here = found.get("android" if platform == "android" else "apple")
+        if here and here != target["bundle"]:
+            store = "Google Play" if platform == "android" else "App Store"
+            text = (f"{store}用に決めたID {target['bundle']} と、ソースのID {here} が違います。"
+                    "ビルドの前に、ソースのIDを決めたIDに変えてください。Launch Towerはソースを書き換えません。")
+            if text not in texts:
+                texts.append(text)
+    return {"version_warnings": texts} if texts else {}
 
 
 def common_open(db, app, ids):
@@ -3835,6 +3866,8 @@ def execute(folder, db, args, *, already_locked=False):
     if command == "start" and (getattr(args, "app", None) or getattr(args, "missing", False) or
                                getattr(args, "review_declarations", False) or getattr(args, "confirm_declarations", None) is not None):
         return start_missing(folder, db, args)
+    if command == "start" and getattr(args, "name_ids", None):
+        return name_ids(db, args)
     if command == "start":
         with lock(folder / ".start.lock"):
             return start_session(folder, db, args)

@@ -222,7 +222,7 @@ struct StoreProgressPane: View {
         case .published:
             Label("対象のバージョンが全地域で公開されていることを記録しました。", systemImage: "checkmark.circle.fill")
             // この画面は提出時の記録として残る。次のバージョンの入口をここに書く（この案件のままでは始められない）。
-            Text("Mac専用の手順を続けるには、アプリ一覧の「その他」から「Mac専用の手順で追加」を選びます。")
+            Text("Mac専用の手順を続けるには、アプリ一覧の「その他」→「くわしい人向け」から「Mac専用の手順で追加…」を選びます。")
                 .foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
         default:
             Text("審査の承認後、公開方法に応じた手順をここに表示します。")

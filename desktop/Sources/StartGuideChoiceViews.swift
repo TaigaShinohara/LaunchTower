@@ -174,45 +174,319 @@ struct QuestionInput: View {
         } else {
             Picker(question.title, selection: $answer) {
                 if allowsBlank { Text("未記入").tag("") }
-                ForEach(question.options, id: \.value) { option in Text(option.label).tag(option.value) }
+                ForEach(question.options, id: \.value) { option in
+                    Text(option.label + (option.value == question.recommend ? "　おすすめ" : "")).tag(option.value)
+                }
             }
             .labelsHidden()
         }
     }
 }
 
-/// The stores' rules for an ID or a name, right under its field. When a rule makes the answer permanent, a red line
-/// says so first: these are the answers that cannot be taken back once the app exists in the store.
-struct IdRulesBox: View {
-    let rules: [StartGuideReport.IdRule]
-    let permanent: Bool
+/// そのまま選んで大丈夫な項目の印。色だけに頼らず、言葉と図形でも示す。
+struct RecommendedMark: View {
+    var body: some View {
+        Label("おすすめ", systemImage: "checkmark.seal.fill")
+            .font(.caption.bold()).foregroundStyle(Color.launchTower)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(Color.launchTower.opacity(0.14), in: Capsule())
+            .fixedSize()
+    }
+}
+
+struct QuestionTitle: View {
+    let title: String
+    let recommended: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if permanent {
-                Label("ストアでアプリを作った後は変えられません。", systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Color.danger)
-            }
-            // 書き方の細かい決まりと出典は、要る人だけが開く。
-            DisclosureGroup("決まりと公式ページ") {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.headline)
+            if recommended { RecommendedMark() }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 確かめること。間違えると困る項目なので、畳まない。変えられない答えは錠の図形と赤で分ける。
+struct CheckLines: View {
+    let question: StartGuideReport.Question
+    /// 読み取った値をこの画面で変えた。読み取った値についての知らせは、もう当てはまらない。
+    var changed = false
+
+    private var permanent: Bool { question.irreversible == true }
+
+    var body: some View {
+        if let check = question.check ?? (permanent ? "ストアでアプリを作った後は変えられません。" : nil) {
+            Label(check, systemImage: permanent ? "lock.fill" : "exclamationmark.circle.fill")
+                .font(.callout.weight(.medium)).foregroundStyle(permanent ? Color.danger : Color.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("確かめる：" + check)
+        }
+        if let notice = question.notice, !changed {
+            Label(notice, systemImage: "magnifyingglass").font(.callout).foregroundStyle(Color.warning)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// 長い説明、値の出どころ、ストアの決まり。見たい人だけが開く。
+struct QuestionDetails: View {
+    let question: StartGuideReport.Question
+    var evidence: [String] = []
+
+    private var ownDefault: Bool { evidence.first?.hasPrefix("Launch Towerの既定") == true }
+    private var long: String? { question.brief == nil || question.brief == question.shownHint ? nil : question.shownHint }
+
+    var body: some View {
+        let rules = question.rules ?? []
+        if long != nil || !evidence.isEmpty || !rules.isEmpty || question.naming?.meaning.isEmpty == false {
+            DisclosureGroup("くわしく") {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(rules) { rule in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(rule.irreversible ? "\(rule.title)（変えられない）" : rule.title).font(.caption.bold())
-                            Text(rule.message).font(.caption).foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
-                            if let page = URL(string: rule.source_url), page.scheme == "https" {
-                                Link("公式ページを開く", destination: page).font(.caption)
+                    if let meaning = question.naming?.meaning, !meaning.isEmpty { Text(meaning) }
+                    if let long { Text(long) }
+                    if !evidence.isEmpty {
+                        Text((ownDefault ? "" : "読み取った場所: ") + evidence.joined(separator: "、")).textSelection(.enabled)
+                    }
+                    if !rules.isEmpty { IdRulesList(rules: rules) }
+                }
+                .font(.caption).foregroundStyle(Color.subtle)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+            }
+            .font(.caption)
+            .accessibilityLabel(question.title + "のくわしい説明")
+        }
+    }
+}
+
+/// The stores' own rules for an ID or a name, each with its official page. Kept apart from what is only customary.
+struct IdRulesList: View {
+    let rules: [StartGuideReport.IdRule]
+
+    var body: some View {
+        Text("ストアの公式の決まり").bold()
+        ForEach(rules) { rule in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(rule.irreversible ? "\(rule.title)（変えられない）" : rule.title).bold()
+                Text(rule.message)
+                if let page = URL(string: rule.source_url), page.scheme == "https" {
+                    Link("公式ページを開く", destination: page)
+                }
+            }
+        }
+    }
+}
+
+/// IDの欄。先に命名規則を選ぶと、それに合うIDができる。IDの組み立てはエンジンに任せ、ここでは計算しない。
+struct NamingInput: View {
+    let question: StartGuideReport.Question
+    let naming: StartGuideReport.Naming
+    @Binding var answer: String
+    let bundle: String?
+    let make: (_ rule: String, _ base: String, _ app: String) async -> StartGuideResponse?
+    let apply: ([String: String]) -> Void
+    /// 前に命名規則から入れた値を、入れる前に戻す。
+    let revert: () -> Void
+    /// 規則を選んだが、まだIDを作っていない。その間は先へ進めない。
+    let waiting: (Bool) -> Void
+    @State private var chosen: String?
+    @State private var base = ""
+    @State private var app = ""
+    @State private var made: StartGuideReport.NamedIds?
+    @State private var problem: String?
+    @State private var working = false
+
+    /// まだ選んでいないときは、今の値に合う規則。値がなければ自分で書く。
+    private var selected: String {
+        chosen ?? naming.rules.first { $0.answer != nil && $0.answer == answer }?.value ?? "custom"
+    }
+    private var unmade: Bool { rule?.base != nil && made == nil }
+    private var original: String? { naming.rules.first { $0.value == "keep" || $0.value == "same" }?.answer }
+    private var rule: StartGuideReport.Naming.Rule? { naming.rules.first { $0.value == selected } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("命名規則", selection: Binding(get: { selected }, set: choose)) {
+                ForEach(naming.rules) { Text($0.label + ($0.recommended == true ? "　おすすめ" : "")).tag($0.value) }
+            }
+            .fixedSize()
+            .launchTowerCheckID("guide-naming-\(question.key)")
+            if let rule {
+                Text(rule.note).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if selected == "custom" {
+                    TextField(question.title, text: $answer, prompt: Text(""))
+                        .labelsHidden().textFieldStyle(.roundedBorder).accessibilityLabel(question.title)
+                    if let original, !answer.isEmpty, answer != original { notes(naming.changed_notes ?? []) }
+                } else if let word = rule.base {
+                    HStack(alignment: .bottom) {
+                        field(word.label, example: word.example, text: $base)
+                        field("アプリの短い名前（英字）", example: "timer", text: $app)
+                        Button("このIDにする") { build(rule.value) }
+                            .disabled(working || base.isEmpty || app.isEmpty)
+                            .launchTowerCheckID("guide-naming-make-\(question.key)")
+                    }
+                    if unmade, !answer.isEmpty {
+                        Text("今の値　").bold() + Text(answer == "same" ? "Bundle IDと同じ" : answer)
+                    }
+                } else if answer != "same" {
+                    Text(answer).font(.body.weight(.medium)).textSelection(.enabled)
+                }
+            }
+            if let problem { Text(problem).font(.callout).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true) }
+            if let made { result(made) }
+        }
+        .onChange(of: base) { discard() }
+        .onChange(of: app) { discard() }
+        .onChange(of: unmade) { waiting(unmade) }
+        .onDisappear { waiting(false) }
+    }
+
+    /// 入力を直したら、前に作ったIDを残さない。
+    private func discard() {
+        guard made != nil else { return }
+        made = nil
+        revert()
+    }
+
+    private func notes(_ texts: [String]) -> some View {
+        ForEach(texts, id: \.self) { note in
+            Label(note, systemImage: "exclamationmark.circle.fill").font(.callout).foregroundStyle(Color.warning)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func field(_ label: String, example: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption)
+            TextField(label, text: text, prompt: Text("例　\(example)")).labelsHidden().textFieldStyle(.roundedBorder)
+                .accessibilityLabel(label)
+        }
+    }
+
+    private func result(_ made: StartGuideReport.NamedIds) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if made.changes.isEmpty { Text("今の値と同じです。").font(.callout) }
+            ForEach(made.changes) { change in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(change.title).font(.caption).foregroundStyle(Color.subtle)
+                    Text(change.before).font(.callout).foregroundStyle(Color.subtle)
+                    Label(change.after, systemImage: "arrow.turn.down.right").font(.body.weight(.medium)).textSelection(.enabled)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(change.title)を、\(change.before)から\(change.after)に変えます")
+            }
+            notes(made.notes)
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.launchTower.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// 規則を選び直したら、前の規則で作った値を戻してから新しい規則にする。
+    private func choose(_ value: String) {
+        made = nil
+        revert()
+        problem = nil
+        chosen = value
+        guard let rule = naming.rules.first(where: { $0.value == value }) else { return }
+        base = rule.base?.value ?? ""
+        app = rule.app ?? ""
+        if let fixed = rule.answer { answer = question.key == "sku" && value == "same" ? bundle ?? fixed : fixed }
+    }
+
+    private func build(_ rule: String) {
+        made = nil
+        revert()
+        working = true
+        problem = nil
+        let (sentBase, sentApp) = (base, app)
+        Task {
+            defer { working = false }
+            let response = await make(rule, base, app)
+            guard chosen == rule, base == sentBase, app == sentApp else { return }
+            if let ids = response?.id_names {
+                made = ids
+                apply(ids.answers)
+            } else {
+                problem = response?.error ?? "IDを作れませんでした。もう一度押してください。"
+            }
+        }
+    }
+}
+
+/// 追加した後のこと。待つこと、本人がすること、AIに頼めることを、図形と見出しで分ける。1行ずつ開くと全文を読める。
+struct OutlookView: View {
+    let outlook: StartGuideReport.Outlook
+    let waits: [StartGuideReport.Wait]
+
+    private var known: [StartGuideReport.Wait] { waits.filter { $0.state == "verified" } }
+    private var unknown: [StartGuideReport.Wait] { waits.filter { $0.state != "verified" } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !waits.isEmpty {
+                card("待つ時間", icon: "hourglass", count: nil, id: "guide-waits") {
+                    ForEach(known) { wait in
+                        Text(wait.title).bold()
+                        Text(wait.message).foregroundStyle(Color.subtle)
+                        link(wait.source_url)
+                    }
+                    if !unknown.isEmpty {
+                        Text("日数がまだ分からないもの").bold()
+                        ForEach(unknown) { wait in
+                            HStack {
+                                Text("・" + wait.title)
+                                link(wait.source_url)
                             }
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
             }
-            .font(.callout)
+            section("あなたがすること", icon: "person.fill", lines: outlook.person, id: "guide-person-tasks")
+            section("AIに頼めること", icon: "sparkles", lines: outlook.agent, id: "guide-agent-tasks")
+            section("知っておくこと", icon: "info.circle", lines: outlook.notes, id: "guide-notes")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
+    }
+
+    /// 見出しだけを先に見せ、中身は開いた人だけが読む。
+    private func card<Content: View>(_ title: String, icon: String, count: Int?, id: String,
+                                     @ViewBuilder content: @escaping () -> Content) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) { content() }
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+        } label: {
+            Label(title + (count.map { "（\($0)件）" } ?? ""), systemImage: icon).font(.body.bold()).launchTowerCheckID(id)
+        }
+        .padding(12)
+        .background(Color.launchTower.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder private func section(_ title: String, icon: String, lines: [StartGuideReport.Outlook.Line], id: String) -> some View {
+        if !lines.isEmpty {
+            card(title, icon: icon, count: lines.count, id: id) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    if line.text.isEmpty && line.source_url.isEmpty {
+                        Text("・" + line.title)
+                    } else {
+                        DisclosureGroup(line.title) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if !line.text.isEmpty { Text(line.text).foregroundStyle(Color.subtle) }
+                                link(line.source_url)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func link(_ address: String) -> some View {
+        if let page = URL(string: address), page.scheme == "https" { Link("公式ページを開く", destination: page).font(.caption) }
     }
 }

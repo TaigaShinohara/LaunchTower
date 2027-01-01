@@ -125,6 +125,23 @@ struct DeliveryCommandTextChecks {
             (key: "pages_place", value: "github_pages"), (key: "distribution", value: "worldwide"), (key: "name", value: nil),
             (key: "data_types", value: "identifiers,usage"), (key: "regulated", value: "vpn"),
         ]
+        // Bundle IDと同じSKUだけが、Bundle IDの変更に付いていく。
+        expect(StartGuideAnswers.answering("bundle", "com.example.b", in: ["sku": "com.example.a"], bundle: "com.example.a")
+               == ["bundle": "com.example.b", "sku": "com.example.b"], "answers: a SKU that equals the bundle ID follows it")
+        expect(StartGuideAnswers.answering("bundle", "com.example.c", in: ["bundle": "com.example.b", "sku": "com.example.b"], bundle: "com.example.a")
+               == ["bundle": "com.example.c", "sku": "com.example.c"], "answers: the SKU follows an unsaved bundle ID too")
+        expect(StartGuideAnswers.answering("bundle", "com.example.b", in: ["sku": "timer"], bundle: "com.example.a")
+               == ["bundle": "com.example.b", "sku": "timer"], "answers: a SKU the person chose stays")
+        expect(StartGuideAnswers.answering("name", "Timer", in: [:], bundle: nil) == ["name": "Timer"], "answers: other keys change alone")
+        // 命名規則から作り直しても、規則を戻しても、前に作ったAndroidのIDを残さない。
+        let first = StartGuideAnswers.naming(["bundle": "io.github.hana-ko.t", "package_name": "io.github.hana_ko.t"], in: ["name": "T"], bundle: "com.example.t")
+        expect(StartGuideAnswers.undoing(first.named, in: first.answers) == ["name": "T"], "naming: undone as a whole")
+        var own = first.answers
+        own["package_name"] = "com.example.own"
+        expect(StartGuideAnswers.undoing(first.named, in: own) == ["name": "T", "package_name": "com.example.own"], "naming: a value typed after stays")
+        let typed = StartGuideAnswers.naming(["bundle": "apps.h.t"], in: ["bundle": "com.example.b", "sku": "com.example.b"], bundle: "com.example.t")
+        expect(typed.answers["sku"] == "apps.h.t" && StartGuideAnswers.undoing(typed.named, in: typed.answers) == ["bundle": "com.example.b", "sku": "com.example.b"],
+               "naming: the values before it come back, the SKU too")
         let untouched = StartGuideAnswers.encode([:], defaults: defaults)
         expect(untouched == ["pages_place": "github_pages", "distribution": "worldwide"], "answers: untouched questions take the default (\(untouched))")
         let blank = StartGuideAnswers.encode(["pages_place": "", "distribution": ""], defaults: defaults)

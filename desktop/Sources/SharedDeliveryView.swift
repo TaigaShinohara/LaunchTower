@@ -1470,17 +1470,26 @@ struct SharedDeliveryView: View {
                 if !releases.isEmpty { Button("すべてのアプリを再点検") { perform(["prepare"]) } }
                 Divider()
             }
-            Button("アプリの設定ファイルを読み込む…") { importFile(command: "register") }
-            Button("バージョンの設定ファイルを読み込む…") { importFile(command: "release") }
-            Button("Mac専用の手順で追加…", action: newMacProject)
-            Divider()
             Button("はじめての使い方を見返す", action: openOnboarding)
             if !padIsEmpty || !startDrafts.isEmpty {
                 Button(practicePhase.entryTitle) { showPractice = true }
             }
-            Button("Macの訓練モード（アーカイブの点検）", action: openSample)
-            if let skill = Bundle.main.resourceURL?.appendingPathComponent("skills/launchtower-review/SKILL.md") {
-                Button("審査判定スキルをFinderで表示") { NSWorkspace.shared.activateFileViewerSelecting([skill]) }
+            Divider()
+            // ふだんは使わないもの。見出しで、どんなときに使うかを分ける。
+            Menu("くわしい人向け") {
+                Section("質問に答えず、設定ファイルで登録する") {
+                    Button("アプリの設定ファイル（JSON）を読み込む…") { importFile(command: "register") }
+                    Button("バージョンの設定ファイル（JSON）を読み込む…") { importFile(command: "release") }
+                }
+                Section("Mac App Storeだけに出すMacアプリ") {
+                    Button("Mac専用の手順で追加…", action: newMacProject)
+                    Button("Mac専用の手順を見本で練習", action: openSample)
+                }
+                if let skill = Bundle.main.resourceURL?.appendingPathComponent("skills/launchtower-review/SKILL.md") {
+                    Section("AIに審査前の点検を頼む") {
+                        Button("AIに渡す手順書をFinderで表示") { NSWorkspace.shared.activateFileViewerSelecting([skill]) }
+                    }
+                }
             }
         }
         .fixedSize()

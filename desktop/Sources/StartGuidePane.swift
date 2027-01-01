@@ -44,9 +44,19 @@ struct StartGuideReport: Decodable, Sendable {
         var candidatesLimit: Int? = nil
         var freeEntry: Bool? = nil
         var candidatesHint: String? = nil
+        /// いつも見せる1文。`hint` の長い説明は「くわしく」に畳む。
+        var brief: String? = nil
+        /// 間違えると困る項目で、先に確かめること。畳まない。
+        var check: String? = nil
+        /// ソースに手がかりが見つかったことの知らせ。畳まない。
+        var notice: String? = nil
+        /// そのまま選んで大丈夫な答え。取り消せない答えや、本人しか知らない事実には無い。
+        var recommend: String? = nil
+        var naming: Naming? = nil
 
         enum CodingKeys: String, CodingKey {
             case key, title, hint, options, choices, multi, exclusive, builder, rules, irreversible, candidates
+            case brief, check, notice, recommend, naming
             case defaultValue = "default"
             case comingSoon = "coming_soon"
             case choiceHint = "choice_hint"
@@ -75,6 +85,42 @@ struct StartGuideReport: Decodable, Sendable {
             let names = StartGuideChoices.chosen(value).map { code in boxes.first { $0.value.caseInsensitiveCompare(code) == .orderedSame }?.label ?? code }
             return names.isEmpty ? nil : names.joined(separator: "、")
         }
+    }
+
+    /// IDの命名規則。今の値がどの規則か（`rule`・`meaning`）と、作り直すときに選べる規則。計算はすべてエンジンが行う。
+    struct Naming: Decodable, Sendable {
+        struct Base: Decodable, Sendable { let label, example, value: String }
+        struct Rule: Decodable, Sendable, Identifiable {
+            var id: String { value }
+            let value, label, note: String
+            var answer: String? = nil
+            var base: Base? = nil
+            var app: String? = nil
+            var recommended: Bool? = nil
+        }
+        let rule, meaning: String
+        /// SKUがBundle IDと同じで、Bundle IDを変えると一緒に変わる。
+        let follows: Bool
+        let rules: [Rule]
+        /// 値を変えたときに出す注意。
+        var changed_notes: [String]? = nil
+    }
+
+    /// 命名規則から作ったIDと、一緒に変わる値（`start --name-ids`）。保存はまだしない。
+    struct NamedIds: Decodable, Sendable {
+        struct Change: Decodable, Sendable, Identifiable {
+            var id: String { key }
+            let key, title, before, after: String
+        }
+        let answers: [String: String]
+        let changes: [Change]
+        let notes: [String]
+    }
+
+    /// 追加した後のこと。1行の題名と、開くと読める全文。
+    struct Outlook: Decodable, Sendable {
+        struct Line: Decodable, Sendable { let title, text, source_url: String }
+        let notes, person, agent: [Line]
     }
 
     struct IdRule: Decodable, Sendable, Identifiable {
@@ -157,18 +203,32 @@ struct StartGuideReport: Decodable, Sendable {
         var candidates_limit: Int? = nil
         var free_entry: Bool? = nil
         var candidates_hint: String? = nil
+        var rules: [IdRule]? = nil
+        var irreversible: Bool? = nil
+        var brief: String? = nil
+        var check: String? = nil
+        var recommend: String? = nil
+        var naming: Naming? = nil
+        var notice: String? = nil
+
+        /// 先に確かめる項目。確かめることがあるか、おすすめの印を付けられないもの。
+        var needsCheck: Bool { check != nil || notice != nil || irreversible == true || recommend != value }
 
         var question: Question {
             Question(key: key, title: title, hint: hint, options: options, defaultValue: value, comingSoon: coming_soon,
                      choices: choices, multi: multi, choiceHint: choice_hint, exclusive: exclusive, choicesFrom: choices_from,
+                     rules: rules, irreversible: irreversible,
                      candidates: candidates, candidatesLimit: candidates_limit, freeEntry: free_entry,
-                     candidatesHint: candidates_hint)
+                     candidatesHint: candidates_hint, brief: brief, check: check, notice: notice,
+                     recommend: recommend, naming: naming)
         }
 
         var shown: String {
             if key == "platforms" {
                 return value.split(separator: ",").map { platformNames[String($0)] ?? String($0) }.joined(separator: "、")
             }
+            // Androidの「same」は打つための語なので、画面では規則の名前で見せる。
+            if let same = naming?.rules.first(where: { $0.value == "same" && $0.answer == value }), key == "package_name" { return same.label }
             return question.shown(value) ?? label
         }
     }
@@ -181,6 +241,7 @@ struct StartGuideReport: Decodable, Sendable {
     let later: [String]?
     let confirmation: [Confirmation]?
     let notes: [String]
+    var outlook: Outlook? = nil
     let waits: [Wait]
     let your_tasks: [String]
     /// 本人が行う作業と、ブラウザ操作で進める作業（AIエージェントに頼める）。古いエンジンは返さない。
@@ -236,6 +297,7 @@ struct StartGuideReport: Decodable, Sendable {
 
 struct StartGuideResponse: Decodable, Sendable {
     let start: StartGuideReport?
+    var id_names: StartGuideReport.NamedIds? = nil
     let error: String?
     /// エラーの種類。`input` は入力の直し、ほかは再表示。古いエンジンは返さない。
     var error_kind: String? = nil
@@ -283,7 +345,10 @@ struct StartGuidePane: View {
     @State private var formRevision = 0
     @AccessibilityFocusState private var errorFocused: Bool
     @State private var productNeedsID = false
-    private var dirty: Bool { productNeedsID || !answers.isEmpty || !localName.isEmpty }
+    /// 命名規則から入れた値（質問ごと）と、規則を選んだだけでまだIDを作っていない質問。
+    @State private var named: [String: StartGuideAnswers.Named] = [:]
+    @State private var unmade: Set<String> = []
+    private var dirty: Bool { productNeedsID || !unmade.isEmpty || !answers.isEmpty || !localName.isEmpty }
     @State private var busy = false
     @State private var error: String?
     @State private var errorKind: String?
@@ -348,9 +413,15 @@ struct StartGuidePane: View {
                             .disabled(busy).keyboardShortcut(.cancelAction).launchTowerCheckID("release-sheet-close")
                     }
                     if correcting {
-                        Button("訂正を保存") { run(["--answers-json", encodedAnswers()]) }.disabled(busy || productNeedsID || encodedAnswers() == "{}")
+                        Button("訂正を保存") { run(["--answers-json", encodedAnswers()]) }.disabled(busy || productNeedsID || !unmade.isEmpty || encodedAnswers() == "{}")
                             .buttonStyle(.borderedProminent).tint(.launchTowerFill)
-                    } else if let report { primary(report).disabled(productNeedsID) }
+                    } else if let report {
+                        if !unmade.isEmpty {
+                            Text("「このIDにする」を押すか、命名規則を元に戻すと進めます。").font(.caption).foregroundStyle(Color.subtle)
+                                .launchTowerCheckID("guide-naming-hint")
+                        }
+                        primary(report).disabled(productNeedsID || !unmade.isEmpty)
+                    }
                 }
             }
         }
@@ -409,6 +480,8 @@ struct StartGuidePane: View {
             if dirty {
                 Button("この画面の入力を取り消す") {
                     answers = [:]
+                    named = [:]
+                    unmade = []
                     localName = ""
                     editing = []
                     confirmedFiles = false
@@ -455,15 +528,17 @@ struct StartGuidePane: View {
     /// 「まず追加だけ」の案内。後回しにした質問は、追加した後にアプリの画面の「共通の回答・申告を編集…」から答える。
     @ViewBuilder private func pace(_ report: StartGuideReport) -> some View {
         if report.quick == true, let later = report.deferred, !later.isEmpty {
-            DisclosureGroup("ほかの質問は、追加した後に聞きます") {
+            DisclosureGroup {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(later.joined(separator: "、")).foregroundStyle(Color.subtle)
-                    Text("アプリの画面の「詳細」→「登録内容」→「共通の回答・申告を編集…」でも答えられます。").foregroundStyle(Color.subtle)
+                    Text("今は答えなくて大丈夫です。").bold()
+                    ForEach(later, id: \.self) { Text("・" + $0) }
+                    Text("追加した後に、アプリの画面の「詳細」→「登録内容」→「共通の回答・申告を編集…」で答えられます。").foregroundStyle(Color.subtle)
                     Button("残りの質問も今答える") { run(["--full"]) }.buttonStyle(.link).disabled(busy || dirty)
                 }
-                .font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+            } label: {
+                Label("あとで答える質問（\(later.count)件）", systemImage: "clock").font(.callout.bold()).launchTowerCheckID("guide-later")
             }
-            .font(.callout)
         } else if report.quick == false, report.state == "in_progress" {
             Button("まず追加に要る質問だけにする") { run(["--quick"]) }.buttonStyle(.link).font(.caption).disabled(busy || dirty)
         }
@@ -526,7 +601,11 @@ struct StartGuidePane: View {
         }
         // フォルダ選びと推奨値の確認では、読むものを画面の主役だけにする。
         if !["review", "registered"].contains(report.state), !report.asksForFolder {
-            DisclosureGroup("今後の作業と待ち時間") { extras(report) }
+            DisclosureGroup {
+                extras(report).padding(.top, 4)
+            } label: {
+                Label("追加した後の流れ", systemImage: "map").font(.callout.bold()).launchTowerCheckID("guide-outlook")
+            }
         }
     }
 
@@ -555,8 +634,6 @@ struct StartGuidePane: View {
                 Spacer()
                 Button("フォルダを選び直す…") { chooseFolder() }.buttonStyle(.link).disabled(busy || dirty)
             }
-            Text("違うところだけ「変更」を押します。取り消せない値は、追加の前にもう一度確かめます。")
-                .font(.callout).foregroundStyle(Color.subtle)
             ForEach(Array(dropped.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 4) {
                     Label("候補から除外　" + item.title + (item.value.isEmpty ? "" : "　" + item.value),
@@ -569,35 +646,26 @@ struct StartGuidePane: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            ForEach(rows) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    if editing.contains(row.key) {
-                        // 推奨値の採用では空欄を送っても推奨値が採られるので、「未記入」は出さない。
-                        entry(row.question, allowsBlank: false)
-                    } else {
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title).font(.callout.bold())
-                                Text(row.shown).font(.callout).textSelection(.enabled)
-                                if let meaning = StartGuideChoices.meaning(row.key) {
-                                    Text(meaning).font(.caption).foregroundStyle(Color.subtle)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                            Spacer()
-                            Button("変更") { editing.insert(row.key) }
-                                .accessibilityLabel("\(row.title)を変更")
-                        }
-                    }
-                    Text((row.evidence == ["Launch Towerの既定"] ? "" : "読み取った場所: ") + row.evidence.joined(separator: "、"))
-                        .font(.caption).foregroundStyle(Color.subtle)
-                }
-                Divider()
+            let careful = rows.filter(\.needsCheck)
+            let safe = rows.filter { !$0.needsCheck }
+            if !careful.isEmpty {
+                Label("確かめる項目（\(careful.count)件）", systemImage: "eye.fill").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                ForEach(careful) { reviewRow($0) }
+            }
+            if !safe.isEmpty {
+                Label("そのままで大丈夫な項目（\(safe.count)件）", systemImage: "checkmark.seal.fill").font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(safe) { reviewRow($0) }
             }
             if !later.isEmpty {
-                Text("このあと質問する項目（\(later.count)件）: " + later.joined(separator: "、"))
-                    .font(.caption).foregroundStyle(Color.subtle)
-                if let laterNote { Text(laterNote).font(.caption).foregroundStyle(Color.subtle) }
+                DisclosureGroup("このあと質問する項目（\(later.count)件）") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(later, id: \.self) { Text("・" + $0) }
+                        if let laterNote { Text(laterNote).font(.caption).foregroundStyle(Color.subtle) }
+                    }
+                    .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                }
+                .font(.callout)
             }
             if !StartGuideAnswers.blanked(answers, keys: rows.map(\.key)).isEmpty {
                 Text("空欄にした項目があります。値を入れてから進めてください（空欄のままでは推奨値が使われます）。")
@@ -606,7 +674,47 @@ struct StartGuidePane: View {
         }
     }
 
+    @ViewBuilder private func reviewRow(_ row: StartGuideReport.Proposal) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if editing.contains(row.key) {
+                // 推奨値の採用では空欄を送っても推奨値が採られるので、「未記入」は出さない。
+                entry(row.question, allowsBlank: false, evidence: row.evidence)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        QuestionTitle(title: row.title, recommended: row.recommend == row.value)
+                        Text(shown(row)).font(.body.weight(.medium)).textSelection(.enabled)
+                        if shown(row) != row.shown {
+                            Label("変更後の値（まだ保存していません）", systemImage: "pencil").foregroundStyle(Color.warning)
+                        } else if let naming = row.naming, !naming.rule.isEmpty {
+                            Text("命名規則　").bold() + Text(naming.rule)
+                        }
+                        if let brief = row.brief { Text(brief).foregroundStyle(Color.subtle) }
+                    }
+                    .font(.callout)
+                    .accessibilityElement(children: .combine)
+                    Spacer()
+                    Button("変更") { editing.insert(row.key) }
+                        .accessibilityLabel("\(row.title)を変更")
+                            .launchTowerCheckID("guide-edit-\(row.key)")
+                }
+                CheckLines(question: row.question, changed: changed(row.key))
+                QuestionDetails(question: row.question, evidence: row.evidence)
+            }
+        }
+        Divider()
+    }
+
     @ViewBuilder private func extras(_ report: StartGuideReport) -> some View {
+        if let outlook = report.outlook {
+            OutlookView(outlook: outlook, waits: report.waits)
+        } else {
+            plainExtras(report)
+        }
+    }
+
+    /// 1行の題名を返さない古いエンジンのときの表示。
+    @ViewBuilder private func plainExtras(_ report: StartGuideReport) -> some View {
         if !report.notes.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(report.notes, id: \.self) { Text($0).font(.callout) }
@@ -690,7 +798,7 @@ struct StartGuidePane: View {
                 .launchTowerCheckID("guide-folder")
         case "in_progress":
             // 押せない理由を黙らせない。答えが1つもないときは、何をすれば進めるかを書く。
-            if !busy && !productNeedsID && encodedAnswers() == "{}" {
+            if !busy && !productNeedsID && unmade.isEmpty && encodedAnswers() == "{}" {
                 Text("1つ答えると進めます。")
                     .font(.caption).foregroundStyle(Color.subtle).launchTowerCheckID("guide-answer-hint")
             }
@@ -743,14 +851,47 @@ struct StartGuidePane: View {
         }
     }
 
-    private func entry(_ question: StartGuideReport.Question, allowsBlank: Bool = true) -> some View {
+    /// 閉じた行に出す値。Bundle IDと同じにしてあるSKUは、この画面で変えたBundle IDで見せる（保存でも同じ値になる）。
+    private func shown(_ row: StartGuideReport.Proposal) -> String {
+        if let typed = answers[row.key], !typed.isEmpty { return row.question.shown(typed) ?? typed }
+        if row.naming?.follows == true, let bundle = answers["bundle"], !bundle.isEmpty { return bundle }
+        return row.shown
+    }
+
+    private func changed(_ key: String) -> Bool {
+        guard let typed = answers[key], !typed.isEmpty, let row = report?.proposal?.first(where: { $0.key == key }) else { return false }
+        return typed != row.value
+    }
+
+    /// この画面で変える前のBundle ID。
+    private var savedBundle: String? {
+        report?.proposal?.first { $0.key == "bundle" }?.value
+            ?? (report?.repair ?? []).first { $0.key == "bundle" }?.defaultValue
+    }
+
+    private func nameIDs(_ key: String, rule: String, base: String, app: String) async -> StartGuideResponse? {
+        let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
+        let folder = workspace.path
+        guard let typed = try? JSONEncoder().encode(answers.filter { !$0.value.isEmpty }) else { return nil }
+        // 「=」でつなぐ。先頭が「-」の入力を、別の引数と取り違えない。
+        let command = ["start", "--screen", "--name-ids", rule, "--name-field", key, "--name-base=" + base, "--name-app=" + app,
+                       "--answers-json", String(decoding: typed, as: UTF8.self)]
+        return await Task.detached {
+            guard let data = try? Self.call(script, folder, command) else { return nil }
+            return try? JSONDecoder().decode(StartGuideResponse.self, from: data)
+        }.value
+    }
+
+    private func entry(_ question: StartGuideReport.Question, allowsBlank: Bool = true, evidence: [String] = []) -> some View {
         let suggestion = StartGuideAnswers.suggestion(key: question.key, value: question.defaultValue, correcting: correcting)
-        let answer = Binding(get: { answers[question.key] ?? (suggestion == nil ? question.defaultValue ?? "" : "") },
-                             set: { answers[question.key] = $0 })
+        // Bundle IDと同じにしてあるSKUは、開いた欄でも、保存したときの値で見せる。
+        let following = question.naming?.follows == true ? answers["bundle"] : nil
+        let answer = Binding(get: { answers[question.key] ?? following ?? (suggestion == nil ? question.defaultValue ?? "" : "") },
+                             set: { answers = StartGuideAnswers.answering(question.key, $0, in: answers, bundle: savedBundle) })
         return VStack(alignment: .leading, spacing: 4) {
-            Text(question.title)
+            QuestionTitle(title: question.title, recommended: question.recommend != nil && question.recommend == answer.wrappedValue)
+            Text(question.brief ?? question.shownHint).font(.callout).foregroundStyle(Color.subtle)
             if let suggestion {
-                Text(question.shownHint).font(.caption).foregroundStyle(Color.subtle)
                 if answer.wrappedValue.isEmpty {
                     Text("検出した候補　" + (question.shown(suggestion) ?? suggestion)).font(.callout)
                     Button("この候補に印を付ける") { answer.wrappedValue = suggestion }
@@ -772,13 +913,23 @@ struct StartGuidePane: View {
                     }
                 }
                 if let soon = question.comingSoon, !soon.isEmpty { comingSoon(soon) }
+            } else if let naming = question.naming {
+                NamingInput(question: question, naming: naming, answer: answer, bundle: answers["bundle"] ?? savedBundle,
+                            make: { rule, base, app in await nameIDs(question.key, rule: rule, base: base, app: app) },
+                            apply: { given in
+                                let applied = StartGuideAnswers.naming(given, in: answers, bundle: savedBundle)
+                                answers = applied.answers
+                                named[question.key] = applied.named
+                            },
+                            revert: {
+                                if let last = named.removeValue(forKey: question.key) { answers = StartGuideAnswers.undoing(last, in: answers) }
+                            },
+                            waiting: { on in if on { unmade.insert(question.key) } else { unmade.remove(question.key) } })
             } else {
                 QuestionInput(question: question, allowsBlank: allowsBlank, answer: answer)
             }
-            if question.key != "platforms", suggestion == nil {
-                Text(question.shownHint).font(.caption).foregroundStyle(Color.subtle)
-            }
-            if let rules = question.rules, !rules.isEmpty { IdRulesBox(rules: rules, permanent: question.irreversible == true) }
+            CheckLines(question: question, changed: changed(question.key))
+            QuestionDetails(question: question, evidence: evidence)
         }
     }
 
@@ -898,6 +1049,8 @@ struct StartGuidePane: View {
                     }
                 } else {
                     answers = [:]
+                    named = [:]
+                    unmade = []
                     editing = []
                     correcting = false
                     localName = ""

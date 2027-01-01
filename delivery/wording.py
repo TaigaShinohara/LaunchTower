@@ -5,7 +5,7 @@ chosen. The rows only leave out or shorten what is said about the other store: t
 
 APPLE = ("ios", "macos")
 # Values a person typed or a file gave are never reworded.
-KEPT = ("answers", "default", "value", "repo", "repo_path", "evidence")
+KEPT = ("answers", "default", "value", "repo", "repo_path", "evidence", "recommend", "answer", "example")
 
 ONE_STORE = (
     ("App Store Connectではいつでも変更できます（公式）。Google Playで変更できるかは未確認のため、変更できない前提で選びます",

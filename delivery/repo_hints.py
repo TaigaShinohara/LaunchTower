@@ -310,7 +310,8 @@ def find(repo):
     package = one(matches(tree, APPLICATION_ID, "build.gradle", "build.gradle.kts")) if "android" in chosen else None
     if apple and bundle:
         put("bundle", *bundle)
-        put("sku", bundle[0], bundle[1])
+        # The source holds no SKU. It is the usual choice, not something that was read.
+        put("sku", bundle[0], ["Launch Towerの既定（Bundle IDと同じ）"])
         if package:
             put("package_name", "same" if package[0] == bundle[0] else package[0], package[1])
     if apple and (category := app_category(tree)):

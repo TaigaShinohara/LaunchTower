@@ -72,9 +72,11 @@ struct MissingQuestionsPane: View {
                         }
                         ForEach(questions) { question in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(question.title).font(.callout.bold())
+                                QuestionTitle(title: question.title, recommended: false)
+                                Text(question.brief ?? question.shownHint).font(.callout).foregroundStyle(Color.subtle)
                                 QuestionInput(question: question, answer: binding(question))
-                                Text(question.shownHint).font(.caption).foregroundStyle(Color.subtle)
+                                CheckLines(question: question)
+                                QuestionDetails(question: question)
                             }
                             Divider()
                         }

@@ -90,6 +90,12 @@ def build_parser():
     first.add_argument("--confirm-files", help="手編集を確認した時の file_token")
     first.add_argument("--check-source", action="store_true", help="画面にもソースの保存状況を表示する")
     first.add_argument("--answers-json", help="質問のキーと回答をJSONで保存する")
+    first.add_argument("--name-ids", choices=["domain", "github", "nickname"],
+                       help="選んだ命名規則で作ったIDと、一緒に変わる値を表示する。保存はしない。--name-base と一緒に使う")
+    first.add_argument("--name-base", help="--name-ids に使う言葉（持っているドメイン、GitHubのユーザー名、ニックネーム）")
+    first.add_argument("--name-app", help="--name-ids で最後に付けるアプリの短い名前（英数字）。省くと今のIDかアプリ名から取る")
+    first.add_argument("--name-field", choices=["bundle", "package_name"], default="bundle",
+                       help="--name-ids で作るID。package_name はGoogle Playだけを別のIDにするとき")
     first.add_argument("--accept-defaults", action="store_true", help="この回で既定が決まっている質問（ポリシーの置き場所＝GitHub Pages）を、既定のまま保存する。--answers-json があればそちらを優先")
     first.add_argument("--app", help="登録済みのアプリID。--missing と一緒に使う")
     pace = first.add_mutually_exclusive_group()
