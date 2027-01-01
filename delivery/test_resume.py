@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 from builds import declaration_source, git_source
 from readback import android_app, device_readback
-from launchtower import (GUARD_RULES, ROOT, audit_metadata, context_keys, database, execute, observe, record, rule_digests,
+from launchtower import (GUARD_RULES, ROOT, Blocked, audit_metadata, context_keys, database, execute, observe, record, rule_digests,
                        save_config, save_operation, snapshot, submit_with_saved_approval)
 from stores import Apple
 
@@ -595,6 +595,30 @@ def git(folder, *args):
                     "-c", "core.hooksPath=/dev/null", *args], cwd=folder, check=True, capture_output=True)
 
 
+class ReviewStore:
+    """App Store Connect for one version: it accepts a submission, and a release of an approved version."""
+    def __init__(self, release):
+        self.sent = []
+        self.remote = {"app": "42", "platform": "IOS", "version_id": "v1", "build": release["build"], "build_id": "b1",
+                       "build_state": "VALID", "release_type": "MANUAL", "state": "PREPARE_FOR_SUBMISSION"}
+
+    def status(self, release):
+        return dict(self.remote)
+
+    def describe(self, action, release, remote):
+        return {"effect": action, "submission_id": "s1"}
+
+    def apply(self, action, remote, operation):
+        self.sent.append(action)
+        self.remote["state"] = "WAITING_FOR_REVIEW" if action == "submit" else "READY_FOR_DISTRIBUTION"
+
+    def submission_outcome(self, operation, version_id=None):
+        return None
+
+    def reconciled(self, action, before, remote, release, operation):
+        return remote["state"] == ("WAITING_FOR_REVIEW" if action == "submit" else "READY_FOR_DISTRIBUTION")
+
+
 class EvidenceScopeTests(unittest.TestCase):
     """What a person confirmed follows what the confirmation is about. A README edit, an untracked note or an update of
     Launch Tower's own rules does not take it back; a change a declaration can depend on still does."""
@@ -878,6 +902,84 @@ class EvidenceScopeTests(unittest.TestCase):
             args.update(finding=audit(severity, identifier)["finding_key"])
             with self.assertRaises(ValueError):
                 self.call("review-finding", **args, checked_by="person")
+
+    def test_an_accepted_high_is_submitted_and_published_without_leaving_launch_tower(self):
+        """The way CharmShelf 1.1.1 went outside: a known high finding, then the next version's work during the review."""
+        listing = self.folder / "listing"
+        listing.mkdir()
+        self.release.update(metadata=str(listing), pack=str(listing), price="free", publication="manual", purchases=False, first=False)
+        save_config(self.db, "releases", self.release)
+        store = ReviewStore(self.release)
+
+        def remote(state):
+            store.remote["state"] = state
+            self.call("resume", phase="production", prepare=False, store=True, device=None, device_id=None)
+
+        def ask(action, **options):
+            return self.call(action, **{"approve": None, "save_approval": None, "use_approval": False, **options})
+
+        def send(action):
+            return ask(action, approve=ask(action)["confirmation"])
+
+        def audited(*severities):
+            _, keys = snapshot(self.db, self.profile, self.release)
+            record(self.db, self.release, "source", keys["source"], "blocked", {"message": "fixture", "audit_complete": True,
+                   "findings": [dict(id=f"FIXTURE-{number}", severity=severity, title="Risk", file="App.swift", fix="Check")
+                                for number, severity in enumerate(severities)]})
+
+        probe = lambda *_: {"state": "pass", "source": "app_store_connect_api", "outcome": "observed", "message": "ok",
+                            "remote": dict(store.remote)}
+        with patch("stores.Apple", return_value=store), patch("launchtower.probe_store", side_effect=probe), \
+             patch("launchtower.store_readback", side_effect=lambda *_: {
+                 **store.remote, "source": "app_store_connect_api", "outcome": "observed", "version": self.release["version"]}), \
+             patch("launchtower.snapshot_images", return_value=([], [])), patch("launchtower.required_sizes", return_value={}):
+            self.confirm(*self.PERSON, "account")
+            _, keys = snapshot(self.db, self.profile, self.release)
+            record(self.db, self.release, "metadata", keys["metadata"], "pass", {"message": "ok"})
+            audited("high")
+            with self.assertRaises(Blocked) as refused:
+                ask("submit")
+            self.assertIn("高・未対応のまま進める", str(refused.exception))
+            self.assertEqual([], store.sent)
+            finding = self.states()[1]["source"]["findings"][0]
+            args = dict(finding=finding["finding_key"], outcome="accepted_risk", note="通知を受けるサーバーがない", evidence="点検票",
+                        checked_by="person")
+            self.call("review-finding", **args, owner_confirm=self.call("review-finding", **args)["risk"]["confirmation"])
+            self.assertEqual("received", send("submit")["state"])
+            # The next version starts while Apple reviews this one.
+            (self.app / "Runner/App.swift").write_text("struct App { let next = true }\n")
+            (listing / "keywords.txt").write_text("next")
+            with self.assertRaises(Blocked):
+                ask("publish")
+            remote("PENDING_DEVELOPER_RELEASE")
+            states, checks, state = self.states()
+            self.assertEqual("stale", states["source"])
+            self.assertTrue(checks["source"]["submitted_at"])
+            self.assertEqual("approval", state["workflow"]["phases"]["production"][0]["code"])
+            self.assertEqual("publish", state["workflow"]["phases"]["production"][0]["command"][-1])
+            self.assertEqual([], state["workflow"]["automatic_audits"])
+            packet = self.call("approval-packet", action="publish", baseline=False)
+            self.assertIn("提出した時に確認済み", str(packet))
+            # What is not the same submission any more, or a problem someone saw, still stops the publication.
+            for change, undo in (
+                    (lambda: self.artifact.update(sha256="b" * 64), lambda: self.artifact.update(sha256="a" * 64)),
+                    (lambda: self.price("JPY 100"), lambda: self.price("free"))):
+                change()
+                with self.assertRaises(Blocked):
+                    ask("publish")
+                undo()
+                ask("publish")
+            audited("critical")
+            with self.assertRaises(Blocked):
+                ask("publish")
+            self.db.execute("DELETE FROM evidence WHERE name='source' AND digest=?",
+                            (snapshot(self.db, self.profile, self.release)[1]["source"],))
+            self.assertEqual("received", send("publish")["state"])
+        self.assertEqual(["submit", "publish"], store.sent)
+
+    def price(self, value):
+        self.release["price"] = value
+        save_config(self.db, "releases", self.release)
 
     def test_unseen_check_cannot_pass(self):
         for note in ("見ていないが合格にした", "未確認", "HTTP 200"):

@@ -99,6 +99,8 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
     let records: [UpdateObservation]?
     /// 記録の後にLaunch Towerの確認ルールが変わったこと。記録は有効なままで、見直しをすすめるだけ。
     let rulesUpdated: RulesUpdate?
+    /// 提出した時に確認済みで、そのあと手元の内容だけが変わった点検。審査を通った同じ成果物の公開は止めない。
+    let submittedAt: String?
 
     struct RulesUpdate: Decodable, Sendable {
         let message: String
@@ -108,10 +110,11 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
         case name, state, message, storefronts, category, findings, audit_complete, checked_by, evidence, checked_at, records
         case findingCounts = "finding_counts"
         case rulesUpdated = "rules_updated"
+        case submittedAt = "submitted_at"
     }
 
     var symbol: String {
-        switch state {
+        switch submittedAt == nil ? state : "pass" {
         case "acknowledged": "exclamationmark.circle"
         case "pass": "checkmark.circle"
         case "blocked": "exclamationmark.triangle"
@@ -123,7 +126,8 @@ private struct SharedCheck: Decodable, Identifiable, Sendable {
 
     /// 記号に添える状態の言葉。確認済みか要対応かを記号だけで分けない。知らない状態には何も添えない。
     var stateLabel: String {
-        ["acknowledged": "未対応（承知のうえ）", "pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認が必要",
+        if submittedAt != nil { return "提出時に確認済み" }
+        return ["acknowledged": "未対応（承知のうえ）", "pass": "確認済み", "blocked": "要対応", "pending": "未確認", "stale": "再確認が必要",
          "not_checked": "点検未完了", "waiting": "反映待ち", "no_local_copy": "控えなし"][state] ?? ""
     }
 }

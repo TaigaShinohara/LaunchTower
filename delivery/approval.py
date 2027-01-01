@@ -94,7 +94,9 @@ def check_rows(checks, action):
             continue
         label = CHECK_LABELS.get(item["name"], item["name"])
         status = STATE.get(item["state"], item["state"])
-        if item["state"] not in ("pass", "acknowledged"):
+        if item.get("submitted_at"):
+            status = "提出した時に確認済み · そのあと手元の内容だけが変わりました"
+        elif item["state"] not in ("pass", "acknowledged"):
             if item.get("category") in NON_GATING:
                 status = "任意・注意（操作を妨げません） · " + status
             elif item["state"] in ("stale", "not_checked"):
