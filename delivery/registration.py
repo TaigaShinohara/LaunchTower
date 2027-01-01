@@ -243,6 +243,11 @@ def carry_registered(saved, profile, defaulted=()):
             # App Store Connect does not let a SKU change: the one proposed this time never replaces the registered one.
             target["sku"] = old["sku"]
             kept.append(f"{platform}.sku")
+        if "play_account" in defaulted and old.get("play_account"):
+            # The person's setting for every app is not an answer about this one.
+            if target.get("play_account") != old["play_account"]:
+                kept.append(f"{platform}.play_account")
+            target["play_account"] = old["play_account"]
         for group in CARRY_GROUPS:
             if ((guide.is_open(group[0], target.get(group[0])) or group[0] in not_given)
                     and not guide.is_open(group[0], old.get(group[0]))):

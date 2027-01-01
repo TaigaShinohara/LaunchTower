@@ -34,7 +34,7 @@ class RegistrationRevisionTests(unittest.TestCase):
             self.assertEqual({"repo": self.repo}, self.draft["answers"])
             with patch.object(start, "proposal", return_value=report["proposal"]) as read:
                 saved = start.adopt(self.draft, {"build": "5"}, fingerprint)
-                read.assert_called_once_with(self.draft)
+                read.assert_called_once_with(self.draft, None)
                 self.assertEqual("5", saved["answers"]["build"])
 
     def test_folder_switch_clears_manual_answers_and_does_not_mutate_original(self):

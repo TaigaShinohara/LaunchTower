@@ -9,11 +9,11 @@ import json
 from pathlib import Path
 import re
 import shlex
-import shutil
 
 import appleauth
 import build_settings
 import dependencies
+import developer
 import existing_listing
 from intake import PENDING, declaration_questions, question, SUPPORT
 from journey import ASKED
@@ -43,6 +43,7 @@ EXTRA = {**{f"{platform}_devices": question(f"{platform}_devices", f"対象端�
             for platform, choices in DEVICES.items()},
          "support": question("support", "問い合わせ・診断データの運用", "利用者からの問い合わせと不具合の記録を、どう使いいつ消すか", SUPPORT)}
 DEFAULT = "Launch Towerの既定"
+CERTIFICATE = "このMacにApp Store配布用の証明書（Apple Distribution）があります。加入者だけが作れます"
 # Values that follow from an answer on the sheet, with the rule the sheet states. They are saved with that answer; any
 # other value worked out after a change is shown again before the app is registered.
 FOLLOWS = {
@@ -119,7 +120,7 @@ def recommended(draft, known):
     for row in guide.proposal({"answers": values}):
         put(row["key"], row["value"], row["evidence"])
     if "default_language" in known:
-        put("default_language", known["default_language"][0], [f"登録済みの「{known['default_language'][1]}」と同じ"])
+        put("default_language", known["default_language"][0], [known["default_language"][1]])
     if values.get("default_language", PENDING) != PENDING:
         put("locales", values["default_language"], [DEFAULT + "（既定の言語だけ）"])
     put("app_type", "app", [DEFAULT + "（後から変更できます）"])
@@ -127,11 +128,11 @@ def recommended(draft, known):
         put("sku", values["bundle"], [DEFAULT + "（Bundle IDと同じ）"])
     for key in (*ACCOUNT_KEYS, "apple_account"):
         if key in known:
-            put(key, known[key][0], [f"登録済みの「{known[key][1]}」と同じ"])
+            put(key, known[key][0], [known[key][1]])
     if build_settings.distribution_team():
-        put("apple_account", "have", ["このMacにApp Store配布用の証明書（Apple Distribution）があります。加入者だけが作れます"])
-    if shutil.which("xcodebuild"):
-        put("mac", "yes", ["このMacに xcodebuild があります"])
+        put("apple_account", "have", [CERTIFICATE])
+    if developer.xcode():
+        put("mac", "yes", [developer.MAC])
     put("pages_status", "live" if values.get("pages_place") == "existing" else "planned", [DEFAULT])
     if pages.remote_slug(repo):
         put("pages_connect", "existing_auth", ["このフォルダはGitHubとつながっています"])
@@ -247,7 +248,7 @@ def sheet(draft, known):
     chosen = guide.platforms_of(values)
     devices = device_support(values["repo"], chosen)
     offered = {**{f"{platform}_devices": (code, places) for platform, (code, places) in devices.items()},
-               **({"support": (known["support"][0], [f"登録済みの「{known['support'][1]}」と同じ"])} if "support" in known else {})}
+               **({"support": (known["support"][0], [known["support"][1]])} if "support" in known else {})}
     for key, item in EXTRA.items():
         if key in extra or key.endswith("_devices") and key.removesuffix("_devices") not in chosen:
             continue
@@ -306,7 +307,11 @@ def accept(draft, page, answers):
     for row in recommended({**result, "id": draft["id"]}, {})[1]:
         if row["key"] in FOLLOWS:
             result = guide.update(result, {row["key"]: row["value"]})
-    return {**draft, **result, "id": draft["id"], "extra": extra}
+    # A value from the person's setting for every app does not replace what this app was registered with.
+    shared = {row["key"]: row["value"] for row in page["recommended"]
+              if row["key"] not in given and row["evidence"][0].startswith(developer.SOURCE)}
+    return {**draft, **result, "id": draft["id"], "extra": extra,
+            "adopted_defaults": {**result.get("adopted_defaults", {}), **shared}}
 
 
 # Who does a step. The engine calls the agent's own work "operator"; these are the ones that need the person.

@@ -216,6 +216,9 @@ private struct LaunchTowerEntry: View {
     @State private var startNewProject = false
     @State private var showingShared = true
     @State private var startAdding = false
+    /// 初めての案内を閉じたところ。開発者アカウントを一度だけ聞く。見返しの案内では聞かない。
+    @State private var offerAccount = false
+    @State private var firstGuide: Bool
     /// Mac専用の一覧から開いた案内か。閉じたら、開いた元の一覧へ戻す。
     @State private var guideFromMac = false
     /// 起動時に自動で出したページ。本人が操作したら、同じページに戻っても案内を下げない。
@@ -231,6 +234,7 @@ private struct LaunchTowerEntry: View {
             hasProjects: !delivery.workspace.projects.isEmpty, workspaceHealthy: delivery.loadProblem == nil
         )
         _showingOnboarding = State(initialValue: automatic)
+        _firstGuide = State(initialValue: automatic)
         _automaticGuidePage = State(initialValue: automatic ? onboarding.state.page : nil)
     }
 
@@ -246,6 +250,8 @@ private struct LaunchTowerEntry: View {
                         startNewProject = destination == .createProject
                     } else {
                         startAdding = destination == .createProject
+                        offerAccount = firstGuide && !startAdding
+                        firstGuide = false
                         showingShared = true
                     }
                 }
@@ -263,7 +269,7 @@ private struct LaunchTowerEntry: View {
                     ReleaseWindow(store: sample)
                 }
             } else if showingShared {
-                SharedDeliveryView(workspace: workspace, delivery: delivery, startAdding: $startAdding,
+                SharedDeliveryView(workspace: workspace, delivery: delivery, startAdding: $startAdding, offerAccount: $offerAccount,
                                    openMac: { id in delivery.select(id); showingShared = false },
                                    newMacProject: { delivery.select(nil); startNewProject = true; showingShared = false },
                                    openOnboarding: { openGuide(at: .welcome) },
@@ -306,6 +312,7 @@ private struct LaunchTowerEntry: View {
     private func openGuide(at page: OnboardingPage) {
         startNewProject = false
         guideFromMac = !showingShared
+        firstGuide = false
         automaticGuidePage = nil
         // 進み具合を保存・読込できないときも、入口のページから読めるようにする（記録はしない）。
         if !onboarding.restart(at: page) { onboarding.browse(to: page) }

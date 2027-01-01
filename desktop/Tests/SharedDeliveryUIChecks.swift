@@ -326,7 +326,12 @@ struct SharedDeliveryUIChecks {
         }
         try await click("practice-next", in: window)
         try await click("practice-add", in: window)
+        // 初めての追加では、開発者アカウントを先に一度だけ聞く。「あとで」で追加へ進み、次からは聞かない。
+        _ = try await anchor("developer-later")
+        try await capture(window.attachedSheet ?? window, workspace: workspace, name: "developer-first")
+        try await click("developer-later", in: window)
         _ = try await anchor("guide-folder")
+        try checkDeveloperEntry(workspace)
         try await capture(window.attachedSheet ?? window, workspace: workspace, name: "add-folder")
         try await closeSheet(window)
         try await visible("list-empty")
@@ -1008,6 +1013,29 @@ struct SharedDeliveryUIChecks {
     private static func save(in window: NSWindow) async throws {
         try await click("test-save", in: window)
         try await waitForSheetToClose(window)
+    }
+
+    /// 変えた項目だけを渡す。空に戻した項目は null で消し、候補は本人が保存するまで答えにしない。
+    private static func checkDeveloperEntry(_ workspace: URL) throws {
+        guard let asked = try DeveloperAccountPane.call(workspace: workspace.path, []).developer?.asked, asked == "later",
+              !DeveloperAccountPane.unasked(workspace: workspace.path) else {
+            throw Failure(description: "「あとで」が記録されていません")
+        }
+        let report = try JSONDecoder().decode(DeveloperAccountReport.self, from: Data("""
+            {"asked": "saved", "mac": {"ready": false, "text": ""},
+             "naming": {"saved": {"rule": "domain", "base": "example.com"}, "example": null, "rules": []},
+             "questions": [{"key": "apple_account", "title": "", "brief": "", "options": [], "value": null,
+                            "candidate": {"value": "have", "evidence": ""}},
+                           {"key": "play_account", "title": "", "brief": "", "options": [], "value": "personal"}]}
+            """.utf8))
+        var entry = DeveloperAccountEntry(report)
+        guard entry.changes(from: report).keys.sorted() == ["apple_account"] else { throw Failure(description: "候補の扱いが違います") }
+        entry.values = [:]
+        entry.rule = ""
+        let changes = entry.changes(from: report)
+        guard changes.keys.sorted() == ["naming", "play_account"], changes.values.allSatisfy({ $0 is NSNull }) else {
+            throw Failure(description: "空に戻した項目を消していません")
+        }
     }
 
     private static func closeSheet(_ window: NSWindow) async throws {

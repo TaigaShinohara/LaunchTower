@@ -100,6 +100,7 @@ source_version = _LazyModule("source_version")
 locale_check = _LazyModule("locale_check")
 health_terms = _LazyModule("health_terms")
 play_account = _LazyModule("play_account")
+developer = _LazyModule("developer")
 listing_copy = _LazyModule("listing_copy")
 distribution = _LazyModule("regions")
 testers = _LazyModule("testers")
@@ -660,7 +661,8 @@ def start_session(folder, db, args):
     if getattr(args, "accept_defaults", False):
         answers = {**guide.default_answers(draft), **answers}
     if adopting:
-        draft = guide.adopt(draft, answers, fingerprint=getattr(args, "proposal_token", None))
+        draft = guide.adopt(draft, answers, fingerprint=getattr(args, "proposal_token", None),
+                            known=screen_candidates(db, draft))
     elif answers or args.answers_json is not None:
         draft = guide.update(draft, answers)
     if switching or (draft != active and (screen or draft["answers"] or getattr(args, "quick", False) or getattr(args, "full", False))):
@@ -669,7 +671,7 @@ def start_session(folder, db, args):
             for value in ([{"id": archive_id, "items": archive}, draft] if switching else [draft]):
                 db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (value["id"], encoded(value)))
     values = draft["answers"]
-    report = guide.report(draft, screen)
+    report = guide.report(draft, screen, screen_candidates(db, draft))
     if screen and getattr(args, "check_source", False) and values.get("repo") not in (None, guide.PENDING):
         report["source"] = guide.source_state(values["repo"])
     app = guide.app_id(values)
@@ -1015,6 +1017,52 @@ def go(folder, db, args):
     return {"go": go_run(folder, db, args, profile)}
 
 
+def account_candidates(db, repo=None):
+    """{key: (value, where it comes from)}: what is already known about the person for the app in this folder."""
+    def said(rows):
+        return {key: (value, f"登録済みの「{name}」と同じ") for key, (value, name) in rows.items()}
+    profiles = [json.loads(row["data"]) for row in db.execute("SELECT data FROM profiles ORDER BY id")]
+    releases = [json.loads(row["data"]) for row in db.execute("SELECT data FROM releases ORDER BY id")]
+    here = {item["id"] for item in registered_here(db, str(repo))} if repo else set()
+    saved = saved_setting(db, developer.ID)
+    known = developer.candidates(saved, said(autopilot.account_answers(profiles, releases)),
+                                 said(autopilot.account_answers([item for item in profiles if item["id"] in here], [])))
+    return {**known, **({"naming": saved["naming"]} if saved and "naming" in saved else {})}
+
+
+def screen_candidates(db, draft):
+    """The same for the first-run guide, with what this Mac itself shows. Looked up only while it is still unanswered."""
+    values = draft["answers"]
+    if values.get("repo") in (None, guide.PENDING):
+        return {}
+    known = account_candidates(db, values["repo"])
+    apple = set(guide.platforms_of(values)) & {"ios", "macos"} or values.get("platforms", guide.PENDING) == guide.PENDING
+    if apple and "apple_account" not in known and "apple_account" not in values and build_settings.distribution_team():
+        known["apple_account"] = ("have", autopilot.CERTIFICATE)
+    if apple and "mac" not in values and developer.xcode():
+        known["mac"] = ("yes", developer.MAC)
+    return known
+
+
+def developer_settings(db, args):
+    """`developer`: the answers about the person, kept once for every app. Registered apps are never changed here."""
+    saved = saved_setting(db, developer.ID)
+    if args.set_json is not None:
+        try:
+            given = json.loads(args.set_json)
+        except ValueError:
+            raise ValueError("設定をJSONオブジェクトで指定してください。") from None
+        saved = developer.changed(saved, given)
+        save_config(db, "settings", saved)
+    elif args.later and not saved:
+        saved = {"id": developer.ID, "asked": "later"}
+        save_config(db, "settings", saved)
+    known = account_candidates(db)
+    if "apple_account" not in known and build_settings.distribution_team():
+        known["apple_account"] = ("have", autopilot.CERTIFICATE)
+    return {"developer": developer.report(saved, known)}
+
+
 def go_register(folder, db, args, repo):
     """The sheet while something is still to be answered or seen, or the app ID once it is registered."""
     identifier = autopilot.draft_id(repo)
@@ -1024,9 +1072,7 @@ def go_register(folder, db, args, repo):
     if args.app_id is not None:
         draft = {**guide.choose_id(draft, args.app_id), "id": identifier}
         save_config(db, "settings", draft)
-    known = autopilot.account_answers(
-        [json.loads(row["data"]) for row in db.execute("SELECT data FROM profiles ORDER BY id")],
-        [json.loads(row["data"]) for row in db.execute("SELECT data FROM releases ORDER BY id")])
+    known = account_candidates(db, repo)
     page = autopilot.sheet(draft, known)
     if args.answers_json is not None or args.accept:
         if args.accept != page["confirmation"]:
@@ -4105,6 +4151,8 @@ def execute(folder, db, args, *, already_locked=False):
             return {**result, "migration_error": "既存Mac案件の読み込みに失敗しました。Mac App Store画面から確認してください。"}
     if command == "legacy":
         return fetch(db, "legacy_mac", args.legacy_id)
+    if command == "developer":
+        return developer_settings(db, args)
     if command == "defaults":
         if args.regions:
             save_config(db, "settings", {"id": "release_defaults",

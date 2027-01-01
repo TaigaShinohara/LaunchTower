@@ -60,13 +60,18 @@ def describe_sku(value, bundle):
     return "自分で決めた名前", "自分で見分けるための名前です。公式には付け方の決まりがありません。"
 
 
+def word(rule, base):
+    """The word a rule is made from, as it is kept."""
+    base = base.strip().lower()
+    return base[4:] if rule == DOMAIN and base.startswith("www.") else base
+
+
 def identifier(rule, base, app, android=False):
     """The ID the rule gives. Raises ValueError with what to fix; the refused text itself is not repeated."""
-    base, app = (base or "").strip().lower(), re.sub(r"[^a-z0-9]", "", (app or "").lower())
+    base, app = word(rule, base or ""), re.sub(r"[^a-z0-9]", "", (app or "").lower())
     if not app or not re.search(r"[a-z]", app):
         raise ValueError("アプリの短い名前を、半角の英字と数字で入力してください。例　timer")
     if rule == DOMAIN:
-        base = base[4:] if base.startswith("www.") else base
         if not DOMAIN_SHAPE.match(base):
             raise ValueError("持っているドメインを example.com の形で入力してください（https:// やメールアドレスは入れません）。")
         parts = list(reversed(base.split(".")))
@@ -88,8 +93,9 @@ def identifier(rule, base, app, android=False):
     return ".".join(part.replace("-", "_") if android else part for part in parts)
 
 
-def rules(key, value, bundle, app, owner=""):
-    """The rules offered for one field. A rule with `answer` needs nothing more; one with `base` asks for one word."""
+def rules(key, value, bundle, app, owner="", usual=None):
+    """The rules offered for one field. A rule with `answer` needs nothing more; one with `base` asks for one word.
+    `usual` is the rule the person set for their apps: its word is filled in, and it is not chosen for them."""
     def made(rule, label, example, note, given=""):
         return {"value": rule, "label": LABELS[rule], "base": {"label": label, "example": example, "value": given}, "app": app,
                 "note": note}
@@ -111,6 +117,10 @@ def rules(key, value, bundle, app, owner=""):
         made(GITHUB, "GitHubのユーザー名", "hanako", "無料のGitHubアカウントがあれば使えます。io.github.ユーザー名.アプリ名 になります。", owner),
         made(NICKNAME, "ニックネーム（英字）", "hanako", f"何も持っていなくても使えます。広く使われる形ではありませんが、ストアの決まりに合います。{NICKNAME_PREFIX}.ニックネーム.アプリ名 になります。"),
     ]
+    if usual and (row := next((row for row in rows if row["value"] == usual["rule"] and "base" in row), None)):
+        row["base"]["value"] = usual["base"]
+        row["note"] = "「開発者アカウント」で決めた付け方です。" + (
+            f"このフォルダのGitHubの持ち主は「{owner}」です。" if usual["rule"] == GITHUB and owner not in ("", usual["base"]) else "")
     if key != "package_name" and (sample or not value):
-        next(row for row in rows if row["value"] == DOMAIN)["recommended"] = True
+        next(row for row in rows if row["value"] == (usual["rule"] if usual else DOMAIN))["recommended"] = True
     return rows + [{"value": CUSTOM, "label": LABELS[CUSTOM], "note": "例　com.example.timer"}]
