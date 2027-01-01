@@ -30,7 +30,7 @@ USES = re.compile(rf"\$\{{?[#!]?({NAME})")
 COMPOUND = re.compile(r"\s*(?:if|while|until|case|\(|\[|!)")
 SUMMARY = re.compile(r"^launchtower-guard-test: (\d+) passed, (\d+) failed$", re.M)
 # Bash says this when a piece misses something from an earlier one. The piece is then wrong, whatever its cases say.
-BROKEN = re.compile(r"^.*piece-\d+\.sh: line \d+: .*(?:unbound variable|command not found|syntax error).*$", re.M)
+BROKEN = re.compile(r"^.*piece-\d+\.sh: line \d+: (?:.*unbound variable|.*syntax error.*|(.+): command not found)$", re.M)
 # One bash process decides where each statement ends, so 14,000 lines take a few seconds. A line that ends in a backslash
 # runs into the closing brace, so the statement stays open.
 SPLITTER = r'''
@@ -184,6 +184,10 @@ def scan(code, functions, seen=()):
     # T0=$SECONDS starts a clock. It does not read one that an earlier line set to 0.
     events += [(m.start(1), 0, "use", m.group(1)) for m in USES.finditer(code)
                if not (m.group(1) == "SECONDS" and code[:m.start()].endswith("="))]
+    # Arithmetic reads a name without a dollar sign: $((SECONDS-T0)).
+    for match in re.finditer(r"\(\(([^()\n]*)\)\)", code):
+        events += [(match.start(1) + m.start(), 0, "use", m.group(0)) for m in re.finditer(rf"(?<![\w$]){NAME}", match.group(1))
+                   if m.group(0) != "SECONDS"]
     for match in re.finditer(rf"(?<![$\w{{/.-])({NAME})(?![\w=/.-])", code):
         if match.group(1) in functions and match.group(1) not in seen:
             events.append((match.start(1), 0, "call", match.group(1)))
@@ -226,6 +230,7 @@ class Suite:
     def __init__(self, source, here):
         self.all = statements(source)
         names = [s.function for s in self.all]
+        self.functions = {name for name in names if name}
         head = names.index("bad") + 1
         foot = next(i for i, s in enumerate(self.all) if s.code.startswith("rm -rf \"$GUARD_TEST_WORKSPACE\""))
         self.header = "\n".join(s.text for s in self.all[:head])
@@ -271,7 +276,7 @@ class Suite:
                 exported -= set(unset.group(1).split())
             names = constant(statement.code)
             reads = {m.group(1) for m in USES.finditer(statement.code)}
-            if names and not (reads & filled):
+            if names and not reads & (filled | {"SECONDS", "RANDOM"}):
                 kept.append(statement.text)
                 filled -= set(names)
             else:
@@ -304,7 +309,8 @@ class Suite:
 def run(number, script, folder):
     path = Path(folder) / f"piece-{number}.sh"
     path.write_text(script, encoding="utf-8")
-    scratch = Path(folder) / f"tmp-{number}"
+    # The guard leaves out folders named like tests, so the word must not be in the path of the sample apps.
+    scratch = Path(folder) / f"n{number}"
     scratch.mkdir()
     began = time.monotonic()
     done = subprocess.run(["bash", str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -336,7 +342,7 @@ def main():
 
     passed = failed = 0
     wrong = []
-    with tempfile.TemporaryDirectory(prefix="guard-tests-") as folder:
+    with tempfile.TemporaryDirectory(prefix="pieces.") as folder:
         def report(number, piece, result):
             nonlocal passed, failed
             code, out, took = result
@@ -345,7 +351,7 @@ def main():
             sys.stdout.write(out)
             sys.stdout.flush()
             totals = SUMMARY.findall(out)
-            lost = BROKEN.findall(out)
+            lost = [m.group(0) for m in BROKEN.finditer(out) if not m.group(1) or m.group(1) in suite.functions]
             if len(totals) != 1 or lost or (code != 0) != (int(totals[0][1]) > 0):
                 wrong.append(f"piece {number} (lines {first} to {last}) did not run to its end as written, exit {code}"
                              + "".join("\n    " + line for line in lost))
@@ -355,7 +361,8 @@ def main():
                 if int(totals[-1][1]):
                     wrong.extend(line for line in out.splitlines() if line.startswith("FAIL  "))
 
-        together = [(n, p) for n, p in mine if not suite.timed(*p)]
+        # The longest first, so that none of them begins when the others are done.
+        together = sorted(((n, p) for n, p in mine if not suite.timed(*p)), key=lambda item: item[1][0] - item[1][1])
         alone = [(n, p) for n, p in mine if suite.timed(*p)]
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             going = {pool.submit(run, n, suite.script(*p), folder): (n, p) for n, p in together}

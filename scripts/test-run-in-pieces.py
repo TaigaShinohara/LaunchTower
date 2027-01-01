@@ -89,9 +89,16 @@ class GuardPieces(unittest.TestCase):
     def test_a_failed_case_and_a_piece_that_stops_early_fail_the_run(self):
         self.assertEqual(self.run_main("ok a\nbad b\n")[0], 1)
         self.assertEqual(self.run_main("ok a\nexit 0\nok b\n")[0], 1)
-        code, out = self.run_main("ok a\nno_such_helper\nok b\n")
+        code, out = self.run_main('ok a\n[ "$NEVER_SET" ] || ok b\nok c\n')
         self.assertEqual(code, 1)
-        self.assertIn("no_such_helper", out)
+        self.assertIn("NEVER_SET: unbound variable", out)
+
+    def test_a_name_in_arithmetic_is_a_use(self):
+        self.assertEqual(self.starts("T0=$SECONDS\nok a\n[ $((SECONDS-T0)) -lt 9 ] && ok b\nok c\n"), ["T0=$SECONDS", "ok c"])
+
+    def test_the_sample_apps_do_not_sit_in_a_folder_named_like_tests(self):
+        code, out = self.run_main('D="$(mktemp -d)"; case "$D" in *[Tt]est*|*guard*) bad "$D" ;; *) ok a ;; esac\n')
+        self.assertEqual(code, 0, out)
 
 
 class DeliveryFiles(unittest.TestCase):

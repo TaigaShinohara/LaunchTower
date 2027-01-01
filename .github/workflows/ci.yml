@@ -156,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ 1, 2 ]
+        part: [ 1, 2, 3 ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -174,8 +174,8 @@ jobs:
         # these fails here, so a change to them cannot skip a suite it matters to.
         run: rm -rf delivery desktop assets evals agent-os/guides AGENTS.md CHANGELOG*.md
 
-      - name: Guard test suite, part ${{ matrix.part }} of 2
-        run: python3 scripts/run-guard-tests.py --shard ${{ matrix.part }}/2
+      - name: Guard test suite, part ${{ matrix.part }} of 3
+        run: python3 scripts/run-guard-tests.py --shard ${{ matrix.part }}/3
 
   installer:
     needs: plan
