@@ -42,7 +42,8 @@ from requirements import CONDITIONS as STORE_CONDITIONS, console_source, product
 from screenshot_sizes import PLATFORM_KINDS as APPLE_SCREENSHOT_PLATFORMS, report as size_report, required_gaps
 from testing import latest_qa_issues, save_observation, test_progress, validate_invite
 from workflow import (
-    cleared, manual_only, qa_coverage, CHECK_LABELS, NON_GATING, apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
+    ACCEPT_RISK, acceptable_risks, cleared, manual_only, qa_coverage, CHECK_LABELS, NON_GATING,
+    apple_build_step, decorate_steps, environment_steps, rejection_step, test_steps,
     workflows)
 # These moved out of this file. They stay importable from here, where the commands and the tests look them up.
 from ledger import (
@@ -60,7 +61,7 @@ from registration import (
     NOT_AN_OBJECT, internal_id_taken, open_start_drafts, profile_from, refuse_taken_id, replace_profile, save_targets,
     settings_by_hand, start_draft_row, start_files)
 from submission import (
-    OPEN_REQUEST, PLAY_REJECTED, approved_view, discard_play_edits, earlier_upload, latest_rejection_note,
+    OPEN_REQUEST, PLAY_REJECTED, approved_view, cover_submitted, discard_play_edits, earlier_upload, latest_rejection_note,
     listing_draft_digest, never_sent, play_return, publication_input, publication_plan, reconcile_requests,
     record_rejection_fix, rejected_since, rejection_fix, returned_submission, review_stage, review_summary,
     review_watch, save_publication, saved_listing_draft, standing_approval, submission_outcome, turn_fix,
@@ -303,6 +304,14 @@ def readiness_input(repo):
             info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
+def declared_answers(release, target):
+    return {item["key"]: item["value"] for item in checklist(release, target)["fields"]
+            if item["key"] not in (*BASE, "test_plan") and (
+                item["state"] == "saved" and release.get("intake")
+                or item["state"] == "prefilled" and item["key"] in DECLARATIONS)
+            } if release.get("intake") or target.get("declarations") else {}
+
+
 def context_keys(profile, target, release, source, images, artifact, *, declared=None, rules=None):
     """(keys, legacy): `legacy` holds, for the evidence in CARRIED, the key the inputs used before gave."""
     identity = [target["platform"], target["bundle"], release["version"], release["build"], release["track"]]
@@ -359,11 +368,7 @@ def context_keys(profile, target, release, source, images, artifact, *, declared
         "checklist": [store, source, artifact_digest, assets, listing, terms, recorded_rules, listing_rules],
     }
     # 版に保存した回答と、`start` で答えて版にまだ保存していない申告の両方を、再確認の判定に入れる。
-    answers = {item["key"]: item["value"] for item in checklist(release, target)["fields"]
-               if item["key"] not in (*BASE, "test_plan") and (
-                   item["state"] == "saved" and release.get("intake")
-                   or item["state"] == "prefilled" and item["key"] in DECLARATIONS)
-               } if release.get("intake") or target.get("declarations") else {}
+    answers = declared_answers(release, target)
     declarations = {key: answers[key] for key in DECLARATIONS if key in answers}
     for values in (inputs, legacy):
         if declarations:
@@ -1800,6 +1805,8 @@ def attach_workflow(db, target, release, state, keys=None, *, memo=None):
         # A build that failed again in this run replaces what the one before it said.
         artifact["message"] = artifact["message"].partition("\n前回のビルド（")[0] + "\n" + note
     edit_current = bool(keys and edit and edit[0]["digest"] == fingerprint([target, keys, artifact.get("sha256")]))
+    if keys:
+        cover_submitted(db, release, state, keys, readbacks.get("production_store", {}))
     conditions = saved_conditions(db, target, release)
     account_condition = conditions.get("account", {}).get("value")
     agreement_condition = conditions.get("agreements", {}).get("value")
@@ -2364,7 +2371,7 @@ def snapshot(db, profile, release, *, rules=None, memo=None, update_details=None
             "console": console, "bundle": target["bundle"], "store_id": target.get("store_id"),
             "repo": profile["repo"], "version": release["version"], "build": release["build"], "track": release["track"],
             "regions": release.get("regions", []), "images": images, "checks": stages, "operations": operation_statuses(db, release),
-            "can_run_qa": bool(target.get("qa_command")),
+            "can_run_qa": bool(target.get("qa_command")), "answers_sha256": fingerprint(declared_answers(release, target)),
             "next": blocked or "対象版のストア状態を照会してください。",
             **testing_section(db, target, release, memo=memo)}
     return attach_workflow(db, target, release, state, keys, memo=memo), keys
@@ -2779,7 +2786,9 @@ def require_ready(state, excluded=()):
     if open_checks:
         # Named, so a refusal after an approval says what to finish first instead of only that something is left.
         names = list(dict.fromkeys(CHECK_LABELS.get(item["name"], item.get("title") or "ほかの点検") for item in open_checks))
-        raise Blocked("対象版の必須項目が残っています。先に済ませる点検: " + "、".join(names) + "。済ませてから、もう一度進めてください。", state)
+        risks = sum(len(acceptable_risks(item)) for item in open_checks)
+        raise Blocked("対象版の必須項目が残っています。先に済ませる点検: " + "、".join(names) + "。済ませてから、もう一度進めてください。"
+                      + (f"\nソース監査の未対応の「高」は{risks}件です。{ACCEPT_RISK}" if risks else ""), state)
 
 
 def linked_test_statuses(db, target, release, *, memo=None):
@@ -3168,6 +3177,8 @@ def dispatch_store(db, release, action, adapter, state=None, keys=None, approval
             summary["play_return"] = returned["submission"]
     view = approved_view(db, release, action, summary, sections)
     confirmation = fingerprint(view)
+    # Beside the approval, not part of it: what the publication of this build is compared with (cover_submitted).
+    summary["answers_sha256"] = state.get("answers_sha256")
     authorized_by = None
     if use_approval:
         # A withdrawn approval is not one: only what was saved and not taken back is compared.

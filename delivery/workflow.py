@@ -75,8 +75,9 @@ REJECTION_RESUME = ("却下理由の本文はApp Store Connect APIでは読め�
 
 
 def cleared(check):
-    """Only a complete source audit can have a separate, per-build risk decision."""
-    return check["state"] == "pass" or (check["name"] == "source" and check["state"] == "acknowledged"
+    """Only a complete source audit can have a separate, per-build risk decision. A check that the owner's submission of this
+    same build already passed stays passed while the approved build waits for its release (submission.cover_submitted)."""
+    return check["state"] == "pass" or bool(check.get("submitted_at")) or (check["name"] == "source" and check["state"] == "acknowledged"
         and check.get("audit_complete") and bool(check.get("findings"))
         and all("resolution" in row or row["severity"] not in ("critical", "high")
                 or (row["severity"] == "high" and not row["id"].startswith("MANUAL-")
@@ -176,6 +177,16 @@ def unread_source(check, task):
         # The message already says where the folder was looked for and what to do: there is no finding to fix.
         task.update(resume_when=NO_FOLDER_DO, cause="no_folder")
     return task
+
+
+ACCEPT_RISK = ("直さずに出すと決めた「高」の指摘は、本人が監査の「この指摘を確認…」で「高・未対応のまま進める」を選び、"
+               "理由と根拠を残して本人確認をする。この版と成果物だけに有効で、提出と公開の承認は別に行う。")
+
+
+def acceptable_risks(check):
+    """The open high findings of this source audit that the owner may knowingly leave unaddressed."""
+    return [row for row in check.get("findings") or [] if check["name"] == "source" and row.get("risk_confirmation")
+            and not {"resolution", "accepted_risk"} & row.keys()]
 
 
 def manual_only(check):
@@ -516,6 +527,9 @@ def production_steps(release, state, receipt):
                     WHAT_TO_DO.get(name) or f"{CHECK_LABELS.get(name, name)}の根拠を対象版で確認する。", args=args)
         audit_words(task, check)
         unread_source(check, task)
+        if acceptable_risks(check):
+            # Without this, whoever reads the step believes only a fix, or a submission outside Launch Tower, goes on.
+            task["resume_when"] += ACCEPT_RISK
         if name == "metadata" and release.get("metadata") and not has_metadata:
             # A folder that was registered and is not there (moved, or mistyped): writing the listing would not help.
             task.update(reason=f"掲載原稿のフォルダが見つかりません: {release['metadata']}",
@@ -862,5 +876,5 @@ def workflows(release, state, readbacks):
 
 def pending_audits(release, state, retryable):
     metadata = release.get("metadata")
-    return [item["name"] for item in state["checks"] if item["state"] in retryable
+    return [item["name"] for item in state["checks"] if item["state"] in retryable and not item.get("submitted_at")
             and (item["name"] in ("source", "build_preflight") or item["name"] == "metadata" and metadata and Path(metadata).is_dir())]
