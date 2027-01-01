@@ -3,20 +3,6 @@ import Foundation
 /// Lists a question can be answered from by ticking boxes, and the product rows, written back as the same text the
 /// engine takes (comma-separated codes; "ID 種類 通貨 金額 [期間]" joined with "; "). Nothing here is sent anywhere.
 enum StartGuideChoices {
-    /// 専門の言葉に添える、ふつうの言葉の説明。見て分かる項目には付けない。
-    static func meaning(_ key: String) -> String? {
-        [
-            "bundle": "ストアがアプリを見分けるための名前です。公開した後は変えられません。",
-            "package_name": "Google Playがアプリを見分けるための名前です。公開した後は変えられません。",
-            "framework": "アプリを組み立てる道具です。",
-            "version": "使う人に見える番号です。",
-            "build": "出し直すたびに増やす、通し番号です。",
-            "sku": "App Storeの管理用の名前です。使う人には見えません。",
-            "locales": "ストアの紹介文を出す言語です。",
-            "default_language": "紹介文のもとになる言語です。",
-        ][key]
-    }
-
     struct Choice: Equatable, Sendable {
         let value: String
         let label: String

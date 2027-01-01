@@ -18,11 +18,13 @@ from intake import (
 from leadtimes import lead_times
 import appleauth
 import contacts
+import naming
 import play_account
 import listing_copy
 import regions
 import pages
 import products
+import question_guide
 import repo_hints
 import store_locales
 import testers
@@ -244,6 +246,7 @@ FIELDS["products"].update(builder={
                 for code, (label, apple) in products.PERIODS.items()],
     "repeating": ["subscription"]},
     choice_hint="商品を1行ずつ足します。IDは保存した後に変えられず、使い回しもできません。")
+question_guide.attach(FIELDS)
 REQUIRED = ("platforms", "name", "framework", "repo", "bundle", "bundle_confirm", "version", "build")
 REQUIRED_ANDROID = ("app_type", "price_type")
 REQUIRED_ANY = ("default_language",)
@@ -490,13 +493,28 @@ def update(draft, answers):
         kept["adopted_defaults"] = {key: value for key, value in kept["adopted_defaults"].items() if key not in answers}
     for key in NOT_ASKED:
         values.pop(key, None)
+    before = values.get("bundle", PENDING)
     for key in sorted(answers, key=answer_order):
         if key not in NOT_ASKED:
             values[key] = clean(key, answers[key], values)
+    if "sku" not in answers and before != PENDING and values.get("sku") == before != values["bundle"]:
+        follow_sku(values, kept.get("adopted_defaults"))
     if (draft.get("written_token") and values.get("repo") == draft.get("answers", {}).get("repo")
             and app_id(values) == app_id(draft["answers"])):
         kept["written_token"] = draft["written_token"]
     return {**kept, "id": DRAFT_ID, "answers": values}
+
+
+def follow_sku(values, defaults=None):
+    """A SKU that was the Bundle ID stays the Bundle ID after it changes. One that cannot be a SKU is asked instead."""
+    values.pop("sku")
+    followed = values["bundle"] != PENDING and SKU.match(values["bundle"])
+    if followed:
+        values["sku"] = values["bundle"]
+    if defaults and "sku" in defaults:
+        defaults.pop("sku")
+        if followed:
+            defaults["sku"] = values["sku"]
 
 
 def choose_id(draft, value):
@@ -597,8 +615,118 @@ class FilesChanged(ValueError):
 
 
 def proposal_fingerprint(draft, rows):
-    payload = {"answers": draft.get("answers", {}), "proposal": rows}
+    # What is adopted and why. The words shown beside a row are not part of it.
+    payload = {"answers": draft.get("answers", {}),
+               "proposal": [{key: row.get(key) for key in ("key", "value", "label", "evidence")} for row in rows]}
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def source_ids(repo):
+    """{"apple": Bundle ID, "android": application ID} the app folder holds now. Left out when the files disagree."""
+    found = repo_hints.find(repo) if repo not in (None, PENDING) and Path(repo).is_dir() else {}
+    bundle, package = (found.get(key, {}).get("value") for key in ("bundle", "package_name"))
+    platforms = set((found.get("platforms", {}).get("value") or "").split(","))
+    result = {}
+    if bundle and platforms & set(APPLE):
+        result["apple"] = bundle
+        if package:
+            result["android"] = bundle if package == SAME else package
+    elif bundle:
+        result["android"] = bundle
+    return result
+
+
+def source_differences(values):
+    """Each ID to be registered that the app folder does not hold yet, in words."""
+    if values.get("bundle") in (None, PENDING) or values.get("repo") in (None, PENDING):
+        return []
+    held, platforms = source_ids(values["repo"]), platforms_of(values)
+    wanted = {"apple": values["bundle"]} if set(APPLE) & set(platforms) else {}
+    if "android" in platforms:
+        package = values.get("package_name") if wanted else SAME
+        if package not in (None, PENDING):
+            wanted["android"] = values["bundle"] if package == SAME else package
+    return [f"{'App Store' if store == 'apple' else 'Google Play'}：ソースは「{held[store]}」、登録するIDは「{value}」"
+            for store, value in wanted.items() if store in held and held[store] != value]
+
+
+SAMPLE_NOTICE = "見本のIDのままです。まだストアに出していなければ、自分のIDに変えるのがおすすめです。"
+
+
+def with_naming(item, values, value):
+    """The rule the shown value follows, and the rules it can be made from instead. `value` is what the field holds."""
+    if item["key"] not in ("bundle", "package_name", "sku"):
+        return item
+    bundle = values.get("bundle", PENDING)
+    bundle = "" if bundle == PENDING else bundle
+    value = "" if value in (None, PENDING) else value
+    app = naming.app_part(bundle, "" if values.get("name") in (None, PENDING) else values["name"])
+    if not value:
+        said = ("", "")
+    elif value == SAME and item["key"] == "package_name":
+        said = ("Bundle IDと同じ", "App StoreとGoogle Playで同じIDを使います。")
+    else:
+        said = naming.describe_sku(value, bundle) if item["key"] == "sku" else naming.describe(value)
+    repo = values.get("repo", PENDING)
+    owner = ((pages.remote_slug(repo) if repo != PENDING and item["key"] != "sku" else None) or "").split("/")[0].lower()
+    notice = {"notice": SAMPLE_NOTICE} if said[0] == naming.SAMPLE else {}
+    return {**item, **notice, "naming": {"rule": said[0], "meaning": said[1], "follows": item["key"] == "sku" and bool(value) and value == bundle,
+                               "rules": naming.rules(item["key"], value, bundle, app, owner),
+                               "changed_notes": [naming.WARNING, naming.SOURCE_NOTE] if value and item["key"] != "sku" else []}}
+
+
+def name_ids(draft, rule, base, app, key, typed):
+    """What a naming rule gives for the draft, with every answer that changes with it. Nothing is saved."""
+    if typed.keys() - FIELDS.keys():
+        raise ValueError("表示された質問の項目だけを回答してください。")
+    values = dict(draft.get("answers", {}))
+    if draft.get("reviewed") != values.get("repo"):
+        values = {**{row["key"]: row["value"] for row in proposal(draft)}, **values}
+    follows = "sku" not in typed and values.get("sku", PENDING) not in (PENDING, "") and values.get("sku") == values.get("bundle")
+    values.update({name: value for name, value in typed.items() if isinstance(value, str) and value})
+    if follows:
+        values["sku"] = values["bundle"]
+    if key == "package_name" and not applies(FIELDS[key], values):
+        raise ValueError("Androidだけを別のIDにできるのは、App StoreとGoogle Playの両方を選んだときです。")
+    bundle, sku, package = (values.get(name, PENDING) for name in ("bundle", "sku", "package_name"))
+    chosen = platforms_of(values)
+    part = app or naming.app_part("" if bundle == PENDING else bundle, "" if values.get("name") in (None, PENDING) else values["name"])
+    notes = []
+    android_only = key == "package_name" or chosen == ["android"]
+    made = naming.identifier(rule, base, part, android=android_only)
+    answers = {key: made}
+    if key == "bundle":
+        if "android" in chosen and not android_only and package in (PENDING, SAME):
+            other = naming.identifier(rule, base, part, android=True)
+            if other != made:
+                answers["package_name"] = other
+        elif "android" in chosen and not android_only and package != made:
+            notes.append(f"Androidのパッケージ名は、今の「{package}」のままです。変えるときは、その欄で選び直します。")
+        if sku != PENDING and sku == bundle and set(APPLE) & set(chosen):
+            answers["sku"] = made
+    checked = {**values, **answers}
+    answers = {name: clean(name, value, checked) for name, value in answers.items()}
+    changes = [{"key": name, "title": FIELDS[name]["title"], "before": "未定" if values.get(name, PENDING) == PENDING else
+                "Bundle IDと同じ" if values[name] == SAME else values[name], "after": value}
+               for name, value in answers.items() if values.get(name) != value]
+    if follows and answers.get("sku"):
+        # Not an answer of the person's: saving the Bundle ID moves it, and it stays Launch Tower's own default, so a
+        # registered SKU is not replaced by it.
+        answers.pop("sku")
+    replaced = values.get(key, PENDING) not in (PENDING, SAME, made)
+    return wording.for_stores({"rule": rule, "answers": answers, "changes": changes,
+                               "notes": ([naming.WARNING, naming.SOURCE_NOTE] if replaced else []) + notes,
+                               "next": "保存するには、answers を `start --answers-json` に渡します。"}, chosen)
+
+
+def for_person(items, values):
+    """The questions as they are shown: short words, what to check, which answer is safe, and the naming rule."""
+    platforms = platforms_of(values)
+    rows = []
+    for item in items:
+        value = item.get("value", item.get("default"))
+        rows.append(with_naming(question_guide.shown(item, platforms, item.get("value", "")), values, value))
+    return rows
 
 
 def adopt(draft, answers=None, fingerprint=None):
@@ -613,6 +741,11 @@ def adopt(draft, answers=None, fingerprint=None):
     if fingerprint is not None and fingerprint != proposal_fingerprint(draft, rows):
         raise ProposalChanged("推奨値か根拠が変わったため保存していません。最新の内容を確認してください。")
     accepted = {row["key"]: row["value"] for row in rows}
+    if "bundle" in given and "sku" not in given and accepted.get("sku") and accepted["sku"] == accepted.get("bundle"):
+        # The SKU proposed from the ID goes with the ID the person chose, never with the one they replaced.
+        changed = {"sku": accepted.pop("sku"), "bundle": str(given["bundle"]).strip()}
+        follow_sku(changed)
+        accepted.update({key: value for key, value in changed.items() if key == "sku"})
     merged = {**accepted, **given}
     result = update(draft, merged) if merged else dict(draft)
     result["reviewed"] = result["answers"]["repo"]
@@ -620,8 +753,9 @@ def adopt(draft, answers=None, fingerprint=None):
     # The answers that are Launch Tower's own default and nothing the person or the folder said. Adding an app again
     # does not put them over what the registered app already decided (`registration.carry_registered`).
     result["adopted_defaults"] = {**result.get("adopted_defaults", {}),
-                                  **{row["key"]: row["value"] for row in rows
-                                     if row["evidence"] == [OWN_DEFAULT] and row["key"] not in given}}
+                                  **{row["key"]: result["answers"][row["key"]] for row in rows
+                                     if row["evidence"][0].startswith(OWN_DEFAULT) and row["key"] not in given
+                                     and row["key"] in result["answers"]}}
     return result
 
 
@@ -909,6 +1043,9 @@ def procedures(values):
     person (sign-in, agreements, payments, secrets, final approval) is theirs. See docs/BROWSER-PROCEDURES.md."""
     steps = [(PERSON, text, page) for text, page in owner_steps(values)]
     platforms = platforms_of(values)
+    if differing := source_differences(values):
+        steps.insert(0, (PERSON, "アプリのソースのIDを、登録するIDと同じにする（AIに頼んでもかまいません）。ビルドの前に行います。Launch Towerはソースを書き換えません。"
+                         + "。".join(differing), ""))
     if {"ios", "macos"} & set(platforms):
         steps.append((BROWSER, "Certificates, Identifiers & Profiles で Explicit App ID を登録する（必要な場合。アカウントホルダーか管理者の権限）", APPLE_APP_ID))
         steps.append((BROWSER, "App Store Connect で New App を作成する（プラットフォーム、名前、言語、Bundle ID、SKU）。入力する前に、確認表の値とSKUを本人に見せ、はいを得てから入力する", APPLE_CREATE))
@@ -1063,6 +1200,10 @@ SOURCE_MESSAGES = {
 }
 
 
+FIX_PLAN = ("ガードで指摘されやすい点（暗号化の申告、R8、アプリ内のポリシーリンク、署名鍵の除外）は "
+            "`fix-plan --repo <フォルダ>` で、ファイルを変えずに修正案を確認できます。")
+
+
 def notes(values, number, source="auto", quick=False):
     """`quick`: the later rounds were not asked yet, so at the end (99) they are named in one line as what is answered
     after the app is added. An answer that was given and left as later or undecided keeps its own note."""
@@ -1080,8 +1221,7 @@ def notes(values, number, source="auto", quick=False):
     if {"ios", "macos"} & set(platforms_of(values)) and values.get("mac") == "no":
         result.append("iOS/macOSのビルドにはMacが必要です。Claude CodeならMacを接続、またはMacで直接実行してください。")
     if values.get("framework") == "flutter" and values.get("repo") not in (None, PENDING):
-        result.append("ガードで指摘されやすい点（暗号化の申告、R8、アプリ内のポリシーリンク、署名鍵の除外）は "
-                      "`fix-plan --repo <フォルダ>` で、ファイルを変えずに修正案を確認できます。")
+        result.append(FIX_PLAN)
     result += testers.notes(values, waits(values))
     if values.get("tester_plan") == PENDING or every and values.get("tester_plan") is None:
         result.append("テスターが未定です。" + TESTER_HINT)
@@ -1149,6 +1289,42 @@ def recommended_pages(item, values):
     return pages.labelled_options(item, pages.recommend(repo)["place"])
 
 
+def short_step(text):
+    """The first sentence without what is in brackets and without the command an agent runs: what to do, in one line."""
+    while (plain := re.sub(r"（[^（）]*）", "", text)) != text:
+        text = plain
+    text = re.sub(r"`[^`]*` ?(?:が示す項目ごとに|で|を)?", "", text)
+    return text.split("。")[0].replace("  ", " ").strip()
+
+
+def outlook(values, said):
+    """What comes after adding the app, for the screen: each thing as one short line, with the full text behind it.
+    What the question itself already warns about (an ID, free or paid) and commands are not repeated here."""
+    def plain(text):
+        return "。".join(part for part in text.split("。") if "`" not in part)
+
+    def line(text, page=""):
+        full, title = plain(text), question_guide.step_title(text) or short_step(text)
+        return {"title": title, "text": "" if full.strip("。") == title else full, "source_url": page}
+
+    repeated = (IRREVERSIBLE, FREE_PAID, FIX_PLAN)
+    result, countries = [], {}
+    for text in said:
+        kind, separator, rest = text.partition(": ")
+        if separator and kind in ("配信から外す国", "配信の前に確認する国"):
+            countries.setdefault(kind, []).append(rest)
+        elif text not in repeated and not text.startswith("次の質問は、追加した後で答えます"):
+            result.append(line(text))
+    # Several rules can name the same country: one line says which countries, and opens to each rule.
+    grouped = [{"title": kind + "：" + "、".join(dict.fromkeys(short_step(rest) for rest in rests)),
+                "text": "\n".join("・" + plain(rest) for rest in rests), "source_url": ""}
+               for kind, rests in countries.items()]
+    steps = procedures(values)
+    return {"notes": grouped + result,
+            "person": [line(step["text"], step["official_page"]) for step in steps if step["who"] == PERSON],
+            "agent": [line(step["text"], step["official_page"]) for step in steps if step["who"] == BROWSER]}
+
+
 def default_answers(draft):
     """Answers for the current round's questions that name a default. `start --accept-defaults` saves these, so Enter alone
     takes GitHub Pages. A question without a default is left for the person."""
@@ -1172,6 +1348,9 @@ def unanswered(item, values):
     return item["key"] not in values and applies(item, values)
 
 
+FOUND_NOTICE = "ソースに関係しそうな部品があります。「くわしく」で確かめてから選びます。"
+
+
 def declaration_evidence(items, repo, platforms, findings=None):
     """Annotate questions only. A dependency is never an answer, including when nothing matches."""
     if not any(item["key"] in APP_DECLARATIONS for item in items):
@@ -1193,10 +1372,11 @@ def declaration_evidence(items, repo, platforms, findings=None):
             notes.append(f"{hit['label']} · 候補「{candidate}」 · " + "、".join(hit["evidence"][:3]))
             if key == "data":
                 notes.extend(text for text in hit.get("caveats", []) if text not in notes)
+        noticed = bool(notes)
         notes.append("実際の利用・送信内容はコードと設定で確認してください。検出だけでは確定できません。" if notes else
                      "関連する依存の検出なし。未使用や収集なしの根拠にはなりません。")
         text = "\n".join(notes)
-        annotated.append({**item, "evidence_hint": text, "hint": item["hint"] + "\n" + text,
+        annotated.append({**item, "evidence_hint": text, **({"notice": FOUND_NOTICE} if noticed else {}), "hint": item["hint"] + "\n" + text,
                           **({"choice_hint": item["choice_hint"] + "\n" + text} if item.get("choice_hint") else {})})
     return annotated
 
@@ -1237,7 +1417,8 @@ def report(draft, screen=False):
         result.pop("confirmation_table", None)
         if quick:
             result["deferred"] = deferred(assumed)
-        result.update(state="review", round=None, blockers=[], notes=notes(values, 1, result["source"]), proposal=rows,
+        result.update(state="review", round=None, blockers=[], notes=notes(values, 1, result["source"]),
+                      proposal=for_person([with_rules(row, id_rules(platforms_of(assumed))) for row in rows], assumed),
                       proposal_fingerprint=proposal_fingerprint(draft, rows), proposal_dropped=dropped,
                       later=[item["title"] for key, _, items in ROUNDS if not (quick and key in LATER_ROUNDS)
                              for item in items if unanswered(item, assumed)],
@@ -1265,6 +1446,7 @@ def report(draft, screen=False):
             for item in result["round"]["questions"]:
                 if item["key"] == "purchases":
                     item["hint"] += " " + purchase["message"] + " " + "、".join(purchase["evidence"])
+                    item["notice"] = FOUND_NOTICE
     if result["state"] != "review" and repo not in (None, PENDING):
         result["repair"] = repair_questions(values, result["id_rules"], result.get("repair_required", []))
     if repo not in (None, PENDING):
@@ -1277,8 +1459,14 @@ def report(draft, screen=False):
             result["repair"] = declaration_evidence(result["repair"], repo, platforms, findings)
         if result["round"]:
             result["round"]["questions"] = declaration_evidence(result["round"]["questions"], repo, platforms, findings)
+    if result["round"]:
+        result["round"]["questions"] = for_person(result["round"]["questions"], values)
+    if "repair" in result:
+        result["repair"] = for_person(result["repair"], values)
     if not screen and ("mac" in values or {"ios", "macos"} & set(platforms_of(values))):
         result["environment"] = tool_checks(platforms_of(values))
+    if screen and platforms_of(values):
+        result["outlook"] = outlook(values, result["notes"])
     return wording.for_stores(result, platforms_of(values))
 
 
@@ -1596,7 +1784,7 @@ def _open_questions(profile, release):
 
 def missing_questions(profile, release):
     values, items = _open_questions(profile, release)
-    return values, [recommended_pages(item, values) for item in items]
+    return values, for_person([recommended_pages(item, values) for item in items], values)
 
 
 def open_keys(profile, release):

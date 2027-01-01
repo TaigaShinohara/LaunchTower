@@ -129,7 +129,7 @@ struct StoreIdsPane: View {
             if !value.configured.isEmpty {
                 Text("保存済み　\(value.configured.map { Self.fieldTitle($0, platform: platform) }.joined(separator: "、"))")
                     .font(.callout).foregroundStyle(Color.subtle)
-                Text("保存済みのIDに誤りを見つけたときは、設定ファイルを直し、アプリ一覧の「その他」→「アプリの設定ファイルを読み込む…」で読み込みます。IDを変えると、ストアの画面と比べた記録は取り直しになります。")
+                Text("保存済みのIDに誤りを見つけたときは、設定ファイルを直し、アプリ一覧の「その他」→「くわしい人向け」→「アプリの設定ファイル（JSON）を読み込む…」で読み込みます。IDを変えると、ストアの画面と比べた記録は取り直しになります。")
                     .font(.caption).foregroundStyle(Color.subtle)
             }
             if value.missing.isEmpty {

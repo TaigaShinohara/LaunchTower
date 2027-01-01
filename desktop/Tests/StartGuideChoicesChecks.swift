@@ -177,11 +177,21 @@ struct StartGuideChoicesChecks {
         expect(missing.contains("correcting ? !answers.isEmpty : !given().isEmpty")
                && missing.contains(".disabled(busy || given().isEmpty || productNeedsID)"),
                "missing: clearing a saved choice can be cancelled even if there is no valid answer to save")
-        expect(inputs.contains("if row.needsID") && guide.contains("primary(report).disabled(productNeedsID)")
+        expect(inputs.contains("if row.needsID") && guide.contains("primary(report).disabled(productNeedsID || !unmade.isEmpty)")
                && [guide, missing].allSatisfy { $0.contains(".onPreferenceChange(ProductNeedsID.self)") && $0.contains(".id(formRevision)") },
                "products: block partial rows until fixed or explicitly removed, reset local edits on cancel")
         expect(missing.contains("決めた後はこの画面で変えられません"), "missing: what cannot be changed here is said")
         expect(!guide.contains(".defaultAction") && !ids.contains(".defaultAction"), "guide and ids: Return does not confirm values that cannot be taken back")
+        // 短い説明・確かめること・くわしく。
+        for (name, text) in [("guide", guide), ("missing", missing)] {
+            expect(text.contains("CheckLines(question:") && text.contains("QuestionDetails(question:") && text.contains("question.brief ?? question.shownHint"),
+                   "\(name): every question shows one short line, what to check, and folds the rest")
+        }
+        if let start = inputs.range(of: "struct CheckLines"), let end = inputs.range(of: "struct QuestionDetails") {
+            expect(!inputs[start.lowerBound..<end.lowerBound].contains("DisclosureGroup"), "check: what cannot be changed later is never folded")
+        } else { expect(false, "check: the lines and the details exist") }
+        expect(inputs.contains("Label(\"おすすめ\", systemImage:") && inputs.contains(".accessibilityLabel(\"確かめる：\" + check)"),
+               "marks: said in words, not by colour alone")
         // 候補と、商品を消すボタン。
         expect(inputs.contains("CandidateInput(") && inputs.contains("その他（IDを書く）"), "inputs: candidates are ticked, with a field for the rest")
         expect(inputs.contains("StartGuideChoices.typedCandidateNote(other, candidates: candidates)"),
