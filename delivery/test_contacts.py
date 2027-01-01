@@ -12,6 +12,13 @@ from launchtower import database, execute
 ADDRESS = "support-simple-timer@example.com"
 
 
+def without_naming(value):
+    """The report without the naming rules, whose sample domain is example.com."""
+    if isinstance(value, dict):
+        return {key: without_naming(part) for key, part in value.items() if key != "naming"}
+    return [without_naming(part) for part in value] if isinstance(value, list) else value
+
+
 class ContactTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -128,8 +135,10 @@ class ContactTests(unittest.TestCase):
 
     def test_no_address_reaches_the_report_the_files_or_the_workspace(self):
         report = self.answers(contact_public="app", contact_private="same", contact_ready="to_create")
-        self.assertNotIn("example.com", json.dumps(report, ensure_ascii=False))
+        # The naming rules show example.com as a sample domain; an address must not be there either.
         self.assertNotIn("@example.", json.dumps(report, ensure_ascii=False))
+        self.assertNotIn(ADDRESS.split("@")[0], json.dumps(report, ensure_ascii=False))
+        self.assertNotIn("example.com", json.dumps(without_naming(report), ensure_ascii=False))
         self.start(finish=True)
         written = json.loads((self.folder / "starts" / "simple-timer" / "profile.json").read_text())
         for platform in ("android", "ios"):
