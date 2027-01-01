@@ -18,6 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
+# A test that compares the clock with a limit fails on a busy machine, so its file runs alone, at the end.
+CLOCK = re.compile(r"assertLess\(time\.(?:monotonic|perf_counter|time)\(\)")
 COUNT = "import sys, unittest; print(unittest.defaultTestLoader.discover(sys.argv[1]).countTestCases())"
 
 
@@ -39,11 +41,17 @@ def main():
     # The largest files first, so that a long one does not begin when the others are done.
     files = sorted(folder.glob("test*.py"), key=lambda path: -path.stat().st_size)
     ran, failed = 0, []
+    alone = [path for path in files if CLOCK.search(path.read_text(encoding="utf-8"))]
     with concurrent.futures.ThreadPoolExecutor(max(1, args.jobs)) as pool:
-        going = {pool.submit(run, path, folder): path for path in files}
-        for future in concurrent.futures.as_completed(going):
-            code, out, took = future.result()
-            name = going[future].name
+        going = {pool.submit(run, path, folder): path for path in files if path not in alone}
+
+        def results():
+            for future in concurrent.futures.as_completed(going):
+                yield going[future].name, future.result()
+            for path in alone:
+                yield path.name, run(path, folder)
+
+        for name, (code, out, took) in results():
             count = RAN.findall(out)
             ran += int(count[-1]) if count else 0
             # Python 3.12 and later end with 5 when a file holds no test. The total below still counts it.

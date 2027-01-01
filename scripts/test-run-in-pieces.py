@@ -114,6 +114,12 @@ class DeliveryFiles(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout)
         self.assertIn("2 ran of 2, 2 files, 0 failed", done.stdout)
 
+    def test_a_file_that_measures_time_runs_after_the_others(self):
+        clock = "    def test_a(self):\n        import time\n        self.assertLess(time.monotonic() - time.monotonic(), 5)\n"
+        done = self.run_files(test_a=clock, test_b="    def test_b(self):\n        import time; time.sleep(1)\n")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertLess(done.stdout.index("test_b.py"), done.stdout.index("test_a.py"))
+
     def test_a_failure_and_an_early_end_fail_the_run(self):
         good = "    def test_a(self): pass\n"
         self.assertEqual(self.run_files(test_a=good, test_b="    def test_b(self): self.fail()\n").returncode, 1)
