@@ -149,7 +149,7 @@ enum SimpleStatus {
         let attention: String?
         /// 直前の操作の結果など、下に小さく添える1文。
         let note: String?
-        /// ほかのアプリの作業が動いていて、いまは操作できない。
+        /// 同じアプリのほかの作業が動いていて、いまは操作できない。
         let locked: Bool
         /// AIアシスタントに頼む文面の1行目。コピーされるものを、枠に入れて見せる。
         var quote: String? = nil
@@ -169,7 +169,7 @@ enum SimpleStatus {
         static let none = Last(message: nil, failed: false)
     }
 
-    static let lockedNote = "ほかのアプリの作業が終わると、操作できます。"
+    static let lockedNote = "このアプリの作業が終わると、操作できます。"
     static let askDetail = "AIアシスタントに頼めます。文面をコピーして、自分で渡します。"
     static let copiedNote = "依頼を送信したら、ここに記録できます。"
     static let copySuccess = "コピーしました。依頼先に貼り付けて送信してください。"
@@ -177,6 +177,10 @@ enum SimpleStatus {
     static let storeOpenedNote = "この工程で管理画面を開いた記録があります。操作結果は未確認です。"
     /// ビルドの順番やメモリの空きを待っている間の説明。待つ理由は題名が言う。
     static let buildWaitDetail = "何もしなくて大丈夫です。空いたら自動で始めます（最大10分待ちます）。"
+    static let auditWaitDetail = "何もしなくて大丈夫です。空いたら自動で始めます。"
+
+    /// 順番や空きを待っている部分か。
+    static func waits(_ stage: String?) -> Bool { ["audit_wait", "build_wait", "memory_wait"].contains(stage ?? "") }
     /// 公開を確認した後で、確認し直した項目が済んでいないとき。打ち上げ成功は変えず、下に添える。
     static let launchedOpenNote = "現在の点検には未確認の項目があります。「詳細」で確認できます。"
 
@@ -193,10 +197,10 @@ enum SimpleStatus {
                         launched: Bool, phase: String?, last: Last, handed: Handed? = nil, stage: Stage? = nil,
                         store: String? = nil, storeOpened: Bool = false, copiedNow: Bool = false, openAfterLaunch: Bool = false) -> Display {
         if busy, concerns(running, release: release) {
-            let waiting = stage.map { ["build_wait", "memory_wait"].contains($0.name) &&
+            let waiting = stage.map { waits($0.name) &&
                 ($0.release.map { app(of: $0) == app(of: release) } ?? true) } ?? false
             let minutes = running.flatMap { args in args.firstIndex(of: "--wait").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
-            let detail = waiting ? minutes.map { buildWaitDetail.replacingOccurrences(of: "10分", with: $0 + "分") } ?? buildWaitDetail : nil
+            let detail = waiting && stage?.name == "audit_wait" ? auditWaitDetail : waiting ? minutes.map { buildWaitDetail.replacingOccurrences(of: "10分", with: $0 + "分") } ?? buildWaitDetail : nil
             return Display(kind: .working, title: workingTitle(running, stage: stage, release: release), detail: detail,
                            attention: nil, note: nil, locked: false)
         }
@@ -516,7 +520,7 @@ enum SimpleStatus {
     static func stageTitle(_ name: String) -> String? {
         [
             "source": "点検中", "build_preflight": "点検中", "metadata": "紹介文を点検中",
-            "release_checks": "ビルド環境を確認中", "update_diff": "公開後の変更を確認中", "build_wait": "別のビルドの終了待ち", "memory_wait": "メモリの空き待ち", "build": "ビルド中", "qa": "テスト中", "registered_qa": "テスト中",
+            "release_checks": "ビルド環境を確認中", "update_diff": "公開後の変更を確認中", "build_wait": "別のビルドの終了待ち", "audit_wait": "ほかの点検の終了待ち", "memory_wait": "メモリの空き待ち", "build": "ビルド中", "qa": "テスト中", "registered_qa": "テスト中",
             "store": "ストアを確認中", "device": "端末を確認中", "publication": "公開を確認中",
             "upload_build": "ビルドをアップロード中", "local_draft": "下書きを準備中", "apple_draft": "下書きを保存中",
             "play_edit": "下書きを確認中", "review_draft": "審査の下書きを準備中", "approval": "承認を確認中",

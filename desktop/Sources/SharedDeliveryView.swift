@@ -694,12 +694,14 @@ struct SharedDeliveryView: View {
     @ViewBuilder private var continuity: some View {
         // 見ているアプリの作業は、シンプル表示の題名が言っている。最初の読み込みは、中央が言っている。
         let told = releases.isEmpty || simpleRelease.map { SimpleStatus.concerns(activity?.arguments, release: $0.id) } == true
-        let working = busy && !told
-        let running: JourneyActivity? = working ? activity.flatMap { $0.state == .running ? $0 : nil } : nil
+        let running: JourneyActivity? = busy && !told ? activity.flatMap { $0.state == .running ? $0 : nil } : nil
+        let reading = lanes[WorkLane.list]?.busy == true && !releases.isEmpty && !simple && running == nil
+        // 一覧が見えているときは、行が言っている。
+        let others = simpleRelease != nil && !showList ? otherWork : []
         // 一覧が手元にないまま読めなかったときは、中央の「アプリ一覧を読み込めません」が正本。ここには重ねない。
         let stale: String? = releases.isEmpty ? nil : listLoad.staleNotice
-        let pendingStart = !registered.isEmpty && !busy && listLoad.failure == nil && stale == nil
-        if pendingStart || selectionNote != nil || stale != nil || working {
+        let pendingStart = !registered.isEmpty && lanes[WorkLane.list]?.busy != true && !registered.contains { id in releases.contains { $0.id == id } } && listLoad.failure == nil && stale == nil
+        if pendingStart || selectionNote != nil || stale != nil || running != nil || reading || !others.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 if pendingStart {
                     HStack(alignment: .firstTextBaseline) {
@@ -712,16 +714,18 @@ struct SharedDeliveryView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(stale)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        Button("一覧を読み直す") { perform(["list"]) }.disabled(busy)
+                        Button("一覧を読み直す") { perform(["list"]) }
                     }
                 }
                 if let running {
-                    // 一覧がまだないとき（初回の読み込み）は、ほかのバージョンの話をしない。
-                    let rest: String? = releases.isEmpty ? nil : "終わると、次の操作を始められます。ほかのバージョンは見られます。"
+                    let rest = "終わると、このアプリの次の操作を始められます。ほかのアプリは進められます。"
                     Text([runningTarget(running), running.text, rest].compactMap { $0 }.joined(separator: "　"))
-                } else if working {
+                } else if reading {
                     // 裏の読み直し。終わった操作の文を、動いているように見せない。
                     Text("一覧を読み直しています。")
+                }
+                if !others.isEmpty {
+                    Text("ほかに進めているアプリ　" + others.joined(separator: "、")).launchTowerCheckID("other-work")
                 }
             }
             .font(.callout)
@@ -729,6 +733,24 @@ struct SharedDeliveryView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+    }
+
+    /// 見ていないアプリで動いている作業。「名前（いまの部分）」の並び。
+    private var otherWork: [String] {
+        working.subtracting([laneKey, WorkLane.list, WorkLane.shared]).sorted().compactMap { app in
+            guard let release = releases.first(where: { HandsFreeRun.app(of: $0.id) == app }), let lane = lanes[app] else { return nil }
+            return "\(aliases[release.id] ?? release.app)（\(SimpleStatus.workingTitle(lane.activity?.arguments, stage: lane.stage, release: release.id))）"
+        }
+    }
+
+    /// 一覧の行に出す、そのバージョンの作業。動いていなければ nil。
+    private func workingStatus(_ release: SharedRelease) -> (label: String, symbol: String, tone: ReleaseTone)? {
+        let app = HandsFreeRun.app(of: release.id)
+        guard let lane = lanes[app], lane.busy, SimpleStatus.concerns(lane.activity?.arguments, release: release.id),
+              lane.activity?.arguments.first != "go" || handsFree(release, toStore: false).targets.contains(release.id) else { return nil }
+        let waiting = SimpleStatus.waits(lane.stage?.name)
+        return (SimpleStatus.workingTitle(lane.activity?.arguments, stage: lane.stage, release: release.id),
+                waiting ? "hourglass" : "arrow.triangle.2.circlepath", waiting ? .waiting : .preparing)
     }
 
     /// 知らせや結果に出す、バージョンの名前。管理用の ID は出さない。
@@ -792,16 +814,16 @@ struct SharedDeliveryView: View {
         didSet { releasesRevision &+= 1 }
     }
     @State private var selectedID: String?
-    @State private var busy = false
+    /// 動いている作業と、直前の結果。アプリごとに分けるので、1つのアプリの作業中も、ほかのアプリを進められる。
+    @State private var lanes: [String: Lane] = [:]
+    /// 記録が変わった回数。操作の前に読み始めた一覧を、操作の後の表示に重ねないために使う。
+    @State private var recordRevision = 0
+    /// 一覧を読めるたびに増やす。追加した版の開始と、通知から開く版の選択に使う。
+    @State private var listRevision = 0
+    @State private var staleReads = 0
     @State private var listLoad = ListLoadState()
-    @State private var message: String?
     /// 一覧を読めなかったときに message へ出した文。自動の読み直しで読めたら、この文だけを消す。
     @State private var listFailureNote: String?
-    /// 「ストアの状態を確認」などで、確かめられずに終わったときの結果の文。同じ文が出ている間だけ、失敗として見せる。
-    @State private var unconfirmedNote: String?
-    /// message と buildLog がどの版の操作の結果か。版を問わない操作では nil。
-    @State private var messageRelease: String?
-    @State private var buildLog: String?
     @State private var pending: Approval?
     @State private var managedRelease: SharedRelease?
     @State private var review: InlineReview?
@@ -907,9 +929,6 @@ struct SharedDeliveryView: View {
     // クリップボードが書き換わっても、依頼の進捗は変えない。
     @State private var recentCopy: (key: String, change: Int)?
     private var handoffs: SimpleStatus.Handoffs { SimpleStatus.Handoffs(handoffData) }
-    /// 動いている操作の、いまの部分（配信エンジンの途中の知らせ）。操作が終わると消す。
-    @State private var stage: SimpleStatus.Stage?
-    @State private var activity: JourneyActivity?
     /// 追加した直後の版。一覧に出たら選んで、自動の作業を始める。
     @State private var registered: [String] = []
     /// ストアの下書きまで進める前の確認。
@@ -922,9 +941,63 @@ struct SharedDeliveryView: View {
     @State private var storedApproval: StoredApprovalConfirmation?
     /// ストアに保存する操作（下書き・ビルド・審査の下書き）の前の確認。
     @State private var storeSave: StoreSaveConfirmation?
-    /// 実行中の呼び出しを「中止」で止めるための手がかり。
-    @State private var runningControl: LaunchTowerCallControl?
-    @State private var cancelling = false
+    /// 画面とブラウザを、どのアプリの作業が使っているか。
+    @StateObject private var claims = ClaimBoard()
+
+    /// 1つのアプリの作業の状態。
+    @MainActor @Observable fileprivate final class Lane {
+        var busy = false
+        var message: String?
+        /// 「ストアの状態を確認」などで、確かめられずに終わったときの結果の文。同じ文が出ている間だけ、失敗として見せる。
+        var unconfirmedNote: String?
+        /// message と buildLog がどの版の操作の結果か。版を問わない操作では nil。
+        var messageRelease: String?
+        var buildLog: String?
+        /// 動いている操作の、いまの部分（配信エンジンの途中の知らせ）。操作が終わると消す。
+        var stage: SimpleStatus.Stage?
+        var activity: JourneyActivity?
+        /// 実行中の呼び出しを「中止」で止めるための手がかり。
+        var runningControl: LaunchTowerCallControl?
+        var cancelling = false
+    }
+
+    private func lane(_ key: String) -> Lane {
+        if let lane = lanes[key] { return lane }
+        let lane = Lane()
+        lanes[key] = lane
+        return lane
+    }
+
+    /// 見ているアプリ。画面に出す作業の状態と結果は、いつもこのアプリのもの。
+    private var laneKey: String { selectedID.map(HandsFreeRun.app(of:)) ?? WorkLane.shared }
+    private var working: Set<String> { Set(lanes.filter { $0.value.busy }.keys) }
+    /// 見ているアプリの作業中か、すべてのアプリを点検し直している間。ほかのアプリの作業と一覧の読み直しは含めない。
+    private var busy: Bool { !WorkLane.canStart(laneKey, working: working, everyApp: everyApp) }
+    private var everyApp: Bool { lanes[WorkLane.shared].map { $0.busy && $0.activity?.arguments == ["prepare"] } ?? false }
+    private var sharedBusy: Bool { lanes[WorkLane.shared]?.busy == true }
+    private var activity: JourneyActivity? { lanes[laneKey]?.activity ?? (everyApp ? lanes[WorkLane.shared]?.activity : nil) }
+    private var stage: SimpleStatus.Stage? { lanes[laneKey]?.stage }
+    private var buildLog: String? { lanes[laneKey]?.buildLog }
+    private var runningControl: LaunchTowerCallControl? {
+        lanes[laneKey]?.runningControl ?? (everyApp ? lanes[WorkLane.shared]?.runningControl : nil)
+    }
+    private var cancelling: Bool { lanes[laneKey]?.cancelling == true || (everyApp && lanes[WorkLane.shared]?.cancelling == true) }
+    private var message: String? {
+        get { lanes[laneKey]?.message }
+        nonmutating set { lane(laneKey).message = newValue }
+    }
+    private var messageRelease: String? {
+        get { lanes[laneKey]?.messageRelease }
+        nonmutating set { lane(laneKey).messageRelease = newValue }
+    }
+    private var unconfirmedNote: String? { lanes[laneKey]?.unconfirmedNote }
+
+    /// 見ているアプリの作業だけを止める。
+    private func cancelRunning() {
+        let lane = lane(lanes[laneKey]?.busy == true || !everyApp ? laneKey : WorkLane.shared)
+        lane.cancelling = true
+        lane.runningControl?.cancel()
+    }
     /// 実行中に来た一覧の読み直しの予約。
     @State private var listQueue = ListReloadQueue()
     /// 最後に一覧を読んだときの記録の目印。アプリに戻ったときに変わっていれば読み直す（CLI での記録を反映する）。
@@ -1183,7 +1256,7 @@ struct SharedDeliveryView: View {
             } label: {
                 row(id: id, app: release.app, detail: detail(release),
                     source: release.repo.map { IconSource(folder: $0, platform: release.platform) },
-                    status: status(release), flight: listFlight(release)?.flight,
+                    status: workingStatus(release) ?? status(release), flight: listFlight(release)?.flight,
                     change: listFlight(release).flatMap { flightSeen.change($0.key, to: $0.flight.snapshot) },
                     lastStore: lastStoreNote(release))
             }
@@ -1362,6 +1435,7 @@ struct SharedDeliveryView: View {
                 }
                 .scrollContentBackground(.hidden)
                 .accessibilityLabel("配信するアプリとバージョン")
+                ClaimStrip(board: claims)
                 libraryMenu
             }
             .padding(16)
@@ -1407,8 +1481,7 @@ struct SharedDeliveryView: View {
                             if runningControl != nil {
                                 // 止めた処理は、どこまで実行されたか分からない「結果不明」として扱う。
                                 Button(cancelling ? "中止しています…" : "中止") {
-                                    cancelling = true
-                                    runningControl?.cancel()
+                                    cancelRunning()
                                 }
                                 .disabled(cancelling)
                                 .help("実行中の処理を止めます。止めた処理の結果は不明として扱います。")
@@ -1481,7 +1554,7 @@ struct SharedDeliveryView: View {
         Menu("その他", systemImage: "ellipsis.circle") {
             if !releases.isEmpty || !delivery.workspace.projects.isEmpty {
                 Button("一覧を更新") { perform(["list"]) }
-                if !releases.isEmpty { Button("すべてのアプリを再点検") { perform(["prepare"]) } }
+                if !releases.isEmpty { Button("すべてのアプリを再点検") { perform(["prepare"]) }.disabled(!working.subtracting([WorkLane.list]).isEmpty) }
                 Divider()
             }
             Button("開発者アカウント…") {
@@ -1489,6 +1562,8 @@ struct SharedDeliveryView: View {
                 firstDeveloper = false
                 showDeveloper = true
             }
+            Button(claims.paused ? "AIの画面操作を再開できるようにする" : "AIの画面操作を止める") { claims.setPaused(!claims.paused) }
+                .help("予約してから操作するAIの、Macの画面とブラウザの操作を止めます。予約せずに動くAIには効きません。")
             Divider()
             Button("使い方をくわしく見る", action: openOnboarding)
             if !padIsEmpty || !startDrafts.isEmpty {
@@ -1514,7 +1589,7 @@ struct SharedDeliveryView: View {
         }
         .fixedSize()
         .tint(.primary)
-        .disabled(busy)
+        .disabled(sharedBusy)
     }
 
     /// 一覧に何もなく、読み終えている。左の列を出さず、発射台と追加だけにする。
@@ -1534,7 +1609,7 @@ struct SharedDeliveryView: View {
                 .launchTowerCheckID("list-empty")
             Text("フォルダを選ぶと、公開までにすることが分かります。ストアには何も送りません。")
                 .foregroundStyle(Color.subtle).multilineTextAlignment(.center)
-            LaunchStartButton(primary: true) { openStartGuide(["--new-draft"]) }.disabled(busy).frame(maxWidth: 260)
+            LaunchStartButton(primary: true) { openStartGuide(["--new-draft"]) }.frame(maxWidth: 260)
                 .launchTowerCheckID("start-guide")
             FittingRow {
                 if padIsEmpty {
@@ -1612,19 +1687,19 @@ struct SharedDeliveryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .modifier(NextButtonLook(quiet: draft != startDrafts.first))
-            .disabled(busy).frame(maxWidth: 340)
+            .frame(maxWidth: 340)
             .contextMenu { discardItem(draft) }
             .launchTowerCheckID("start-draft-resume")
         }
         Button("別のアプリを追加") { openStartGuide(["--new-draft"]) }
-            .buttonStyle(.link).disabled(busy)
+            .buttonStyle(.link)
         if padIsEmpty { libraryMenu }
     }
 
     /// 控えてある途中の回答の行を右クリックして消す。消す前に確認する。
     @ViewBuilder private func discardItem(_ draft: StartDraft) -> some View {
         if !draft.active {
-            Button("この途中の回答を消す…") { discardDraft(draft.id, confirmed: false) }.disabled(busy)
+            Button("この途中の回答を消す…") { discardDraft(draft.id, confirmed: false) }
         }
     }
 
@@ -1636,7 +1711,7 @@ struct SharedDeliveryView: View {
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.link).disabled(busy)
+            .buttonStyle(.link)
             .help(draft.repo.isEmpty ? "保存した回答の続きから再開します。" : "保存した回答の続きから再開します。\(draft.repo)")
             .contextMenu { discardItem(draft) }
             .launchTowerCheckID("start-draft-link")
@@ -1653,6 +1728,7 @@ struct SharedDeliveryView: View {
                 .inspectorColumnWidth(min: 210, ideal: 240, max: 320)
         }
         .task { perform(["list"]) }
+        .task { await claims.watch(workspace.path) }
         .task {
             // 左右の列の幅が決まった次の描画で現在地を出す。
             await Task.yield()
@@ -1669,11 +1745,7 @@ struct SharedDeliveryView: View {
             guard WorkspaceDatabaseStamp.needsReload(listed: listedStamp,
                                                      now: WorkspaceDatabaseStamp.read(workspace: workspace)) else { return }
             listedStamp = nil
-            if busy {
-                _ = listQueue.request(whileBusy: true)
-            } else {
-                reloadQueuedList()
-            }
+            reloadQueuedList()
         }
         .task(id: iconSources) { await loadIcons() }
         .onAppear { dates = UserDefaults.standard.dictionary(forKey: location + ".dates") as? [String: Date] ?? [:] }
@@ -1706,8 +1778,7 @@ struct SharedDeliveryView: View {
         .sheet(item: $updateTarget) { release in
             NextVersionPane(release: release, busy: busy, stopping: cancelling,
                             stop: runningControl == nil ? nil : {
-                                cancelling = true
-                                runningControl?.cancel()
+                                cancelRunning()
                             }) { arguments, finish in
                 perform(arguments, inlineReview: false, settled: { error in
                     if let error { shownInSheet(error) }
@@ -1736,8 +1807,8 @@ struct SharedDeliveryView: View {
             startOpening = []
             reloadQueuedList()
         }) {
-            StartGuidePane(workspace: workspace, processing: busy, opening: startOpening) { added in
-                registered = added
+            StartGuidePane(workspace: workspace, processing: sharedBusy, opening: startOpening) { added in
+                registered += added.filter { !registered.contains($0) }
                 reloadQueuedList()
             }
         }
@@ -1749,19 +1820,19 @@ struct SharedDeliveryView: View {
         }
         #if LAUNCHTOWER_UI_CHECK
         .background {
-            DeliveryCheckAnchor(id: busy ? "delivery-busy" : "delivery-idle").allowsHitTesting(false)
+            DeliveryCheckAnchor(id: working.isEmpty ? "delivery-idle" : "delivery-busy").allowsHitTesting(false)
         }
         #endif
     }
 
     private var monitoredView: some View {
         registrationView
-        .onChange(of: busy) { _, working in if !working { startRegistered() } }
+        .onChange(of: working) { _, _ in startRegistered() }
+        .onChange(of: listRevision) { _, _ in startRegistered(); selectNotice() }
         .onChange(of: monitor.revision) { _, _ in reloadQueuedList() }
         .onChange(of: monitor.destination, initial: true) { _, id in
             if id != nil && listLoad.attempted { reloadQueuedList() }
         }
-        .onChange(of: busy) { _, working in if !working { selectNotice() } }
         .onChange(of: UnsavedInput.exists) { _, editing in
             if !editing && monitor.destination != nil { selectNotice() }
         }
@@ -2189,8 +2260,7 @@ struct SharedDeliveryView: View {
             ask.map { SimpleStatus.askButtons($0, code: chosen.code, title: stepTitle(chosen), handed: via, copiedNow: copiedNow) }
         } ?? []
         let stop: (() -> Void)? = runningControl == nil ? nil : {
-            cancelling = true
-            runningControl?.cancel()
+            cancelRunning()
         }
         let channel = release.platform == "ios" ? ["test": " · TestFlight", "production": " · 本番配信"][phase ?? ""] ?? "" : ""
         let publication = SimpleStatus.publicationDetails(phase: phase, stage: journey?.current,
@@ -2556,14 +2626,15 @@ struct SharedDeliveryView: View {
     private func catchUp(_ release: SharedRelease) {
         perform(["resume", release.id, "--phase", "production", "--store"], inlineReview: false, settled: { problem in
             // 読めなかったとき（unconfirmedNote）は、質問に答えられない理由に見えないように、何が起きたかを先に言う。
-            if let reason = message, reason == unconfirmedNote {
-                message = SimpleStatus.notCaughtUp(reason)
-                unconfirmedNote = message
+            let lane = lane(HandsFreeRun.app(of: release.id))
+            if let reason = lane.message, reason == lane.unconfirmedNote {
+                lane.message = SimpleStatus.notCaughtUp(reason)
+                lane.unconfirmedNote = lane.message
                 return
             }
             guard problem == nil, let now = releases.first(where: { $0.id == release.id }),
                   Self.orderedSteps(now, phase: now.workflow?.default_phase).intake else { return }
-            message = SimpleStatus.caughtUp(message)
+            lane.message = SimpleStatus.caughtUp(lane.message)
         })
     }
 
@@ -2625,9 +2696,10 @@ struct SharedDeliveryView: View {
 
     /// 配信エンジンを通らない操作の結果を、その版の上に出す。
     private func report(_ text: String, release: SharedRelease) {
-        message = text
-        messageRelease = release.id
-        unconfirmedNote = text
+        let lane = lane(HandsFreeRun.app(of: release.id))
+        lane.message = text
+        lane.messageRelease = release.id
+        lane.unconfirmedNote = text
     }
 
     private func currentPhase(_ release: SharedRelease) -> String? {
@@ -2656,8 +2728,9 @@ struct SharedDeliveryView: View {
 
     /// 操作の結果の文も同じく、その版を見ているときだけ出す。別の版のビルドの失敗を、選び直した版の上に残さない。
     private var visibleMessage: String? {
-        guard let message, messageRelease == nil || messageRelease == selectedID else { return nil }
-        return message
+        if let message, messageRelease == nil || messageRelease == selectedID { return message }
+        // アプリを問わない操作（設定ファイルの読み込み、全体の再点検、一覧）の結果。
+        return lanes[WorkLane.shared]?.message ?? lanes[WorkLane.list]?.message
     }
 
     /// 終わった操作の1行は、その版を見ているときだけ出す。
@@ -2818,18 +2891,26 @@ struct SharedDeliveryView: View {
 
     private func startRun(_ run: HandsFreeRun) {
         ReleaseNotice.allow()
-        perform(run.arguments)
+        // ビルドはこのMacで1件ずつ。ほかのアプリが先にビルドしていても、止まらずに順番を待つ。
+        perform(run.arguments + ["--wait", "120"])
     }
 
     /// 追加した版が一覧に出たら選び、点検とビルドを始める。ストアには接続しない。
+    /// 続けて追加したアプリは、それぞれを始める。点検とビルドの順番は、配信エンジンが待ち合わせる。
     private func startRegistered() {
-        guard !busy, listLoad.failure == nil, let first = registered.first(where: { id in releases.contains { $0.id == id } }) else { return }
-        registered = []
+        guard listLoad.failure == nil else { return }
+        var apps = Set<String>()
+        let ready = registered.compactMap { id in releases.first { $0.id == id } }.filter { release in
+            let app = HandsFreeRun.app(of: release.id)
+            return WorkLane.canStart(app, working: working, everyApp: everyApp) && apps.insert(app).inserted
+        }
+        guard let last = ready.last else { return }
+        registered.removeAll { apps.contains(HandsFreeRun.app(of: $0)) }
         query = ""
         scopeFilter = "すべて"
-        selectedID = first
+        selectedID = last.id
         showList = false
-        if let release = selected { startRun(handsFree(release, toStore: false)) }
+        for release in ready { startRun(handsFree(release, toStore: false)) }
     }
 
     private var watchToggle: some View {
@@ -2870,7 +2951,7 @@ struct SharedDeliveryView: View {
     }
 
     private func selectNotice() {
-        guard let id = monitor.destination, !busy, !UnsavedInput.exists, listLoad.attempted,
+        guard let id = monitor.destination, lanes[WorkLane.list]?.busy != true, !UnsavedInput.exists, listLoad.attempted,
               listLoad.failure == nil else { return }
         monitor.destination = nil
         guard releases.contains(where: { $0.id == id }) else {
@@ -3630,7 +3711,7 @@ struct SharedDeliveryView: View {
         if DeveloperToolsInstallButton.applies(to: reason) { DeveloperToolsInstallButton() }
         Button("読み込みを再試行", systemImage: "arrow.clockwise") { perform(["list"]) }
             .buttonStyle(.borderedProminent).tint(.launchTowerFill)
-            .disabled(busy)
+            .disabled(lanes[WorkLane.list]?.busy == true)
             .launchTowerCheckID("list-retry")
     }
 
@@ -3638,7 +3719,7 @@ struct SharedDeliveryView: View {
     private func listFailed(_ reason: String) {
         listLoad.failed(reason)
         // 理由は上の知らせの欄（案件がないときは中央）に出す。操作の結果の文には重ねない。
-        message = nil
+        lane(WorkLane.list).message = nil
         listFailureNote = nil
     }
 
@@ -3652,12 +3733,14 @@ struct SharedDeliveryView: View {
     /// 結果の反映は今までの経路のまま行う。
     private func perform(_ arguments: [String], inlineReview: Bool, handoff: (code: String, key: String)? = nil,
                          onFinish: ((String?) -> Void)? = nil, settled: ((String?) -> Void)? = nil) {
-        if arguments == ["list"], !listQueue.request(whileBusy: busy) {
+        let key = WorkLane.key(arguments)
+        let lane = lane(key)
+        if key == WorkLane.list, !listQueue.request(whileBusy: lane.busy) {
             // 実行中に来た読み直し（追加したアプリの反映など）は捨てずに、終わった後に行う。
             return
         }
-        guard !busy else {
-            // 一覧の読み直し中などに押された操作は始めない。始めなかったことを、押した場所で必ず伝える。
+        guard WorkLane.canStart(key, working: working, everyApp: everyApp), arguments != ["prepare"] || working.subtracting([WorkLane.list]).isEmpty else {
+            // 同じアプリの作業中などに押された操作は始めない。始めなかったことを、押した場所で必ず伝える。
             let notStarted = Self.notStarted
             if let onFinish { onFinish("実行中の処理が終わってから保存してください。") }
             else if let settled { settled(notStarted) }
@@ -3665,26 +3748,30 @@ struct SharedDeliveryView: View {
             else if arguments[0] == "preflight" { preflightError = notStarted }
             else if arguments[0] == "intake" { intakeError = notStarted }
             else if arguments[0] == "record-rejection" { feedbackError = notStarted }
-            else if visibleMessage == nil {
-                messageRelease = nil
-                message = notStarted
-            } else if message?.contains(notStarted) != true {
+            else if lane.message == nil {
+                lane.messageRelease = nil
+                lane.message = notStarted
+            } else if lane.message?.contains(notStarted) != true {
                 // 始めなかったことを先に置く。シンプル表示は1行目だけを出すので、後ろに足すと見えない。
-                message = [notStarted, message].compactMap { $0 }.joined(separator: "\n")
+                lane.message = [notStarted, lane.message].compactMap { $0 }.joined(separator: "\n")
             }
             return
         }
-        busy = true
-        message = nil
-        unconfirmedNote = nil
-        buildLog = nil
+        lane.busy = true
+        lane.message = nil
+        lane.unconfirmedNote = nil
+        lane.buildLog = nil
         let control = LaunchTowerCallControl()
-        runningControl = control
-        cancelling = false
+        lane.runningControl = control
+        lane.cancelling = false
+        // アプリを問わない前の結果は、次の操作を始めたら下げる。
+        for other in [WorkLane.shared, WorkLane.list] where other != key { lanes[other]?.message = nil }
+        let deviceAlias = deviceAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+        let started = recordRevision
         var running = JourneyActivity(arguments: arguments)
-        activity = running
+        lane.activity = running
         // `go` はアプリ全体の操作。今見ている版がそのアプリのものなら、結果はその版の上に出す。
-        messageRelease = running.release
+        lane.messageRelease = running.release
             ?? (arguments[0] == "go" ? selectedID.flatMap { HandsFreeRun.app(of: $0) == arguments[1] ? $0 : nil } : nil)
         let checkingPreflight = arguments[0] == "preflight"
         let checkingPacket = arguments[0] == "approval-packet"
@@ -3697,7 +3784,7 @@ struct SharedDeliveryView: View {
             .appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
         let folder = workspace.path
         // 続けて行う作業（`go` と `resume`）は、どの部分が始まったかを途中で受け取り、シンプル表示の言葉にする。
-        stage = nil
+        lane.stage = nil
         let stages: AsyncStream<SimpleStatus.Stage>.Continuation?
         let onProgress: (@Sendable (String, String?) -> Void)?
         if ["go", "resume"].contains(arguments[0]) {
@@ -3705,7 +3792,7 @@ struct SharedDeliveryView: View {
             stages = feed
             onProgress = { name, release in _ = feed.yield(SimpleStatus.Stage(name: name, release: release)) }
             // 終わった操作の知らせが遅れて届いても、次の操作の表示にしない。
-            Task { for await note in notes where runningControl === control { stage = note } }
+            Task { for await note in notes where lane.runningControl === control { lane.stage = note } }
         } else {
             stages = nil
             onProgress = nil
@@ -3718,16 +3805,16 @@ struct SharedDeliveryView: View {
             var personTurn = false
             defer {
                 stages?.finish()
-                if cancelling && outcome == .failed {
+                if lane.cancelling && outcome == .failed {
                     let confirmed = "中止後は保存済みの記録だけを表示します。実行中だった工程の結果は未確認です。"
-                    message = [message, confirmed].compactMap { $0 }.joined(separator: " ")
+                    lane.message = [lane.message, confirmed].compactMap { $0 }.joined(separator: " ")
                     _ = listQueue.request(whileBusy: true)
                 }
-                stage = nil
+                lane.stage = nil
                 running.state = outcome
-                activity = arguments == ["list"] && outcome == .finished ? nil : running
+                lane.activity = arguments == ["list"] && outcome == .finished ? nil : running
                 // 時間のかかる作業は、ほかのアプリを見ている間に終わったら知らせる。本人が中止したときは出さない。
-                if !cancelling, !NSApp.isActive, ["go", "build"].contains(arguments[0]), arguments.count > 1 {
+                if !lane.cancelling, !NSApp.isActive, ["go", "build"].contains(arguments[0]), arguments.count > 1 {
                     // `go` はアプリ全体の操作。押したら、見ていたバージョン（なければそのアプリの先頭）へ移る。
                     let sameApp = releases.filter { HandsFreeRun.app(of: $0.id) == arguments[1] }
                     let target = running.release
@@ -3740,10 +3827,11 @@ struct SharedDeliveryView: View {
                                              version: one ? release?.version : nil, build: one ? release?.build : nil),
                         release: target)
                 }
-                runningControl = nil
-                cancelling = false
-                busy = false
-                if listQueue.take() { reloadQueuedList() }
+                lane.runningControl = nil
+                lane.cancelling = false
+                lane.busy = false
+                if key != WorkLane.list { recordRevision &+= 1 }
+                if lanes[WorkLane.list]?.busy != true, listQueue.take() { reloadQueuedList() }
             }
             do {
                 let first: Data
@@ -3784,6 +3872,8 @@ struct SharedDeliveryView: View {
                     return
                 }
                 if checkingPreflight {
+                    // 閉じて別の版で開き直した後に届いた結果は、その版の結果として見せない。
+                    guard preflightID == arguments[1] else { return }
                     preflightError = decoded.error
                     if let result = decoded.preflight { preflightReport = result }
                     return
@@ -3792,7 +3882,7 @@ struct SharedDeliveryView: View {
                     guard simple, let selectedID, selectedID == arguments[1] else { return }
                     if let error = decoded.error {
                         review = nil
-                        message = error
+                        lane.message = error
                         return
                     }
                     if checkingPacket, let packet = decoded.approval_packet,
@@ -3809,13 +3899,14 @@ struct SharedDeliveryView: View {
                           Set(current.local.sections.map(\.id)).isSubset(of: Set(approval.packet.sections.map(\.id))) else {
                         review = nil
                         outcome = .failed
-                        message = DeliveryCommandText.sendingResult("submit", state: decoded.state) ?? Approval.unreadable
+                        lane.message = DeliveryCommandText.sendingResult("submit", state: decoded.state) ?? Approval.unreadable
                         return
                     }
                     review?.confirmation = approval
                     return
                 }
                 if checkingPacket {
+                    guard packetID == arguments[1] else { return }
                     approveAutoPublication = false
                     let apple = releases.first { $0.id == packetID }?.apple_screen
                     guard decoded.error == nil, let report = decoded.approval_packet,
@@ -3828,14 +3919,14 @@ struct SharedDeliveryView: View {
                     packetReport = report
                     return
                 }
-                buildLog = decoded.build_stop?.log ?? decoded.go?.log ?? decoded.resume?.progress?.compactMap(\.log).first
+                lane.buildLog = decoded.build_stop?.log ?? decoded.go?.log ?? decoded.resume?.progress?.compactMap(\.log).first
                 if arguments[0] == "resume" {
-                    message = decoded.error ?? decoded.resume?.local_issue ?? decoded.resume?.message
+                    lane.message = decoded.error ?? decoded.resume?.local_issue ?? decoded.resume?.message
                         ?? decoded.resume?.progress?.compactMap(\.message).first
                     // 応答にエラーがなくても、確かめられなかった結果は済んだように見せない（シンプル表示で橙の理由にする）。
                     if decoded.error == nil, let resumed = decoded.resume,
                        SimpleStatus.resumeFailed(localIssue: resumed.local_issue, outcomes: (resumed.progress ?? []).map(\.outcome)) {
-                        unconfirmedNote = message
+                        lane.unconfirmedNote = lane.message
                     }
                     let target = arguments.dropFirst().first
                     if let result = decoded.resume, result.id == target, result.workflow != nil { apply(result) }
@@ -3848,7 +3939,7 @@ struct SharedDeliveryView: View {
                         settled(problem)
                     } else if let settled {
                         let response = decoded.resume
-                        let alias = deviceAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let alias = deviceAlias
                         let row = response?.progress?.first { $0.check == "device" && $0.device == alias }
                         let latest = response?.readbacks?.history.first {
                             $0.kind == "device" && $0.subject == alias && $0.release_id == target
@@ -3858,7 +3949,7 @@ struct SharedDeliveryView: View {
                             requested: alias, returned: verified ? row?.device : nil, outcome: row?.outcome,
                             detail: latest?.message)
                         if problem != nil { outcome = .failed }
-                        message = problem ?? "端末のバージョンとビルドが一致しました。"
+                        lane.message = problem ?? "端末のバージョンとビルドが一致しました。"
                         settled(problem)
                     }
                     return
@@ -3876,9 +3967,10 @@ struct SharedDeliveryView: View {
                                 releases[index].workflow?.default_phase = "test"
                             }
                         }
-                        // 打ち上げ状態も保存後の内容に合わせる（対象1案件のみ取得）。
+                        // 打ち上げ状態も保存後の内容に合わせる（対象1案件のみ取得）。待つ間に一覧が入れ替わるので、位置は取り直す。
                         if let data = try? await Task.detached(operation: { try Self.call(script, folder, ["status", arguments[1]]) }).value,
-                           let updated = try? JSONDecoder().decode(SharedRelease.self, from: data) {
+                           let updated = try? JSONDecoder().decode(SharedRelease.self, from: data),
+                           let index = releases.firstIndex(where: { $0.id == arguments[1] }) {
                             releases[index].workflow?.flight = updated.workflow?.flight
                             releases[index].workflow?.journey = updated.workflow?.journey
                             if let phase = updated.workflow?.default_phase { releases[index].workflow?.default_phase = phase }
@@ -3890,7 +3982,7 @@ struct SharedDeliveryView: View {
                     }
                     return
                 }
-                message = decoded.error ?? decoded.migrationError ?? decoded.ledger_warning
+                lane.message = decoded.error ?? decoded.migrationError ?? decoded.ledger_warning
                 var recordProblem: String?
                 if arguments.first == "start", arguments.contains("--missing"), decoded.error == nil {
                     guard let report = try? JSONDecoder().decode(MissingQuestionsResponse.self, from: first).start_missing,
@@ -3898,49 +3990,54 @@ struct SharedDeliveryView: View {
                     if added.isEmpty {
                         outcome = .notRun
                         recordProblem = "保存済みの回答は変更していません。「共通の回答・申告を編集」で確認できます。"
-                        message = recordProblem
+                        lane.message = recordProblem
                     }
                 } else if arguments.first == "record-readback", arguments.dropFirst(2).first == "running_app", decoded.error == nil {
                     let latest = decoded.readbacks?.history.first
-                    let alias = deviceAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let alias = deviceAlias
                     let valid = latest?.kind == "running_app" && latest?.release_id == arguments[1]
                     recordProblem = SimpleStatus.deviceProblem(requested: alias, returned: valid ? latest?.subject : nil,
                                                                outcome: latest?.outcome, detail: nil)
                     if recordProblem != nil { outcome = .failed }
-                    message = recordProblem ?? "アプリ内の表示と対象のビルドが一致しました。"
+                    lane.message = recordProblem ?? "アプリ内の表示と対象のビルドが一致しました。"
                 } else if arguments.first == "review-finding", decoded.error == nil {
                     guard decoded.id == arguments[1], decoded.checks != nil else { throw EngineFailure.unreadable }
-                    message = "指摘の確認結果を記録しました。"
+                    lane.message = "指摘の確認結果を記録しました。"
                 } else if arguments.first == "update", decoded.error == nil {
                     guard decoded.update?.id != nil else { throw EngineFailure.unreadable }
-                    message = "次のバージョンを追加しました。点検の結果と、まだ答えていない質問を確かめてください。"
+                    lane.message = "次のバージョンを追加しました。点検の結果と、まだ答えていない質問を確かめてください。"
                 } else if arguments.first == "apple-screen" && decoded.error == nil {
                     let scopes = releases.first { $0.id == arguments[1] }?.apple_screen?.scopes
                     guard DeliveryCommandText.screenApprovalRecorded(arguments, response: first, scopes: scopes) else {
                         throw EngineFailure.unreadable
                     }
-                    message = arguments.contains("--withdraw") ? "承認を取り消しました。" : "画面提出の承認を保存しました。ストアへは送信していません。"
+                    lane.message = arguments.contains("--withdraw") ? "承認を取り消しました。" : "画面提出の承認を保存しました。ストアへは送信していません。"
                 } else if decoded.state == "approval_saved", decoded.error == nil {
                     guard arguments.count == 4, ["submit", "publish"].contains(arguments[0]),
                           arguments[2] == "--save-approval", decoded.confirmation == arguments[3] else {
                         throw EngineFailure.unreadable
                     }
-                    message = DeliveryCommandText.approvalSaved(arguments[0])
+                    lane.message = DeliveryCommandText.approvalSaved(arguments[0])
                 } else if decoded.error == nil,
                           decoded.state == "confirmation_required" || decoded.state == "approval_changed" {
                     guard let digest = decoded.confirmation,
                           let checked = Approval(arguments: arguments, digest: digest, response: first,
                                                  changed: decoded.state == "approval_changed") else {
-                        pending = nil
+                        if laneKey == key { pending = nil }
                         throw EngineFailure.unreadable
                     }
+                    // 待つ間にほかのアプリへ移っていたら、そのアプリの上に確認票を重ねない。押し直すと開く。
+                    guard selectedID == arguments[1], pending == nil else {
+                        lane.message = "確認票の準備ができました。もう一度押すと開きます。まだ何も送っていません。"
+                        return
+                    }
                     if decoded.state == "approval_changed" {
-                        message = decoded.message ?? "承認後に配信内容が変わりました。確認票を見直してください。"
+                        lane.message = decoded.message ?? "承認後に配信内容が変わりました。確認票を見直してください。"
                     }
                     pending = checked
                 } else if previewingApproval || DeliveryCommandText.sends(arguments), decoded.error == nil,
                           DeliveryCommandText.sendingResult(arguments[0], state: decoded.state) == nil {
-                    pending = nil
+                    if laneKey == key { pending = nil }
                     throw EngineFailure.unreadable
                 } else if arguments.first == "record-store-state", decoded.error == nil,
                           arguments.dropFirst(2).first == "managed_publishing" {
@@ -3951,20 +4048,20 @@ struct SharedDeliveryView: View {
                           let value = arguments.dropFirst(index + 1).first, recorded["value"] as? String == value else {
                         throw EngineFailure.unreadable
                     }
-                    message = "「公開の管理」が" + (value == "on" ? "オン" : "オフ") + "だったことを記録しました。ストアの設定は変えていません。"
+                    lane.message = "「公開の管理」が" + (value == "on" ? "オン" : "オフ") + "だったことを記録しました。ストアの設定は変えていません。"
                 } else if let report = decoded.go {
                     for row in report.releases ?? [] { reports[row.id] = row }
                     stopped = (report.releases ?? []).contains { !$0.reasons.isEmpty }
                     personTurn = (report.left?["person"] ?? []).contains { $0.optional != true }
                     // 文は、操作を始めたときに見ていた版の上に出す。名前を省くかどうかも、その版で決める
                     // （実行中に別の版へ切り替えても、別の版の結果が名前なしで出ない）。
-                    message = report.summary(viewing: messageRelease, name: { releaseName($0) })
+                    lane.message = report.summary(viewing: lane.messageRelease, name: { releaseName($0) })
                 } else if arguments[0] == "verify-publication" {
-                    message = decoded.error ?? decoded.message
+                    lane.message = decoded.error ?? decoded.message
                 } else if ["store-status", "review-draft", "draft", "upload-build"].contains(arguments[0]) ||
                             (["submit", "publish"].contains(arguments[0]) && decoded.error == nil) {
                     // 応答の中身（JSON）は画面に出さない。知らない形のときだけ、結果を確かめる場所を伝える。
-                    message = decoded.error ?? DeliveryCommandText.sendingResult(arguments[0], state: decoded.state)
+                    lane.message = decoded.error ?? DeliveryCommandText.sendingResult(arguments[0], state: decoded.state)
                         ?? (arguments.contains("--withdraw-approval")
                             ? DeliveryCommandText.approvalWithdrawn(arguments[0], state: decoded.state) : nil)
                         ?? DeliveryCommandText.storeResult(arguments[0], response: first)
@@ -3974,9 +4071,9 @@ struct SharedDeliveryView: View {
                     if let check = decoded.checks?.first(where: { $0.name == handoff.code }),
                        ["pass", "blocked"].contains(check.state) {
                         handoffData = handoffs.saving(.checked, for: handoff.key)
-                        message = check.state == "pass" ? "このバージョンの再点検に合格しました。" : "再点検で指摘が残りました。"
+                        lane.message = check.state == "pass" ? "このバージョンの再点検に合格しました。" : "再点検で指摘が残りました。"
                     } else {
-                        message = "このバージョンの再点検の結果を確認できませんでした。"
+                        lane.message = "このバージョンの再点検の結果を確認できませんでした。"
                     }
                 }
                 let directReleaseCommands: Set<String> = [
@@ -3991,10 +4088,7 @@ struct SharedDeliveryView: View {
                 if arguments[0] == "list" {
                     // 応答が途切れたなどで一覧がないときは、いまの表示を消さない。
                     if decoded.error == nil, let fresh = decoded.releases {
-                        releases = fresh
-                        startDrafts = decoded.start_drafts ?? []
-                        listLoad.succeeded()
-                        listedStamp = WorkspaceDatabaseStamp.read(workspace: workspace)
+                        show(ListSnapshot(releases: fresh, startDrafts: decoded.start_drafts ?? []), readFrom: started)
                     } else {
                         listFailed(decoded.error
                             ?? LaunchTowerBridge.unknownOutcomeMessage(.unreadable, arguments: arguments))
@@ -4017,17 +4111,15 @@ struct SharedDeliveryView: View {
                     // 読み直した記録で分かるときだけ、ストアに届いたかを添える。
                     if let failure = decoded.error, DeliveryCommandText.sends(arguments), let rows = updated.operations {
                         let now = rows.first { $0.action == arguments[0] }
-                        message = [failure, DeliveryCommandText.failedSending(arguments[0], recorded: now?.id == sent ? nil : now?.state)]
+                        lane.message = [failure, DeliveryCommandText.failedSending(arguments[0], recorded: now?.id == sent ? nil : now?.state)]
                             .compactMap { $0 }.joined(separator: " ")
                     }
                 } else {
                     // 1件の読み直しができなかったときも、全件の読み直しで表示を実際の状態に合わせる。
+                    let before = recordRevision
                     switch await Self.readList(script, folder) {
                     case .success(let fresh):
-                        releases = fresh.releases
-                        startDrafts = fresh.startDrafts
-                        listLoad.succeeded()
-                        listedStamp = WorkspaceDatabaseStamp.read(workspace: workspace)
+                        show(fresh, readFrom: before)
                     case .failure(let failure):
                         // 操作そのものは終わっている。一覧だけ古いままかもしれないことは、上の知らせの欄だけで伝える。
                         listLoad.failed(failure.reason, afterWork: true)
@@ -4043,24 +4135,24 @@ struct SharedDeliveryView: View {
                         openIntake(intake, release: release)
                     }
                 } else if arguments[0] == "update", decoded.error == nil, let id = decoded.update?.id,
-                          releases.contains(where: { $0.id == id }) {
+                          releases.contains(where: { $0.id == id }), laneKey == key {
                     // 追加した次のバージョンへ移る。ビルドまでは始めない（番号だけ先に決めることがある）。
                     query = ""
                     scopeFilter = "すべて"
                     selectedID = id
                     showList = false
-                    messageRelease = id
+                    lane.messageRelease = id
                 } else if selectedID == nil || !releases.contains(where: { $0.id == selectedID }) {
                     restoreSelection()
                 }
                 if savingIntake {
-                    message = decoded.resume?.local_issue ?? decoded.resume?.progress?.compactMap(\.message).first
-                    editingIntake = nil
+                    lane.message = decoded.resume?.local_issue ?? decoded.resume?.progress?.compactMap(\.message).first
+                    if editingIntake?.intake.id == arguments[1] { editingIntake = nil }
                 }
                 settled?(decoded.error ?? recordProblem)
             } catch let failure {
                 outcome = .failed
-                if ["submit", "publish", "apple-screen"].contains(arguments[0]) { pending = nil }
+                if ["submit", "publish", "apple-screen"].contains(arguments[0]), laneKey == key { pending = nil }
                 // 起動できなかった（実行していない）のか、動いたが応答を読めなかった（結果が分からない）のかを分けて伝える。
                 let error: String
                 if (failure as? EngineFailure) == .launch {
@@ -4072,8 +4164,8 @@ struct SharedDeliveryView: View {
                         ?? LaunchTowerBridge.unknownOutcomeMessage(.unreadable, arguments: arguments)
                 }
                 if inlineReview {
-                    review = nil
-                    message = error
+                    if review?.releaseID == arguments[1] { review = nil }
+                    lane.message = error
                 } else if arguments[0] == "record-rejection" {
                     feedbackError = error
                 } else if savingIntake {
@@ -4087,7 +4179,7 @@ struct SharedDeliveryView: View {
                 } else if arguments == ["list"] {
                     listFailed(error)
                 } else {
-                    message = error
+                    lane.message = error
                 }
                 settled?(error)
             }
@@ -4096,38 +4188,51 @@ struct SharedDeliveryView: View {
 
     /// シートに出した保存の失敗を、閉じた後の画面にもう一度出さない。
     private func shownInSheet(_ error: String) {
-        if message == error { message = nil }
+        for lane in lanes.values where lane.message == error { lane.message = nil }
     }
 
     private enum EngineFailure: Error {
         case launch, unreadable
     }
 
+    /// 読めた一覧を出す。読んでいる間に記録が変わっていたら、古い内容で上書きせずに読み直す。
+    private func show(_ fresh: ListSnapshot, readFrom revision: Int) {
+        if revision == recordRevision || releases.isEmpty || staleReads >= 3 {
+            releases = fresh.releases
+            startDrafts = fresh.startDrafts
+            listedStamp = WorkspaceDatabaseStamp.read(workspace: workspace)
+        }
+        // 作業が続けて終わる間も、いつまでも読み直さずに、読めた内容を出す。
+        staleReads = revision == recordRevision ? 0 : staleReads + 1
+        if revision != recordRevision { _ = listQueue.request(whileBusy: true) }
+        listLoad.succeeded()
+        listRevision &+= 1
+    }
+
     /// 実行中に予約された一覧の読み直しと、画面を閉じた後などの自動の読み直し。
     /// 直前の操作の結果（メッセージ、ビルドのログのボタン、直前の操作の1行）は消さない。
     private func reloadQueuedList() {
-        guard !busy else {
+        let lane = lane(WorkLane.list)
+        guard !lane.busy else {
             _ = listQueue.request(whileBusy: true)
             return
         }
-        busy = true
+        lane.busy = true
         let script = Bundle.main.resourceURL?
             .appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
         let folder = workspace.path
+        let revision = recordRevision
         Task {
             defer {
-                busy = false
+                lane.busy = false
                 if listQueue.take() { reloadQueuedList() }
             }
             switch await Self.readList(script, folder) {
             case .success(let fresh):
-                releases = fresh.releases
-                startDrafts = fresh.startDrafts
-                listLoad.succeeded()
+                show(fresh, readFrom: revision)
                 // 読み直せたので、読めなかったときの文だけを消す。操作の結果の文は残す。
-                if let listFailureNote, message == listFailureNote { message = nil }
+                if let listFailureNote, lane.message == listFailureNote { lane.message = nil }
                 listFailureNote = nil
-                listedStamp = WorkspaceDatabaseStamp.read(workspace: workspace)
                 if selectedID == nil || !releases.contains(where: { $0.id == selectedID }) {
                     restoreSelection()
                 }

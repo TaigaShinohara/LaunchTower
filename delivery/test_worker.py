@@ -190,7 +190,7 @@ class InProcessWorkerTests(unittest.TestCase):
         chosen = re.search(r"task = next\(.*?\), None\)", inspect.getsource(launchtower.resume_release), re.S).group(0)
         tasks = {code for group in re.findall(r'item\["code"\] (?:in \{([^}]+)\}|== ("[a-z_]+"))', chosen)
                  for code in re.findall(r'"([a-z_]+)"', "".join(group))}
-        self.assertEqual(named, {"source", "update_diff", "release_checks", "store", "device", "build", "build_wait", "memory_wait", "approval"})
+        self.assertEqual(named, {"source", "update_diff", "release_checks", "store", "device", "build", "audit_wait", "build_wait", "memory_wait", "approval"})
         self.assertEqual(audits, {"source", "build_preflight", "metadata"})
         self.assertEqual(len(tasks), 8)
         self.assertEqual(named | audits | tasks, set(launchtower.STAGES))
@@ -416,7 +416,7 @@ class ResidentWorkerProcessTests(unittest.TestCase):
                 time.sleep(0.05)
             child = int(mark.read_text())
             process.send_signal(signal.SIGTERM)
-            time.sleep(0.3)
+            time.sleep(0.05)  # inside the clean-up (about 0.25 s); later it can land after the answer, while the process ends
             process.send_signal(signal.SIGTERM)  # the app asks twice; the second must not cut the clean-up short
             answer = json.loads(self.read_line(process))
             process.stdin.close()

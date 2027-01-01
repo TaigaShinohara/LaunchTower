@@ -12,6 +12,7 @@ struct DeliveryCommandTextChecks {
         checkApprovalResponses()
         checkStartGuideAnswers()
         checkListReloadQueue()
+        checkWorkLanes()
         try checkWorkspaceDatabaseStamp()
         checkListLoadState()
         checkScreenshotRoute()
@@ -177,6 +178,23 @@ struct DeliveryCommandTextChecks {
         expect(!queue.request(whileBusy: true), "reload: queued again while busy")
         expect(queue.take(), "reload: the queued reload runs after the work")
         expect(!queue.take(), "reload: two requests become one reload")
+    }
+
+    /// 違うアプリの作業は同時に進め、同じアプリの作業は1件ずつにする。
+    static func checkWorkLanes() {
+        let a = "a/ios/1.0/1/production"
+        for arguments in [["go", "a", "--wait", "120"], ["resume", a, "--store"], ["submit", a, "--approve", "x"],
+                          ["start", "--app", "a", "--missing"]] {
+            expect(WorkLane.key(arguments) == "a", "lane: \(arguments[0]) belongs to its app")
+        }
+        for arguments in [["prepare"], ["register", "/tmp/a/profile.json"], ["release", "/tmp/a/r.json"]] {
+            expect(WorkLane.key(arguments) == WorkLane.shared, "lane: \(arguments[0]) names no app")
+        }
+        expect(WorkLane.key(["list"]) == WorkLane.list, "lane: reading the list")
+        expect(!WorkLane.canStart("a", working: ["a"], everyApp: false), "lane: one at a time for one app")
+        expect(WorkLane.canStart("b", working: ["a", WorkLane.list, WorkLane.shared], everyApp: false), "lane: another app goes on")
+        expect(!WorkLane.canStart("b", working: [WorkLane.shared], everyApp: true), "lane: checking every app again holds them all")
+        expect(WorkLane.canStart(WorkLane.list, working: ["a", WorkLane.shared], everyApp: true), "lane: the list can always be read")
     }
 
     /// 画面の外（CLI）で記録が変わったら、アプリに戻ったときに一覧を読み直す。
@@ -568,7 +586,7 @@ struct DeliveryCommandTextChecks {
         expect(!view.contains("String(decoding: first, as: UTF8.self)") && view.contains("DeliveryCommandText.storeResult(arguments[0], response: first)"),
                "screen: a store answer is never shown as JSON")
         expect(view.contains("DeliveryCommandText.approvalSaved(arguments[0])"), "screen: saving an approval says when it is used")
-        expect(view.contains("report.summary(viewing: messageRelease, name:") && !view.contains("report.summary(viewing: selectedID"),
+        expect(view.contains("report.summary(viewing: lane.messageRelease, name:") && !view.contains("report.summary(viewing: selectedID"),
                "screen: a run's result omits the name only of the version it is shown on")
         expect(view.contains("storedApproval = confirmation(release, action: \"submit\", withdraw: true)")
                && view.contains("storedApproval = confirmation(release, action: \"publish\", withdraw: true)")
@@ -598,28 +616,33 @@ struct DeliveryCommandTextChecks {
         expect(!view.contains("配信エンジンを読み込めませんでした"), "screen: launch and unreadable answers are told apart")
         expect(view.contains("case .unavailable(let reason):") && view.contains("読み込みを再試行"),
                "screen: a list that could not be read offers a retry instead of the empty pad")
-        expect(view.contains("listQueue.request(whileBusy: busy)") && view.contains("listQueue.take()"),
+        expect(view.contains("listQueue.request(whileBusy: lane.busy)") && view.contains("listQueue.take()"),
                "screen: a list reload during work is queued")
         expect(view.contains("control: control") && view.contains("runningControl?.cancel()"), "screen: work can be cancelled")
         // 一覧の読み直し中に押された操作は、無言で捨てない。確定のボタンは押せなくして、シートを閉じない。
-        if let from = view.range(of: "        guard !busy else {\n            // 一覧の読み直し中などに押された操作は始めない。"),
-           let to = view.range(of: "\n        busy = true\n", range: from.upperBound..<view.endIndex) {
+        if let from = view.range(of: "            // 同じアプリの作業中などに押された操作は始めない。"),
+           let to = view.range(of: "\n        lane.busy = true\n", range: from.upperBound..<view.endIndex) {
             let dropped = String(view[from.lowerBound..<to.lowerBound])
-            expect(dropped.contains("message = notStarted") && dropped.contains("settled(notStarted)")
+            expect(dropped.contains("lane.message = notStarted") && dropped.contains("settled(notStarted)")
                    && dropped.contains("packetError = notStarted") && dropped.contains("return"),
                    "screen: a press that was not started says so where it was pressed")
-            expect(dropped.contains("message = [notStarted, message]") && !dropped.contains("[message, notStarted]"),
+            expect(dropped.contains("lane.message = [notStarted, lane.message]") && !dropped.contains("[lane.message, notStarted]"),
                    "screen: 'not started' comes first, because the simple view shows only the first line")
         } else {
             expect(false, "screen: a press while busy has one place that answers it")
         }
+        // 待つ間にほかのアプリへ移っていたら、承認の画面を別のアプリの上に重ねない。
+        expect(view.contains("guard selectedID == arguments[1], pending == nil else {"),
+               "screen: an approval opens only over the version it is for")
+        expect(view.contains("guard preflightID == arguments[1] else { return }") && view.contains("guard packetID == arguments[1] else { return }"),
+               "screen: a late answer is not shown in a sheet that was opened for another version")
         expect(!view.contains("staleListNotes") && view.contains("listLoad.failed(failure.reason, afterWork: true)")
                && view.contains("let stale: String? = releases.isEmpty ? nil : listLoad.staleNotice"),
                "screen: a list that could not be read again is said in the notice bar only, not in the result as well")
         expect(view.contains("savingEvidence = true\n        perform(arguments, inlineReview: false, settled: { error in\n            savingEvidence = false")
                && view.contains("CancelEditingButton(dirty: dirty) { evidenceTarget = nil }\n                    .disabled(savingEvidence)"),
                "screen: the record sheet cannot be closed while its save is running, so a refusal has a place to be shown")
-        expect(view.contains("stop: runningControl == nil ? nil : {\n                                cancelling = true\n                                runningControl?.cancel()")
+        expect(view.contains("stop: runningControl == nil ? nil : {\n                                cancelRunning()")
                && view.contains("Button(stopping ? \"中止しています…\" : \"中止\") { stop() }"),
                "screen: adding the next version can be stopped from its own sheet")
         expect(view.contains("if !finished, !handsFree(release, toStore: false).targets.isEmpty {"),
@@ -662,7 +685,7 @@ struct DeliveryCommandTextChecks {
                "screen: the next version is selected from the engine's answer, without starting a build")
         expect(view.contains("RunNotice.title(command: arguments[0], failed: outcome == .failed || stopped, mine: personTurn)")
                && !view.contains("自動作業が終了しました"), "screen: the finish notice names the result and the app")
-        expect(view.contains("StartGuidePane(workspace: workspace, processing: busy, opening: startOpening) { added in\n                registered = added\n                reloadQueuedList()")
+        expect(view.contains("StartGuidePane(workspace: workspace, processing: sharedBusy, opening: startOpening) { added in\n                registered += added.filter { !registered.contains($0) }\n                reloadQueuedList()")
                && view.contains("startDrafts = fresh.startDrafts"),
                "screen: closing a sheet reloads the list, drafts included, without clearing the last result")
 

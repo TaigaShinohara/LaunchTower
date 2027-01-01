@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Shared local Launch Tower workflow for the CLI and the macOS app."""
 import argparse
+import functools
 import json
 import os
 import re
@@ -11,12 +12,13 @@ import stat
 import subprocess
 import sys
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
 import appleauth
 import apple_screen
+import claims
 import envnames
 import ledger_backup
 from assets import EMPTY_PACK, inspect_images
@@ -169,7 +171,7 @@ def dropped_by(old, new):
 LISTENER = None
 # The parts `announce` names. The Mac app has a short working word for each (`SimpleStatus.stageTitle`); a name it does not
 # know keeps the word of the whole command, so a new one works before it has words.
-STAGES = ("update_diff", "release_checks", "store", "device", "build_wait", "memory_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
+STAGES = ("update_diff", "audit_wait", "release_checks", "store", "device", "build_wait", "memory_wait", "build", "source", "build_preflight", "metadata", "qa", "registered_qa",
           "local_draft", "publication", "upload_build", "apple_draft", "review_draft", "play_edit", "approval")
 
 
@@ -616,6 +618,41 @@ def name_ids(db, args):
                                        getattr(args, "name_field", None) or "bundle", typed)}
 
 
+@contextmanager
+def patient_lock(path, seconds=15):
+    """`lock`, for work that is over in a moment: wait for the other one instead of refusing at once."""
+    end = time.monotonic() + seconds
+    while True:
+        busy = ValueError("同じ操作が実行中です。状態を再表示してください。")
+        held = lock(path, busy)
+        try:
+            held.__enter__()
+            break
+        except ValueError as exc:
+            if exc is not busy or time.monotonic() >= end:
+                raise
+        time.sleep(0.1)
+    try:
+        yield
+    finally:
+        held.__exit__(None, None, None)
+
+
+def refuse_unnamed_draft(active, archive, answers, args):
+    """Two agents that add two apps share the draft in use. A command line answer that does not say its folder could land
+    on the other app, so it is refused while another registration is open. The Mac app sends the revision it showed."""
+    if (getattr(args, "screen", False) or getattr(args, "revision", None) is not None or "repo" in answers
+            or getattr(args, "resume_draft", None) is not None or getattr(args, "new_draft", False)
+            or getattr(args, "proposal_token", None) is not None or getattr(args, "confirm_files", None) is not None):
+        return
+    saves = (answers or args.finish or args.register or getattr(args, "adopt_proposal", False)
+             or getattr(args, "accept_defaults", False) or getattr(args, "app_id", None) is not None)
+    others = [item for item in archive.values() if not item.get("registered") and item.get("answers", {}).get("repo")]
+    if saves and others and active and not active.get("registered") and active.get("answers", {}).get("repo"):
+        raise ValueError("追加の途中のアプリが複数あります。別のアプリに答えを入れないように、--answers-json に repo（アプリのフォルダ）を"
+                         f"含めて、もう一度実行してください。いま開いているのは {active['answers']['repo']} です。")
+
+
 def start_session(folder, db, args):
     screen = getattr(args, "screen", False)
     active = saved_setting(db, guide.DRAFT_ID)
@@ -645,6 +682,7 @@ def start_session(folder, db, args):
         raise ValueError("回答をJSONオブジェクトで指定してください。") from None
     if not isinstance(answers, dict):
         raise ValueError("回答をJSONオブジェクトで指定してください。")
+    refuse_unnamed_draft(active, archive, answers, args)
     old_repo = draft["answers"].get("repo")
     if ("repo" in answers and old_repo not in (None, guide.PENDING)
             and (new_repo := guide.clean("repo", answers["repo"], draft["answers"])) != old_repo):
@@ -2480,6 +2518,17 @@ def review_finding(db, profile, release, args):
     return snapshot(db, profile, release)[0]
 
 
+def audit_in_turn(check):
+    """Only a few heavy checks run on this Mac at once, whichever app, worker or agent session asked for them."""
+    @functools.wraps(check)
+    def turn(db, profile, release, *rest):
+        with claims.audit_turn(lambda: announce("audit_wait", release)) as waited:
+            if waited:
+                announce({"audit_source": "source"}.get(check.__name__, "build_preflight"), release)
+            return check(db, profile, release, *rest)
+    return turn
+
+
 def audit(db, profile, release, folder=None):
     target = profile["targets"][release["platform"]]
     state, keys = snapshot(db, profile, release, audit_inputs=True)
@@ -2491,6 +2540,7 @@ def audit(db, profile, release, folder=None):
         audit_metadata(db, release, target, keys["metadata"])
 
 
+@audit_in_turn
 def audit_build_preflight(db, profile, release, target, key, folder=None):
     try:
         check_only = {key: target.get(key) for key in ("build_method", "preflight")}
@@ -2521,6 +2571,8 @@ def audit_build_preflight(db, profile, release, target, key, folder=None):
         message = f"登録された事前検査を実行できません（{exc.strerror or type(exc).__name__}）。コマンドと実行権限を確認してください。"
     record(db, release, "build_preflight", key, outcome, {"message": message})
 
+
+@audit_in_turn
 def audit_source(db, profile, release, target, artifact, key):
     command = ["bash", str(ROOT / "agent-os/hooks/launchtower-guard.sh"), profile["repo"], "--platform", release["platform"]]
     sdk_evidence = {}
@@ -3920,15 +3972,40 @@ def import_qa(db, profile, release, path):
     return snapshot(db, profile, release)[0]
 
 
+def run_claim(db, args):
+    action = args.claim_action
+    if action == "list":
+        return claims.listing()
+    if action == "take":
+        if args.token:
+            return claims.take(None, None, None, None, None, token=args.token, person_present=args.person_present)
+        if not args.id:
+            raise ValueError("対象バージョンのIDを指定してください。一覧は `list` で見られます。")
+        release = fetch(db, "releases", args.id)
+        return claims.take(release, fetch(db, "profiles", release["app"]), args.use, args.by, args.purpose,
+                           writes=args.writes, person_present=args.person_present)
+    if action == "check":
+        return claims.check(args.token, {"bundle": args.seen_bundle, "store_id": args.seen_store_id,
+                                         "version": args.seen_version, "build": args.seen_build})
+    if action == "release":
+        return claims.release(args.token)
+    if action == "clear":
+        return claims.clear(args.claim_id, args.checked)
+    return claims.pause(action == "pause")
+
+
 def execute(folder, db, args, *, already_locked=False):
     command = args.command
+    if command == "claim":
+        return {"claim": run_claim(db, args)}
     if command == "start" and (getattr(args, "app", None) or getattr(args, "missing", False) or
                                getattr(args, "review_declarations", False) or getattr(args, "confirm_declarations", None) is not None):
         return start_missing(folder, db, args)
     if command == "start" and getattr(args, "name_ids", None):
         return name_ids(db, args)
     if command == "start":
-        with lock(folder / ".start.lock"):
+        # Another app may be added at the same moment (the Mac app, a second agent session): each step is short, so wait.
+        with patient_lock(folder / ".start.lock"):
             return start_session(folder, db, args)
     if command == "go":
         return go(folder, db, args)
@@ -3951,11 +4028,13 @@ def execute(folder, db, args, *, already_locked=False):
             return {"device_capture": record_capture(folder, db, args)}
         if args.device_action == "import":
             return {"device_capture": import_capture(db, args)}
+        turn = claims.device(args.device, getattr(args, "claim", None))
         if android:
             android_capture.refuse_ios_options(args.relaunch, args.locale,
                                                require_system_language=getattr(args, "require_system_language", False),
                                                open_url=getattr(args, "open_url", None), open_wait=getattr(args, "open_wait", None))
-            return {"device_capture": android_capture.shot(args.device, args.out, args.app, folder, ROOT, allow_physical=args.allow_physical,
+            with turn:
+                return {"device_capture": android_capture.shot(args.device, args.out, args.app, folder, ROOT, allow_physical=args.allow_physical,
                                                            language=args.language, recreate=args.recreate, wait=args.wait,
                                                            clean_status_bar=args.clean_status_bar,
                                                            drop_alpha=getattr(args, "drop_alpha", False))}
@@ -3964,7 +4043,8 @@ def execute(folder, db, args, *, already_locked=False):
         if getattr(args, "drop_alpha", False):
             raise ValueError("--drop-alpha は、--platform android のときだけ指定できます。iOSの画像は、`device-capture import` が"
                              "素材パックへ入れるときにアルファチャンネルを外します（全画素が不透明なときだけ）。")
-        return {"device_capture": device_capture.shot(args.device, args.out, args.app, args.clean_status_bar, folder, ROOT, language=args.language, relaunch=args.relaunch, locale=args.locale, wait=args.wait, require_system_language=getattr(args, "require_system_language", False), open_url=getattr(args, "open_url", None), open_wait=getattr(args, "open_wait", None))}
+        with turn:
+            return {"device_capture": device_capture.shot(args.device, args.out, args.app, args.clean_status_bar, folder, ROOT, language=args.language, relaunch=args.relaunch, locale=args.locale, wait=args.wait, require_system_language=getattr(args, "require_system_language", False), open_url=getattr(args, "open_url", None), open_wait=getattr(args, "open_wait", None))}
     if command == "screenshot-compose":
         release = fetch(db, "releases", args.id)
         target = fetch(db, "profiles", release["app"])["targets"][release["platform"]]
@@ -4773,6 +4853,9 @@ def run_parsed(args):
         if args.command == "ledger-backup":
             # 台帳を開かない。壊れて開けない台帳を戻すためのコマンドなので。
             return 0, {"ledger_backup": run_ledger_backup(args)}
+        if args.command == "claim" and not (args.claim_action == "take" and not args.token):
+            # Turns are kept beside the ledgers, one book for this Mac: only a new turn reads the release it is for.
+            return 0, {"claim": run_claim(None, args)}
         USED_WORKSPACE = args.workspace.resolve()
         with database(USED_WORKSPACE) as db:
             result = execute(args.workspace.resolve(), db, args)

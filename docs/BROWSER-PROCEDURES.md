@@ -13,7 +13,8 @@ Steps a release needs on a store's own screens are done by the agent through bro
 2. If no browser tool is available (a cloud session with no computer attached, for example), say so, give the steps for the person, and do not report a step as done. Attach the person's computer when the step needs it.
 3. Check the screen against the store's own help page before acting. If the screen and the page disagree, stop and report the difference instead of guessing.
 4. Before typing a value that is fixed for good once the app exists (Bundle ID, package name, SKU, the first app name), show the exact value to the person and wait for a yes. `start` builds that table for you (`confirmation` and `confirmation_table`: app name, package name, default language, app or game, free or paid, with whether each can change later and the official page). Show it as it is, then type its values unchanged. `start` shows the ID rules first, and refuses an ID the chosen store refuses.
-5. After a step, read the result back from the screen and keep it as evidence (`record-readback`, `store-ids`). A step that was not read back is not done.
+5. Another agent may be working on another app in the same browser. Take a turn with `claim take` before the first step, check the app on the screen with `claim check` before each save, and give the turn back with `claim release`. See "Take your turn before you touch a screen, a browser or a device" in `agent-os/guides/STORE-WORK.md`.
+6. After a step, read the result back from the screen and keep it as evidence (`record-readback`, `store-ids`). A step that was not read back is not done.
 
 ## Right after the app is created: register the store IDs
 
