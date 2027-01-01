@@ -65,10 +65,10 @@ struct SharedDeliveryUIChecks {
         app.run()
     }
 
-    private static func show(_ window: NSWindow, workspace: URL, restore: Bool = false) {
-        // 独立したシナリオは新規起動から。再開の検査だけは実際に保存した選択を使う。
+    private static func show(_ window: NSWindow, workspace: URL, restore: Bool = false, selecting: String? = android) {
+        // 独立したシナリオは、開くバージョンを決めて始める（nil は覚えた選択がない起動）。再開の検査だけは実際に保存した選択を使う。
         if !restore {
-            UserDefaults.standard.removeObject(forKey: "release-view." + workspace.standardizedFileURL.path)
+            UserDefaults.standard.set(selecting, forKey: "release-view." + workspace.standardizedFileURL.path)
         }
         window.contentView = NSHostingView(rootView: SharedDeliveryView(
             workspace: workspace, delivery: DeliveryStore(url: workspace.appendingPathComponent("delivery-workspace.json")),
@@ -942,6 +942,9 @@ struct SharedDeliveryUIChecks {
         try await click("guide-open-pad", in: window)
         try await waitForSheetToClose(window)
         _ = try await anchor("release-detail-\(started[1])/ios/1.0/1/production")
+        // 覚えた選択がない起動では、登録順の先頭（内部テスト）でも直前に開いた版でもなく、一覧で最初に見えるバージョンを開く。
+        show(window, workspace: workspace, selecting: nil)
+        _ = try await anchor("release-detail-\(ios)")
         for name in ["submit-fixture.json", "go-fixture.json"] {
             try FileManager.default.removeItem(at: workspace.appendingPathComponent(name))
         }

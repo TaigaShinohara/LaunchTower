@@ -27,6 +27,8 @@ struct ReleaseRow: View {
     var parts: [FlightProgress.Part] = []
     /// 前に見たときから変わったこと。
     var change: String? = nil
+    /// ストアを最後に読めた記録と、その日。
+    var lastStore: String? = nil
 
     /// 文字列から決まる色。Swift の `hashValue` は起動ごとに変わるので使わない。
     static func placeholderColor(_ seed: String) -> Color {
@@ -62,6 +64,9 @@ struct ReleaseRow: View {
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(FlightProgress.spoken(parts))
+                }
+                if let lastStore {
+                    Text(lastStore).font(.caption).foregroundStyle(Color.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 if let change {
                     Label(change, systemImage: "clock.arrow.circlepath")

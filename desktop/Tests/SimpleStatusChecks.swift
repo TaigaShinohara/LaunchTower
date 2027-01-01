@@ -156,6 +156,22 @@ struct SimpleStatusChecks {
                                              attention: nil, note: nil, locked: false), "waiting: the store's turn")
         expect(SimpleStatus.turnWord(store) == "ストアの番", "waiting: only a store wait offers monitoring")
 
+        let remaining = display(step: step("予定地域での入手を確認", state: "ready", reason: "ストアで公開を確認しました。",
+                                           resumeWhen: "地域ごとに確かめる。", code: "publication"))
+        expect(SimpleStatus.turnWord(remaining) == "公開の確認が残り", "turn: the list and the screen name the last check the same way")
+        let japan = TimeZone(identifier: "Asia/Tokyo")!
+        func last(_ state: String, _ platform: String, test: Bool, source: String, at: String = "2026-12-17T20:19:48.858598+00:00") -> String? {
+            SimpleStatus.lastStore(state: state, observedAt: at, platform: platform, test: test, source: source, zone: japan)
+        }
+        expect(last("RELEASE_LIFECYCLE_STATE_PUBLISHED", "android", test: true, source: "console")
+               == "前回のPlay Console：公開中（2026年12月18日・トラック未照合）", "last store: a copied Play record says it is unmatched")
+        expect(last("MISSING_EXPORT_COMPLIANCE", "ios", test: true, source: "app_store_connect_api")
+               == "前回のTestFlight：輸出コンプライアンスの回答待ち（2026年12月18日）", "last store: TestFlight is not the review")
+        expect(last("PENDING_DEVELOPER_RELEASE", "ios", test: false, source: "console")
+               == "前回のApp Store Connect：承認済み・あなたの公開待ち（2026年12月18日）", "last store: the store's own record")
+        expect(last("SOMETHING_NEW", "ios", test: false, source: "console") == nil
+               && last("IN_REVIEW", "ios", test: false, source: "console", at: "") == nil, "last store: unknown words and undated records stay out")
+
         let task = "確認する操作は 保存、再起動 です。"
         let instructions = "操作ごとの結果を記録する。"
         var test = step("対象端末での操作確認 · Phone", state: "waiting", category: "device_wait",
@@ -682,6 +698,11 @@ struct SimpleStatusChecks {
                && off.detail == "30分ごとにストアを見て、変わったら通知します。",
                "watch: off by default, with one button and what pressing it does")
         let on = SimpleStatus.watch(enabled: true, running: false, next: "10:30", failed: false, issue: nil)
+        expect(SimpleStatus.caughtUp(nil) == "ストアの状態を読みました。次にすることは変わりません。", "catch up: no summary")
+        expect(SimpleStatus.caughtUp("App Store Connect: 提出準備中").hasPrefix(SimpleStatus.caughtUp(nil) + "\n"),
+               "catch up: the first line says nothing changed even when the store returned a summary")
+        expect(SimpleStatus.notCaughtUp("鍵がありません。") == "ストアの状態は確認できませんでした。質問には答えられます。鍵がありません。",
+               "catch up: a failed read does not look like a reason the questions cannot be answered")
         expect(on.start == nil && on.detail == "30分ごとに確かめて、変わったら知らせます。次は 10:30。" && on.stop == "見張りをやめる" && on.trouble == nil,
                "watch: on says when the next read is, and how to stop")
         expect(SimpleStatus.watch(enabled: true, running: true, next: "10:30", failed: false, issue: nil).detail.contains("いま確認中"),
