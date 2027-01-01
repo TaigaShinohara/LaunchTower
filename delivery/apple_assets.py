@@ -18,14 +18,64 @@ def placements(client, localization, group):
                                  "sort": "placementGroupPosition", "include": "image"}))
 
 
+def named(item, *names):
+    """The value under the first of these names the item has: Apple has used more than one for the same field."""
+    return next((item[name] for name in names if name in item), None)
+
+
 def image_id(placement):
     return placement.get("relationships", {}).get("image", {}).get("data", {}).get("id")
 
 
-def upload(client, library, image):
+def confirmed_bytes(image):
     data = Path(image["path"]).read_bytes()
     if hashlib.sha256(data).hexdigest() != image["sha256"]:
         raise StoreError("掲載画像が確認後に変更されました。")
+    return data
+
+
+def processed_spec(attributes, image):
+    if attributes["state"] not in {"PREPARE_FOR_SUBMISSION", "APPROVED"}:
+        raise StoreError(f"Appleの画像処理状態は {attributes['state']} です。処理後に準備を再開してください。")
+    actual = attributes.get("imageAsset") or {}
+    if (actual.get("width"), actual.get("height")) != (image["width"], image["height"]):
+        raise StoreError("Appleが処理した画像のサイズが一致しません。")
+    return attributes["specId"]
+
+
+def store_checksums(client, localization):
+    """{(file name, size): MD5s} of the version's screenshots. The Asset Library has no checksum of its own."""
+    result = defaultdict(set)
+    for group in client.elements(f"/v1/appStoreVersionLocalizations/{localization}/appScreenshotSets"):
+        for row in client.elements(f"/v1/appScreenshotSets/{group['id']}/appScreenshots"):
+            attributes = row["attributes"]
+            result[attributes.get("fileName"), attributes.get("fileSize")].add(attributes.get("sourceFileChecksum"))
+    return result
+
+
+def placed_pictures(client, localization, group, images):
+    """{sha256: (image ID, spec)} of our pictures that someone else put in the slot, such as the ones a new version takes
+    over from the last. A picture counts as ours only by Apple's checksum of its bytes, never by its name. Any other
+    picture stops the sync here, before anything is sent."""
+    result, checksums = {}, None
+    own = {prefix + image["sha256"] for image in images for prefix in (REFERENCE_PREFIX, LEGACY_REFERENCE_PREFIX)}
+    for identifier in map(image_id, placements(client, localization, group)):
+        attributes = client.request(f"/v1/appAssetLibraryImages/{identifier}")["data"]["attributes"]
+        if attributes.get("referenceName") in own:
+            continue
+        if checksums is None:
+            checksums = store_checksums(client, localization)
+        found = checksums.get((attributes.get("fileName"), attributes.get("fileSize")), set())
+        match = [image for image in images
+                 if found == {hashlib.md5(confirmed_bytes(image), usedforsecurity=False).hexdigest()}]
+        if not match:
+            raise StoreError("同じ掲載枠に別の画像があります。App Store Connectで差分を確認してください。")
+        result[match[0]["sha256"]] = identifier, processed_spec(attributes, match[0])
+    return result
+
+
+def upload(client, library, image):
+    data = confirmed_bytes(image)
     reference = REFERENCE_PREFIX + image["sha256"]
     # 旧名で予約済みの画像も同じ画像として扱う。新旧どちらかに1件だけあればそれを使い、2件以上なら止める。
     matches = []
@@ -66,13 +116,7 @@ def upload(client, library, image):
             if offset != len(data):
                 raise StoreError("Appleの画像転送サイズが一致しません。")
             client.request(path, "PATCH", object_data("appAssetLibraryImages", id=identifier, attributes={"uploaded": True}))
-    attributes = client.request(path)["data"]["attributes"]
-    if attributes["state"] not in {"PREPARE_FOR_SUBMISSION", "APPROVED"}:
-        raise StoreError(f"Appleの画像処理状態は {attributes['state']} です。処理後に準備を再開してください。")
-    actual = attributes.get("imageAsset") or {}
-    if (actual.get("width"), actual.get("height")) != (image["width"], image["height"]):
-        raise StoreError("Appleが処理した画像のサイズが一致しません。")
-    return identifier, attributes["specId"]
+    return identifier, processed_spec(client.request(path)["data"]["attributes"], image)
 
 
 def fitting(image, specs, image_specs):
@@ -109,13 +153,12 @@ def sync(client, app, localizations, target, images):
         raise StoreError("Appleの掲載枠とAsset Libraryの配置グループを照合してください。")
     catalog = get_one(client.elements("/v1/appAssetLibraryRefData", {"filter[features]": "APP_STORE_VERSIONS"}),
                       "Appleの掲載仕様を取得できません。")["attributes"]
-    available = {item["groupId"] for item in catalog["placementProfileGroups"]} if all(
-        "groupId" in item for item in catalog["placementProfileGroups"]) else set()
-    # Different catalog revisions expose group identifiers in the placement type's mapping.
+    available = {named(item, "placementProfileGroupId", "groupId") for item in catalog["placementProfileGroups"]} - {None}
     placement = get_one((item for item in catalog["placementTypes"]
-                         if item.get("placementType", item.get("type")) == "APP_SCREENSHOT"),
+                         if named(item, "placementTypeId", "placementType", "type") == "APP_SCREENSHOT"),
                         "Appleのスクリーンショット枠の仕様を一意に取得できません。")
-    mappings = {item.get("placementGroup", item.get("groupId")): set(item["specs"]) for item in placement["specMappings"]}
+    mappings = {named(item, "placementGroupId", "placementGroup", "groupId"): set(item["specs"])
+                for item in placement["specMappings"]}
     image_specs = {item["specId"]: item for item in catalog["imageSpecs"]}
     if not groups:
         groups = chosen_groups(images, {group: specs for group, specs in mappings.items() if not available or group in available},
@@ -130,9 +173,14 @@ def sync(client, app, localizations, target, images):
         if not specs:
             raise StoreError(f"Appleの掲載枠 {group} の画像仕様と一致しません。")
         plans.append((locale, group, image, specs))
+    slots = defaultdict(list)
+    for locale, group, image, _ in plans:
+        slots[locale, group].append(image)
+    placed = {(locale, group): placed_pictures(client, localizations[locale], group, pictures)
+              for (locale, group), pictures in slots.items()}
     library = client.request(f"/v1/apps/{app}/assetLibrary")["data"]["id"]
     for locale, group, image, specs in plans:
-        identifier, spec = upload(client, library, image)
+        identifier, spec = placed[locale, group].get(image["sha256"]) or upload(client, library, image)
         if spec not in specs:
             raise StoreError("Appleの画像処理結果と掲載枠の仕様が一致しません。")
         expected[locale, group].append(identifier)

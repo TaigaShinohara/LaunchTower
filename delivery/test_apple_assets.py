@@ -22,10 +22,14 @@ class FakeLibrary:
         self.calls = []
         self.opener = MagicMock()
         self.ignore_ordering = False
+        self.references = {}
+        self.screenshots = []
         self.catalog = {
-            "placementProfileGroups": [{"groupId": "PHONE"}],
-            "placementTypes": [{"placementType": "APP_SCREENSHOT",
-                                "specMappings": [{"placementGroup": "PHONE", "specs": ["spec"]}]}],
+            # Appleが2026年12月に返した項目名。
+            "placementProfileGroups": [{"placementProfileGroupId": "PHONE"}],
+            "placementTypes": [{"placementTypeId": "APP_PREVIEW", "specMappings": []},
+                               {"placementTypeId": "APP_SCREENSHOT",
+                                "specMappings": [{"placementGroupId": "PHONE", "specs": ["spec"]}]}],
             "imageSpecs": [{"specId": "spec", "fileExtensions": [".png"], "maxFileSize": 1000,
                             "dimensions": {"minWidth": 10, "minHeight": 20}}],
         }
@@ -45,6 +49,10 @@ class FakeLibrary:
             name = (params or {}).get("filter[referenceName]", "")
             return iter([item for item in self.existing
                          if name.startswith(item.get("reference", apple_assets.REFERENCE_PREFIX))])
+        if path.endswith("/appScreenshotSets"):
+            return iter([{"id": "set"}])
+        if path.endswith("/appScreenshots"):
+            return iter([{"attributes": row} for row in self.screenshots])
         if path.endswith("RefData"):
             return iter([{"attributes": self.catalog}])
         return iter([{"id": "p-" + image, "relationships": {"image": {"data": {"id": image}}}}
@@ -66,7 +74,10 @@ class FakeLibrary:
         if method == "PATCH":
             self.state = self.processed
             return {}
-        return {"data": {"id": "image", "attributes": self.attributes()}}
+        identifier = path.rsplit("/", 1)[1]
+        return {"data": {"id": "image", "attributes": {
+            **self.attributes(), "fileName": "shot.png", "fileSize": 10,
+            "referenceName": self.references.get(identifier, "shot.png")}}}
 
     def writes(self):
         return [(method, path) for method, path, _ in self.calls if method != "GET"]
@@ -199,9 +210,9 @@ class SyncTests(AssetTestCase):
         self.assertEqual(self.client.placed, ["image"])
 
     def test_an_unclear_group_is_never_guessed(self):
-        mappings = self.client.catalog["placementTypes"][0]["specMappings"]
-        mappings.append({"placementGroup": "OTHER", "specs": ["spec"]})
-        self.client.catalog["placementProfileGroups"].append({"groupId": "OTHER"})
+        mappings = self.client.catalog["placementTypes"][1]["specMappings"]
+        mappings.append({"placementGroupId": "OTHER", "specs": ["spec"]})
+        self.client.catalog["placementProfileGroups"].append({"placementProfileGroupId": "OTHER"})
         with self.assertRaisesRegex(StoreError, "複数あります"):
             self.sync(groups={})
         self.client.catalog["imageSpecs"][0]["dimensions"]["minWidth"] = 11
@@ -209,9 +220,54 @@ class SyncTests(AssetTestCase):
             self.sync(groups={})
         self.assertEqual([], self.client.writes())
 
+    def test_earlier_field_names_of_the_catalog_still_work(self):
+        self.client.catalog.update(
+            placementProfileGroups=[{"groupId": "PHONE"}],
+            placementTypes=[{"placementType": "APP_SCREENSHOT",
+                             "specMappings": [{"placementGroup": "PHONE", "specs": ["spec"]}]}])
+        self.sync(groups={})
+        self.assertEqual(self.client.placed, ["image"])
+
+    def inherit(self, **change):
+        """The slot holds a picture put there outside Launch Tower, as in a version that took over the last one's."""
+        self.client.state = "APPROVED"
+        self.client.placed = ["inherited"]
+        self.client.screenshots = [{"fileName": "shot.png", "fileSize": 10,
+                                    "sourceFileChecksum": hashlib.md5(b"0123456789").hexdigest(), **change}]
+
+    def test_the_same_picture_taken_over_from_the_last_version_is_kept(self):
+        self.inherit()
+        self.sync()
+        self.assertEqual(self.client.placed, ["inherited"])
+        self.assertEqual(self.client.writes(), [])
+
+    def test_a_picture_with_the_same_name_but_other_or_unknown_bytes_stops_before_upload(self):
+        for change in ({"sourceFileChecksum": hashlib.md5(b"9876543210").hexdigest()}, {"sourceFileChecksum": None},
+                       {"fileSize": 11}):
+            with self.subTest(change=change):
+                self.inherit(**change)
+                with self.assertRaisesRegex(StoreError, "別の画像"):
+                    self.sync()
+                self.assertEqual(self.client.writes(), [])
+
+    def test_two_store_pictures_that_share_a_name_and_size_are_not_told_apart(self):
+        self.inherit()
+        self.client.screenshots.append({**self.client.screenshots[0], "sourceFileChecksum": "other"})
+        with self.assertRaisesRegex(StoreError, "別の画像"):
+            self.sync()
+        self.assertEqual(self.client.writes(), [])
+
+    def test_a_kept_picture_must_still_be_the_confirmed_file(self):
+        self.inherit()
+        Path(self.image["path"]).write_bytes(b"changed")
+        with self.assertRaisesRegex(StoreError, "変更されました"):
+            self.sync()
+        self.assertEqual(self.client.writes(), [])
+
     def test_second_run_places_nothing_again(self):
         self.client.state = "APPROVED"
         self.client.placed = ["image"]
+        self.client.references["image"] = "LaunchTower " + self.image["sha256"]
         self.sync()
         self.assertEqual(self.placement_writes(), [])
 
@@ -220,7 +276,7 @@ class SyncTests(AssetTestCase):
         with self.assertRaisesRegex(StoreError, "別の画像"):
             self.sync()
         self.assertEqual(self.client.placed, ["someone-else"])
-        self.assertEqual(self.placement_writes(), [])
+        self.assertEqual(self.client.writes(), [])
 
     def test_slot_mapping_must_match_the_images(self):
         for images, groups in (([], {}), ([self.image], {"tablet": "PHONE"}),
@@ -249,12 +305,15 @@ class SyncTests(AssetTestCase):
         self.client.state = "APPROVED"
         self.client.placed = ["second", "first"]
         self.client.ignore_ordering = True
+        self.client.references = {"first": "LaunchTower " + self.image["sha256"],
+                                  "second": "LaunchTower " + hashlib.sha256(b"abcdefghij").hexdigest()}
         identifiers = iter([("first", "spec"), ("second", "spec")])
         original = apple_assets.upload
         apple_assets.upload = lambda *args: next(identifiers)
         self.addCleanup(setattr, apple_assets, "upload", original)
         with self.assertRaisesRegex(StoreError, "掲載順"):
-            self.sync([self.image, {**self.image, "path": str(second)}])
+            self.sync([self.image, {**self.image, "path": str(second),
+                                    "sha256": hashlib.sha256(b"abcdefghij").hexdigest()}])
         self.assertEqual(self.placement_writes(), ["/v1/appAssetLibraryPlacementOrderingRequests"])
 
 
