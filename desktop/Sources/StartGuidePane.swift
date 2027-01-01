@@ -211,8 +211,10 @@ struct StartGuideReport: Decodable, Sendable {
         var naming: Naming? = nil
         var notice: String? = nil
 
+        /// 開発者アカウントで答えたことや、このMacで確かめたこと。アプリごとに確かめ直さない。
+        var settled: Bool? = nil
         /// 先に確かめる項目。確かめることがあるか、おすすめの印を付けられないもの。
-        var needsCheck: Bool { check != nil || notice != nil || irreversible == true || recommend != value }
+        var needsCheck: Bool { settled != true && (check != nil || notice != nil || irreversible == true || recommend != value) }
 
         var question: Question {
             Question(key: key, title: title, hint: hint, options: options, defaultValue: value, comingSoon: coming_soon,
@@ -338,6 +340,7 @@ struct StartGuidePane: View {
     @State private var editing: Set<String> = []
     @State private var correcting = false
     @State private var discard = false
+    @State private var showDeveloper = false
     @State private var localName = ""
     @State private var confirmedFiles = false
     @State private var changes = ""
@@ -436,6 +439,15 @@ struct StartGuidePane: View {
         }
         .onChange(of: error) { _, message in errorFocused = message != nil }
         .task { run(opening) }
+    }
+
+    /// どのアプリにも共通の答えを、この場で決める。戻ったら候補だけを読み直し、入力中の値は残す。
+    private var developerLink: some View {
+        Button("「開発者アカウント」に保存しておく…") { showDeveloper = true }
+            .buttonStyle(.link).disabled(busy).launchTowerCheckID("guide-developer")
+            .sheet(isPresented: $showDeveloper, onDismiss: { run([]) }) {
+                DeveloperAccountPane(workspace: workspace, first: false)
+            }
     }
 
     private var compactFolder: Bool {
@@ -560,6 +572,7 @@ struct StartGuidePane: View {
         } else if let round = report.round {
             Text(round.title).font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(round.questions) { question in entry(question) }
+            if round.questions.contains(where: { ["apple_account", "play_account"].contains($0.key) }) { developerLink }
             pace(report)
         } else if report.state == "files_ready", let folder = report.folder {
             if !report.needsStoreCorrection {

@@ -12,7 +12,7 @@ from unittest.mock import patch
 import start as guide
 from assets import inspect_images
 from intake import CODE_LISTS, checklist, code_list, identity
-from launchtower import apple_answers, database, execute, fetch, save_config, snapshot
+from launchtower import apple_answers, database, execute, fetch, save_config, screen_candidates, snapshot
 
 ROUNDS_BY_KEY = __import__("start").FIELDS
 
@@ -593,10 +593,11 @@ class StartTests(unittest.TestCase):
             self.start({"repo": str(self.repo)}, quick=True)
             with database(self.folder) as db:
                 draft = db.execute("SELECT data FROM settings WHERE id=?", (guide.DRAFT_ID,)).fetchone()
-            draft = json.loads(draft["data"])
-            rows = guide.proposal(draft)
+                draft = json.loads(draft["data"])
+                rows = guide.proposal(draft, screen_candidates(db, draft))
+            # What this Mac has (Xcode, a certificate) may add account rows; they are not what is checked here.
             self.assertEqual({"distribution": ("easy", ["Launch Towerの既定"]), "pages_place": ("github_pages", ["Launch Towerの既定"])},
-                             {row["key"]: (row["value"], row["evidence"]) for row in rows})
+                             {row["key"]: (row["value"], row["evidence"]) for row in rows if row["key"] not in guide.ACCOUNT_FIELDS})
             adopted = self.start({}, adopt_proposal=True, proposal_token=guide.proposal_fingerprint(draft, rows), quick=True)
             self.assertEqual("easy", adopted["answers"]["distribution"])
             report = self.quick_answers(**typed)

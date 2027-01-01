@@ -18,6 +18,7 @@ from intake import (
 from leadtimes import lead_times
 import appleauth
 import contacts
+import developer
 import naming
 import play_account
 import listing_copy
@@ -538,10 +539,10 @@ def language_problem(code, values):
     return ""
 
 
-def proposal(draft):
+def proposal(draft, known=None):
     """The recommended answers still open for this draft: what the app folder shows, then Launch Tower's own defaults.
     Each value passed the same check as a typed answer, so one a chosen store refuses is left out."""
-    return _proposal(draft)[0]
+    return _proposal(draft, known)[0]
 
 
 def proposal_dropped(draft):
@@ -561,7 +562,7 @@ def _dropped(key, value, reason, evidence):
 OWN_DEFAULT = "Launch Towerの既定"
 
 
-def _proposal(draft):
+def _proposal(draft, known=None):
     values = dict(draft.get("answers", {}))
     repo = values.get("repo")
     if repo in (None, PENDING):
@@ -571,6 +572,9 @@ def _proposal(draft):
         if key in found:
             continue
         found[key] = {"value": value, "evidence": [OWN_DEFAULT], "partial": False}
+    for key in ACCOUNT_FIELDS:
+        if key in (known or {}) and key not in found:
+            found[key] = {"value": known[key][0], "evidence": [known[key][1]], "partial": False}
     rows, dropped = [], []
     for key in sorted(found, key=answer_order):
         if values.get(key, PENDING) != PENDING or key in NOT_ASKED:
@@ -597,6 +601,19 @@ def _proposal(draft):
         rows.append({**FIELDS[key], "value": value, "label": label_of(key, value), "evidence": found[key]["evidence"][:3]})
     order = list(FIELDS)
     return sorted(rows, key=lambda row: order.index(row["key"])), dropped
+
+
+# The questions about the person's accounts and this Mac. `known` ({key: (value, where it comes from)}) answers them for
+# an app being added (developer.candidates); it also carries `naming`, the rule they use for IDs.
+ACCOUNT_FIELDS = ("apple_account", "play_account", "mac")
+
+
+def asked_again(item, known):
+    """An account question with what is already known filled in, for a draft whose proposal was adopted before."""
+    if item["key"] not in ACCOUNT_FIELDS or item["key"] not in (known or {}):
+        return item
+    value, evidence = known[item["key"]]
+    return {**item, "default": value, "notice": f"{evidence}。この答えを入れてあります。違うときは選び直します。"}
 
 
 class ProposalChanged(ValueError):
@@ -653,7 +670,7 @@ def source_differences(values):
 SAMPLE_NOTICE = "見本のIDのままです。まだストアに出していなければ、自分のIDに変えるのがおすすめです。"
 
 
-def with_naming(item, values, value):
+def with_naming(item, values, value, usual=None):
     """The rule the shown value follows, and the rules it can be made from instead. `value` is what the field holds."""
     if item["key"] not in ("bundle", "package_name", "sku"):
         return item
@@ -671,7 +688,7 @@ def with_naming(item, values, value):
     owner = ((pages.remote_slug(repo) if repo != PENDING and item["key"] != "sku" else None) or "").split("/")[0].lower()
     notice = {"notice": SAMPLE_NOTICE} if said[0] == naming.SAMPLE else {}
     return {**item, **notice, "naming": {"rule": said[0], "meaning": said[1], "follows": item["key"] == "sku" and bool(value) and value == bundle,
-                               "rules": naming.rules(item["key"], value, bundle, app, owner),
+                               "rules": naming.rules(item["key"], value, bundle, app, owner, usual),
                                "changed_notes": [naming.WARNING, naming.SOURCE_NOTE] if value and item["key"] != "sku" else []}}
 
 
@@ -719,17 +736,22 @@ def name_ids(draft, rule, base, app, key, typed):
                                "next": "保存するには、answers を `start --answers-json` に渡します。"}, chosen)
 
 
-def for_person(items, values):
+def for_person(items, values, known=None):
     """The questions as they are shown: short words, what to check, which answer is safe, and the naming rule."""
     platforms = platforms_of(values)
     rows = []
     for item in items:
         value = item.get("value", item.get("default"))
-        rows.append(with_naming(question_guide.shown(item, platforms, item.get("value", "")), values, value))
+        if item["key"] in ACCOUNT_FIELDS and item.get("evidence"):
+            # Already said by the person or seen on this Mac: nothing to look at again for each app.
+            rows.append({**{key: part for key, part in item.items() if key != "check"}, "settled": True,
+                         "brief": f"{item['evidence'][0]}。" + ("" if item["key"] == "mac" else "このアプリだけ変えることもできます。")})
+            continue
+        rows.append(with_naming(question_guide.shown(item, platforms, item.get("value", "")), values, value, (known or {}).get("naming")))
     return rows
 
 
-def adopt(draft, answers=None, fingerprint=None):
+def adopt(draft, answers=None, fingerprint=None, known=None):
     """Save the recommended answers the person accepted, with their own changes on top."""
     if draft.get("answers", {}).get("repo") in (None, PENDING):
         raise ValueError("先にアプリのフォルダを選んでください。")
@@ -737,7 +759,7 @@ def adopt(draft, answers=None, fingerprint=None):
     if "repo" in given:
         raise ValueError("アプリのフォルダは、推奨値の採用とは別に答えてください。")
     # 照合した行そのものを採用する。照合後にもう一度読み直さない。
-    rows = proposal(draft)
+    rows = proposal(draft, known)
     if fingerprint is not None and fingerprint != proposal_fingerprint(draft, rows):
         raise ProposalChanged("推奨値か根拠が変わったため保存していません。最新の内容を確認してください。")
     accepted = {row["key"]: row["value"] for row in rows}
@@ -750,11 +772,11 @@ def adopt(draft, answers=None, fingerprint=None):
     result = update(draft, merged) if merged else dict(draft)
     result["reviewed"] = result["answers"]["repo"]
     result["adopted"] = sorted(set(draft.get("adopted", [])) | set(accepted))
-    # The answers that are Launch Tower's own default and nothing the person or the folder said. Adding an app again
+    # The answers that are Launch Tower's own default, or the person's setting for every app, and nothing the person or the folder said. Adding an app again
     # does not put them over what the registered app already decided (`registration.carry_registered`).
     result["adopted_defaults"] = {**result.get("adopted_defaults", {}),
                                   **{row["key"]: result["answers"][row["key"]] for row in rows
-                                     if row["evidence"][0].startswith(OWN_DEFAULT) and row["key"] not in given
+                                     if row["evidence"][0].startswith((OWN_DEFAULT, developer.SOURCE)) and row["key"] not in given
                                      and row["key"] in result["answers"]}}
     return result
 
@@ -1381,7 +1403,7 @@ def declaration_evidence(items, repo, platforms, findings=None):
     return annotated
 
 
-def report(draft, screen=False):
+def report(draft, screen=False, known=None):
     """The screen asks at most three questions. It gets evidence beside declarations, while the full dependency
     report, source status, tool checks and console procedures are reserved for explicit checks or CLI output."""
     values = draft.get("answers", {})
@@ -1409,8 +1431,9 @@ def report(draft, screen=False):
         # 下書きは根拠つきの参考。回答には自動で入れない。
         result["suggestions"] = found
         result["dependencies"] = dependencies.scan(repo)
-    rows, dropped = _proposal(draft) if repo not in (None, PENDING) and draft.get("reviewed") != repo else ([], [])
-    if any("Launch Towerの既定" not in row["evidence"] for row in rows):
+    rows, dropped = _proposal(draft, known) if repo not in (None, PENDING) and draft.get("reviewed") != repo else ([], [])
+    # What is known about the person alone does not open the review: the rounds ask it with the answer filled in.
+    if any("Launch Towerの既定" not in row["evidence"] and row["key"] not in ACCOUNT_FIELDS for row in rows):
         # このあと聞く質問は、推奨値（対象ストアを含む）をそのまま採用したものとして数える。短縮のときは、追加の前に聞く回だけ。
         assumed = {**values, **{row["key"]: row["value"] for row in rows}}
         result.pop("confirmation", None)
@@ -1418,7 +1441,7 @@ def report(draft, screen=False):
         if quick:
             result["deferred"] = deferred(assumed)
         result.update(state="review", round=None, blockers=[], notes=notes(values, 1, result["source"]),
-                      proposal=for_person([with_rules(row, id_rules(platforms_of(assumed))) for row in rows], assumed),
+                      proposal=for_person([with_rules(row, id_rules(platforms_of(assumed))) for row in rows], assumed, known),
                       proposal_fingerprint=proposal_fingerprint(draft, rows), proposal_dropped=dropped,
                       later=[item["title"] for key, _, items in ROUNDS if not (quick and key in LATER_ROUNDS)
                              for item in items if unanswered(item, assumed)],
@@ -1435,7 +1458,7 @@ def report(draft, screen=False):
         shown = asked_rounds(quick)
         result.update(state="in_progress", blockers=[], notes=notes(values, number, result["source"]),
                       round={"number": shown.index(number) + 1, "of": len(shown), "key": key, "title": title,
-                             "questions": [with_rules(prefilled(recommended_pages(item, values), found), result["id_rules"])
+                             "questions": [with_rules(asked_again(prefilled(recommended_pages(item, values), found), known), result["id_rules"])
                                            for item in items if unanswered(item, values)]},
                       next="`start --answers-json '{...}'` で、この回の質問に答えてください。「未定」でも進めます。")
         if screen:
@@ -1460,9 +1483,9 @@ def report(draft, screen=False):
         if result["round"]:
             result["round"]["questions"] = declaration_evidence(result["round"]["questions"], repo, platforms, findings)
     if result["round"]:
-        result["round"]["questions"] = for_person(result["round"]["questions"], values)
+        result["round"]["questions"] = for_person(result["round"]["questions"], values, known)
     if "repair" in result:
-        result["repair"] = for_person(result["repair"], values)
+        result["repair"] = for_person(result["repair"], values, known)
     if not screen and ("mac" in values or {"ios", "macos"} & set(platforms_of(values))):
         result["environment"] = tool_checks(platforms_of(values))
     if screen and platforms_of(values):

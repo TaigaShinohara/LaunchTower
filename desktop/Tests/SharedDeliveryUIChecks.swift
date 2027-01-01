@@ -326,10 +326,55 @@ struct SharedDeliveryUIChecks {
         }
         try await click("practice-next", in: window)
         try await click("practice-add", in: window)
+        // 初めての追加では、開発者アカウントを先に一度だけ聞く。「あとで」で追加へ進み、次からは聞かない。
+        // 読み込みの間は「あとで」を押せない。Xcodeを初めて調べるMacでは数秒かかるので、答えの欄が出るまで待つ。
+        _ = try await anchor("developer-naming")
+        try await capture(window.attachedSheet ?? window, workspace: workspace, name: "developer-first")
+        try await click("developer-later", in: window)
         _ = try await anchor("guide-folder")
+        try checkDeveloperEntry(workspace)
         try await capture(window.attachedSheet ?? window, workspace: workspace, name: "add-folder")
         try await closeSheet(window)
         try await visible("list-empty")
+        try await checkFirstRun(window, workspace: workspace)
+    }
+
+    /// 初めて起動した人への短い案内。3画面を順に進み、窓を閉じずに、選んだ行き先と「聞き終えた」ことを渡す。
+    private static func checkFirstRun(_ window: NSWindow, workspace: URL) async throws {
+        var result: (FirstRunView.Destination, Bool)?
+        var touched = 0
+        func open(_ size: NSSize) {
+            result = nil
+            touched = 0
+            window.contentView = NSHostingView(rootView: FirstRunView(
+                workspace: workspace, touched: { touched += 1 }, finish: { result = ($0, $1) })
+                .frame(minWidth: 820, minHeight: 580)
+                .background { Color.clear.launchTowerCheckID("delivery-idle") })
+            window.setContentSize(size)
+        }
+        func finished() async throws -> (FirstRunView.Destination, Bool) {
+            for _ in 0..<100 {
+                if let result { return result }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            throw Failure(description: "短い案内が終わりません")
+        }
+        // いちばん小さい窓でも、主なボタンまで届く。
+        open(NSSize(width: 820, height: 580))
+        try await capture(window, workspace: workspace, name: "first-run-welcome")
+        guard touched == 0 else { throw Failure(description: "開いただけで操作したことになっています") }
+        try await click("first-run-next", in: window)
+        _ = try await anchor("developer-naming")
+        try await capture(window, workspace: workspace, name: "first-run-account")
+        try await click("developer-later", in: window)
+        _ = try await anchor("first-run-add")
+        guard window.isVisible, touched > 0 else { throw Failure(description: "「あとで」で窓が閉じたか、操作を伝えていません") }
+        try await capture(window, workspace: workspace, name: "first-run-start")
+        try await click("first-run-add", in: window)
+        guard try await finished() == (.add, true) else { throw Failure(description: "案内からアプリの追加へ進みません") }
+        open(NSSize(width: 980, height: 690))
+        try await click("first-run-skip", in: window)
+        guard try await finished() == (.list, false) else { throw Failure(description: "案内を1回で飛ばせません") }
     }
 
     /// 実際のローカル確認票と合成したストア応答を組み合わせ、承認の対象と引数を照合する。
@@ -1008,6 +1053,35 @@ struct SharedDeliveryUIChecks {
     private static func save(in window: NSWindow) async throws {
         try await click("test-save", in: window)
         try await waitForSheetToClose(window)
+    }
+
+    /// 変えた項目だけを渡す。空に戻した項目は null で消し、候補は本人が保存するまで答えにしない。
+    private static func checkDeveloperEntry(_ workspace: URL) throws {
+        guard let asked = try DeveloperAccountPane.call(workspace: workspace.path, []).developer?.asked, asked == "later",
+              !DeveloperAccountPane.unasked(workspace: workspace.path) else {
+            throw Failure(description: "「あとで」が記録されていません")
+        }
+        func report(_ asked: String) throws -> DeveloperAccountReport {
+            try JSONDecoder().decode(DeveloperAccountReport.self, from: Data("""
+            {"asked": \(asked), "mac": {"ready": false, "text": ""},
+             "naming": {"saved": {"rule": "domain", "base": "example.com"}, "example": null, "rules": []},
+             "questions": [{"key": "apple_account", "title": "", "brief": "", "options": [], "value": null,
+                            "candidate": {"value": "have", "evidence": ""}},
+                           {"key": "play_account", "title": "", "brief": "", "options": [], "value": "personal"}]}
+            """.utf8))
+        }
+        let first = try report("null"), again = try report("\"saved\"")
+        guard DeveloperAccountEntry(first).changes(from: first).keys.sorted() == ["apple_account"],
+              DeveloperAccountEntry(again).changes(from: again).isEmpty else {
+            throw Failure(description: "候補の扱いが違います")
+        }
+        var entry = DeveloperAccountEntry(again)
+        entry.values = [:]
+        entry.rule = ""
+        let changes = entry.changes(from: again)
+        guard changes.keys.sorted() == ["naming", "play_account"], changes.values.allSatisfy({ $0 is NSNull }) else {
+            throw Failure(description: "空に戻した項目を消していません")
+        }
     }
 
     private static func closeSheet(_ window: NSWindow) async throws {

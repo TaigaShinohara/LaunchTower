@@ -622,6 +622,8 @@ struct SharedDeliveryView: View {
     @ObservedObject var delivery: DeliveryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var startAdding: Bool
+    /// この起動で開発者アカウントを聞き終えたか。「あとで」を記録できなくても、続けて二度は聞かない。
+    @Binding var accountAsked: Bool
     let openMac: (DeliveryProject.ID?) -> Void
     let newMacProject: () -> Void
     let openOnboarding: () -> Void
@@ -868,6 +870,12 @@ struct SharedDeliveryView: View {
     @AppStorage("practice.common.v1") private var practicePhase: DeliveryPractice = .check
     @State private var addAfterPractice = false
     @State private var showStartGuide = false
+    @State private var showDeveloper = false
+    /// 開発者アカウントを最初の案内として開いているか。
+    @State private var firstDeveloper = false
+    /// 開発者アカウントを閉じたら、アプリの追加へ進む。
+    @State private var addAfterDeveloper = false
+    @State private var checkingDeveloper = false
     /// 追加の途中のアプリ。一覧を読むたびに入れ替える。
     @State private var startDrafts: [StartDraft] = []
     /// 消す前の確認を待っている、控えてある途中の回答。
@@ -959,11 +967,13 @@ struct SharedDeliveryView: View {
         var key: String { "\(platform):\(folder)" }
     }
 
-    init(workspace: URL, delivery: DeliveryStore, startAdding: Binding<Bool>, openMac: @escaping (DeliveryProject.ID?) -> Void,
+    init(workspace: URL, delivery: DeliveryStore, startAdding: Binding<Bool>, accountAsked: Binding<Bool> = .constant(false),
+         openMac: @escaping (DeliveryProject.ID?) -> Void,
          newMacProject: @escaping () -> Void, openOnboarding: @escaping () -> Void, openSample: @escaping () -> Void) {
         self.workspace = workspace
         self.delivery = delivery
         _startAdding = startAdding
+        _accountAsked = accountAsked
         self.openMac = openMac
         self.newMacProject = newMacProject
         self.openOnboarding = openOnboarding
@@ -1470,7 +1480,13 @@ struct SharedDeliveryView: View {
                 if !releases.isEmpty { Button("すべてのアプリを再点検") { perform(["prepare"]) } }
                 Divider()
             }
-            Button("はじめての使い方を見返す", action: openOnboarding)
+            Button("開発者アカウント…") {
+                addAfterDeveloper = false
+                firstDeveloper = false
+                showDeveloper = true
+            }
+            Divider()
+            Button("使い方をくわしく見る", action: openOnboarding)
             if !padIsEmpty || !startDrafts.isEmpty {
                 Button(practicePhase.entryTitle) { showPractice = true }
             }
@@ -1531,7 +1547,25 @@ struct SharedDeliveryView: View {
 
     private func openStartGuide(_ opening: [String]) {
         startOpening = opening
-        showStartGuide = true
+        guard opening == ["--new-draft"] else { showStartGuide = true; return }
+        askDeveloperFirst()
+    }
+
+    /// 開発者アカウントは、最初に一度だけ聞く。聞き終えていれば、そのまま追加へ進む。
+    private func askDeveloperFirst() {
+        guard !accountAsked else { showStartGuide = true; return }
+        guard !checkingDeveloper else { return }
+        checkingDeveloper = true
+        let folder = workspace.path
+        Task {
+            let unasked = await Task.detached { DeveloperAccountPane.unasked(workspace: folder) }.value
+            checkingDeveloper = false
+            guard unasked else { showStartGuide = true; return }
+            accountAsked = true
+            firstDeveloper = true
+            addAfterDeveloper = true
+            showDeveloper = true
+        }
     }
 
     /// 控えてある途中の回答を消す。1回目は消す対象の説明を受け取り、確認の後の2回目で消す。使用中の回答は対象外。
@@ -1657,6 +1691,13 @@ struct SharedDeliveryView: View {
         }
         .onChange(of: startAdding, initial: true) { _, start in
             if start { openStartGuide(["--new-draft"]); startAdding = false }
+        }
+        .sheet(isPresented: $showDeveloper, onDismiss: {
+            guard addAfterDeveloper else { return }
+            addAfterDeveloper = false
+            showStartGuide = true
+        }) {
+            DeveloperAccountPane(workspace: workspace, first: firstDeveloper)
         }
         .sheet(item: $updateTarget) { release in
             NextVersionPane(release: release, busy: busy, stopping: cancelling,

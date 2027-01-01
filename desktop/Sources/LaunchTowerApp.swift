@@ -212,14 +212,18 @@ private struct LaunchTowerEntry: View {
     @ObservedObject var onboarding: OnboardingStore
     @ObservedObject private var monitor = ReleaseMonitor.shared
     @State private var showingSample = false
-    @State private var showingOnboarding: Bool
+    @State private var showingOnboarding = false
     @State private var startNewProject = false
     @State private var showingShared = true
     @State private var startAdding = false
+    /// 初めて起動した人への短い案内。「使い方」とは別で、手動では開かない。
+    @State private var showingFirstRun: Bool
+    /// この起動で、開発者アカウントを聞き終えたか。
+    @State private var accountAsked = false
     /// Mac専用の一覧から開いた案内か。閉じたら、開いた元の一覧へ戻す。
     @State private var guideFromMac = false
-    /// 起動時に自動で出したページ。本人が操作したら、同じページに戻っても案内を下げない。
-    @State private var automaticGuidePage: OnboardingPage?
+    /// 短い案内をまだ操作していない。操作したら、アプリが見つかっても案内を下げない。
+    @State private var firstRunUntouched = true
     let workspace: URL
 
     init(delivery: DeliveryStore, sample: ReleaseStore, onboarding: OnboardingStore, workspace: URL) {
@@ -230,16 +234,28 @@ private struct LaunchTowerEntry: View {
         let automatic = onboarding.automaticallyPresents(
             hasProjects: !delivery.workspace.projects.isEmpty, workspaceHealthy: delivery.loadProblem == nil
         )
-        _showingOnboarding = State(initialValue: automatic)
-        _automaticGuidePage = State(initialValue: automatic ? onboarding.state.page : nil)
+        _showingFirstRun = State(initialValue: automatic)
     }
 
     var body: some View {
         Group {
-            if showingOnboarding {
-                OnboardingView(store: onboarding, onInteraction: { automaticGuidePage = nil }) { destination in
+            if showingFirstRun {
+                FirstRunView(workspace: workspace, touched: { firstRunUntouched = false }) { destination, asked in
+                    // 記録できなくても閉じる。「使い方」は読んでいないので、省いたものとして残す。
+                    _ = onboarding.finish(.skipped)
+                    accountAsked = asked
+                    showingFirstRun = false
+                    startAdding = destination == .add
+                    if destination == .guide {
+                        openGuide(at: .welcome)
+                        // 使い方の入口は、いま見た画面とほとんど同じなので飛ばす。
+                        if !onboarding.advance(from: .welcome) { onboarding.browse(forward: true) }
+                    }
+                }
+                .task { await lowerFirstRunIfAppsExist() }
+            } else if showingOnboarding {
+                OnboardingView(store: onboarding) { destination in
                     showingOnboarding = false
-                    automaticGuidePage = nil
                     if guideFromMac {
                         // Mac専用の一覧から開いた案内は、そこへ戻す。追加も Mac専用の手順で始める（見本と同じ「配信の設定」に続く）。
                         guideFromMac = false
@@ -249,7 +265,6 @@ private struct LaunchTowerEntry: View {
                         showingShared = true
                     }
                 }
-                .task { await lowerGuideIfAppsExist() }
             } else if showingSample {
                 VStack(spacing: 0) {
                     HStack {
@@ -263,7 +278,7 @@ private struct LaunchTowerEntry: View {
                     ReleaseWindow(store: sample)
                 }
             } else if showingShared {
-                SharedDeliveryView(workspace: workspace, delivery: delivery, startAdding: $startAdding,
+                SharedDeliveryView(workspace: workspace, delivery: delivery, startAdding: $startAdding, accountAsked: $accountAsked,
                                    openMac: { id in delivery.select(id); showingShared = false },
                                    newMacProject: { delivery.select(nil); startNewProject = true; showingShared = false },
                                    openOnboarding: { openGuide(at: .welcome) },
@@ -291,6 +306,7 @@ private struct LaunchTowerEntry: View {
             // Mac専用の入力画面を取り外さない。通知の対象は一覧へ戻った時に開く。
             guard id != nil, !UnsavedInput.exists else { return }
             showingSample = false
+            showingFirstRun = false
             showingOnboarding = false
             guideFromMac = false
             showingShared = true
@@ -306,17 +322,16 @@ private struct LaunchTowerEntry: View {
     private func openGuide(at page: OnboardingPage) {
         startNewProject = false
         guideFromMac = !showingShared
-        automaticGuidePage = nil
         // 進み具合を保存・読込できないときも、入口のページから読めるようにする（記録はしない）。
         if !onboarding.restart(at: page) { onboarding.browse(to: page) }
         showingOnboarding = true
     }
 
-    /// 共通の台帳にアプリが1件以上あれば、自動で出した初回案内を下げる（待っている作業を案内で覆わない）。
+    /// 共通の台帳にアプリが1件以上あれば、短い案内を下げる（待っている作業を案内で覆わない）。
     /// 台帳のファイルがない保存先では、配信エンジンを起動しない（初めての人の案内の裏で何も動かさない）。
     /// アプリの有無だけを調べ、版ごとの点検を含む一覧は本画面で1回だけ読む。
-    private func lowerGuideIfAppsExist() async {
-        guard automaticGuidePage != nil, showingOnboarding,
+    private func lowerFirstRunIfAppsExist() async {
+        guard firstRunUntouched, showingFirstRun,
               FileManager.default.fileExists(atPath: workspace.appendingPathComponent("delivery.sqlite3").path) else { return }
         let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
         let folder = workspace.path
@@ -325,12 +340,10 @@ private struct LaunchTowerEntry: View {
                                                                arguments: ["list", "--has-releases"]) else { return false }
             return OnboardingStore.listHasApps(data)
         }.value
-        guard !Task.isCancelled, showingOnboarding,
-              onboarding.lowersForExistingApps(listed: listed, automaticPage: automaticGuidePage) else { return }
+        guard !Task.isCancelled, showingFirstRun, firstRunUntouched, listed else { return }
         // 次の起動で案内を一瞬出さないよう、省いたものとして記録する。保存できなくても、今回は下げる。
         _ = onboarding.finish(.skipped)
-        automaticGuidePage = nil
-        showingOnboarding = false
+        showingFirstRun = false
         showingShared = true
     }
 }
