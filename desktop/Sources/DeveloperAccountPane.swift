@@ -29,6 +29,7 @@ struct DeveloperAccountReport: Decodable, Sendable {
 
 struct DeveloperAccountResponse: Decodable, Sendable {
     let developer: DeveloperAccountReport?
+    var developer_asked: Bool? = nil
     let error: String?
 }
 
@@ -40,9 +41,10 @@ struct DeveloperAccountEntry: Equatable {
 
     init() {}
 
-    /// 保存した答えを入れる。まだ答えていない項目には、このMacや登録済みのアプリから分かる候補を入れておく。
+    /// 保存した答えを入れる。最初の案内では、このMacや登録済みのアプリから分かる候補も入れておく。
+    /// 一度答えた後は、未回答に戻した項目を候補で埋め直さない。
     init(_ report: DeveloperAccountReport) {
-        for question in report.questions { values[question.key] = question.value ?? question.candidate?.value }
+        for question in report.questions { values[question.key] = question.value ?? (report.asked == nil ? question.candidate?.value : nil) }
         rule = report.naming.saved?.rule ?? ""
         base = report.naming.saved?.base ?? ""
     }
@@ -86,7 +88,7 @@ struct DeveloperAccountPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("開発者アカウント").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text(first ? "一度答えると、アプリを追加するたびに聞きません。分からない項目は空のままで大丈夫です。"
+            Text(first ? "一度答えると、次のアプリからは聞きません。分からない項目は空のままで大丈夫です。"
                  : "次に追加するアプリから使います。登録済みのアプリは変わりません。")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             ScrollView {
@@ -153,8 +155,9 @@ struct DeveloperAccountPane: View {
                     Button("未回答に戻す") { entry.values[question.key] = nil }.buttonStyle(.link)
                 }
             }
-            if let candidate = question.candidate, entry.values[question.key] == candidate.value {
-                Label(candidate.evidence, systemImage: "magnifyingglass").font(.callout)
+            if let candidate = question.candidate, entry.values[question.key] ?? candidate.value == candidate.value {
+                let name = question.options.first { $0.value == candidate.value }?.label ?? candidate.value
+                Label((entry.values[question.key] == nil ? "候補　\(name)。" : "") + candidate.evidence + "。", systemImage: "magnifyingglass").font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if entry.values[question.key] == "none" {
@@ -239,7 +242,6 @@ struct DeveloperAccountPane: View {
 
     /// 最初の案内をまだ見せていないか。読めないときは見せない（アプリの追加を止めない）。
     nonisolated static func unasked(workspace: String) -> Bool {
-        guard let report = try? call(workspace: workspace, []).developer else { return false }
-        return report.asked == nil
+        (try? call(workspace: workspace, ["--asked"]))?.developer_asked == false
     }
 }

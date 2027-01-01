@@ -211,9 +211,9 @@ struct StartGuideReport: Decodable, Sendable {
         var naming: Naming? = nil
         var notice: String? = nil
 
-        /// 先に確かめる項目。確かめることがあるか、おすすめの印を付けられないもの。
         /// 開発者アカウントで答えたことや、このMacで確かめたこと。アプリごとに確かめ直さない。
         var settled: Bool? = nil
+        /// 先に確かめる項目。確かめることがあるか、おすすめの印を付けられないもの。
         var needsCheck: Bool { settled != true && (check != nil || notice != nil || irreversible == true || recommend != value) }
 
         var question: Question {
@@ -443,7 +443,7 @@ struct StartGuidePane: View {
 
     /// どのアプリにも共通の答えを、この場で決める。戻ったら候補だけを読み直し、入力中の値は残す。
     private var developerLink: some View {
-        Button("次からは聞かれないようにする…") { showDeveloper = true }
+        Button("「開発者アカウント」に保存しておく…") { showDeveloper = true }
             .buttonStyle(.link).disabled(busy).launchTowerCheckID("guide-developer")
             .sheet(isPresented: $showDeveloper, onDismiss: { run([]) }) {
                 DeveloperAccountPane(workspace: workspace, first: false)

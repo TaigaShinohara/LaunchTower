@@ -1047,6 +1047,8 @@ def screen_candidates(db, draft):
 def developer_settings(db, args):
     """`developer`: the answers about the person, kept once for every app. Registered apps are never changed here."""
     saved = saved_setting(db, developer.ID)
+    if args.asked:
+        return {"developer_asked": bool(saved)}
     if args.set_json is not None:
         try:
             given = json.loads(args.set_json)

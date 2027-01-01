@@ -71,6 +71,7 @@ def build_parser():
     defaults.add_argument("--regions", choices=(WORLDWIDE, "unset"))
     shared = commands.add_parser("developer", help="開発者アカウント：すべてのアプリに共通の答え（Apple・Google Playの加入、IDの付け方）を表示・変更する")
     shared.add_argument("--set", dest="set_json", metavar="JSON", help='変える項目だけを渡す。例　{"play_account": "personal"}。null で消す。登録済みのアプリは変わらない')
+    shared.add_argument("--asked", action="store_true", help="最初の案内を見せたかだけを、すぐに返す（読み取りだけ）")
     shared.add_argument("--later", action="store_true", help="最初の案内を「あとで」にしたと記録する")
     intake = commands.add_parser("intake", help="案件の開始時の確認リストを表示・保存する")
     intake.add_argument("id")

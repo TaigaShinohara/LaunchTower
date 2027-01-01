@@ -1553,15 +1553,23 @@ struct SharedDeliveryView: View {
 
     /// 開発者アカウントは、最初に一度だけ聞く。聞き終えていれば、そのまま追加へ進む。
     private func askDeveloperFirst(adding: Bool) {
+        // 確かめている間に「アプリを追加」を押しても、押したことを捨てない。
+        if adding { addAfterDeveloper = true }
         guard !checkingDeveloper else { return }
         checkingDeveloper = true
         let folder = workspace.path
         Task {
             let unasked = await Task.detached { DeveloperAccountPane.unasked(workspace: folder) }.value
             checkingDeveloper = false
-            addAfterDeveloper = adding
-            firstDeveloper = unasked
-            if unasked { showDeveloper = true } else if adding { showStartGuide = true }
+            // 案内の直後に別の画面を開いていたら、重ねない。次にアプリを追加するときに聞く。
+            if !addAfterDeveloper, NSApp.windows.contains(where: { $0.attachedSheet != nil }) { return }
+            if unasked {
+                firstDeveloper = true
+                showDeveloper = true
+            } else if addAfterDeveloper {
+                addAfterDeveloper = false
+                showStartGuide = true
+            }
         }
     }
 

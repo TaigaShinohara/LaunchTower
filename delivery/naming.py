@@ -13,6 +13,8 @@ LABELS = {KEEP: "今のIDのまま", DOMAIN: "自分のドメインから作る"
 NICKNAME_PREFIX = "apps"
 DOMAIN_SHAPE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])\Z")
 GITHUB_SHAPE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\Z")
+# The start of a GitHub access token: never kept as a user name.
+TOKEN_SHAPE = re.compile(r"gh[opsur][_-]|github[_-]pat")
 NICKNAME_SHAPE = re.compile(r"[a-z][a-z0-9]{1,30}\Z")
 # A first part that reads as the end of a domain. Two letters are country codes.
 ENDINGS = {"com", "net", "org", "info", "biz", "app", "dev", "page", "site", "online", "tech", "cloud", "studio", "games",
@@ -76,7 +78,7 @@ def identifier(rule, base, app, android=False):
             raise ValueError("持っているドメインを example.com の形で入力してください（https:// やメールアドレスは入れません）。")
         parts = list(reversed(base.split(".")))
     elif rule == GITHUB:
-        if not GITHUB_SHAPE.match(base):
+        if not GITHUB_SHAPE.match(base) or TOKEN_SHAPE.match(base):
             raise ValueError("GitHubのユーザー名を、半角の英数字とハイフンで入力してください。")
         parts = ["io", "github", base]
     elif rule == NICKNAME:

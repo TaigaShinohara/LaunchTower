@@ -41,7 +41,7 @@ class DeveloperTests(unittest.TestCase):
             return execute(self.folder, db, argparse.Namespace(**flags))
 
     def developer(self, change=None, later=False):
-        return self.run_engine(command="developer", later=later, set_json=None if change is None else json.dumps(change))["developer"]
+        return self.run_engine(command="developer", later=later, asked=False, set_json=None if change is None else json.dumps(change))["developer"]
 
     def start(self, answers=None, **flags):
         return self.run_engine(command="start", answers_json=None if answers is None else json.dumps(answers),
@@ -62,6 +62,7 @@ class DeveloperTests(unittest.TestCase):
 
     def test_only_the_given_items_change_and_null_takes_one_out(self):
         self.assertIsNone(self.developer()["asked"])
+        self.assertEqual({"developer_asked": False}, self.run_engine(command="developer", asked=True, later=False, set_json=None))
         self.developer({"apple_account": "have", "naming": {"rule": "domain", "base": "www.Example.com"}})
         report = self.developer({"play_account": "personal"})
         self.assertEqual("saved", report["asked"])
@@ -74,7 +75,8 @@ class DeveloperTests(unittest.TestCase):
 
     def test_addresses_keys_and_unknown_items_are_refused_without_repeating_them(self):
         for change in ({"email": "person@example.com"}, {"naming": {"rule": "domain", "base": "person@example.com"}},
-                       {"naming": {"rule": "github", "base": "-----BEGIN PRIVATE KEY-----"}}, {"naming": {"rule": "domain"}},
+                       {"naming": {"rule": "github", "base": "-----BEGIN PRIVATE KEY-----"}},
+                       {"naming": {"rule": "github", "base": "ghp-abcdef"}}, {"naming": {"rule": "domain"}},
                        {"naming": "example.com"}, {"play_account": "na"}, {"apple_account": ["have"]}, {}, []):
             with self.subTest(change=change), self.assertRaises(ValueError) as caught:
                 self.developer(change)
@@ -148,6 +150,10 @@ class DeveloperTests(unittest.TestCase):
         merged, kept = carry_registered(old, {"targets": {"android": target}}, guide.defaulted(draft))
         self.assertEqual("organization", merged["targets"]["android"]["play_account"])
         self.assertIn("android.play_account", kept)
+        # An account made after this app was added: what was shown is what is registered.
+        none = {"targets": {"android": {**target, "play_account": "none"}}}
+        merged, _ = carry_registered(none, {"targets": {"android": target}}, guide.defaulted(draft))
+        self.assertEqual("personal", merged["targets"]["android"]["play_account"])
         # Answered for this app: the answer wins.
         self.start({"play_account": "personal"})
         draft = json.loads(self.settings()[guide.DRAFT_ID])

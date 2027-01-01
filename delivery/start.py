@@ -613,7 +613,7 @@ def asked_again(item, known):
     if item["key"] not in ACCOUNT_FIELDS or item["key"] not in (known or {}):
         return item
     value, evidence = known[item["key"]]
-    return {**item, "default": value, "notice": f"{evidence}から入れています。違うときは選び直します。"}
+    return {**item, "default": value, "notice": f"{evidence}。この答えを入れてあります。違うときは選び直します。"}
 
 
 class ProposalChanged(ValueError):
@@ -745,7 +745,7 @@ def for_person(items, values, known=None):
         if item["key"] in ACCOUNT_FIELDS and item.get("evidence"):
             # Already said by the person or seen on this Mac: nothing to look at again for each app.
             rows.append({**{key: part for key, part in item.items() if key != "check"}, "settled": True,
-                         "brief": f"{item['evidence'][0]}。このアプリだけ変えることもできます。"})
+                         "brief": f"{item['evidence'][0]}。" + ("" if item["key"] == "mac" else "このアプリだけ変えることもできます。")})
             continue
         rows.append(with_naming(question_guide.shown(item, platforms, item.get("value", "")), values, value, (known or {}).get("naming")))
     return rows
