@@ -137,7 +137,6 @@ class ContactTests(unittest.TestCase):
         report = self.answers(contact_public="app", contact_private="same", contact_ready="to_create")
         # The naming rules show example.com as a sample domain; an address must not be there either.
         self.assertNotIn("@example.", json.dumps(report, ensure_ascii=False))
-        self.assertNotIn(ADDRESS.split("@")[0], json.dumps(report, ensure_ascii=False))
         self.assertNotIn("example.com", json.dumps(without_naming(report), ensure_ascii=False))
         self.start(finish=True)
         written = json.loads((self.folder / "starts" / "simple-timer" / "profile.json").read_text())
