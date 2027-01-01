@@ -46,8 +46,8 @@ class Needs(unittest.TestCase):
     def test_the_workflow_deletes_every_path_that_skips_the_guard(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         removals = re.findall(r"run: rm -rf (.+)", workflow)
-        # guard, installer, macos-guard and macos-installer.
-        self.assertEqual(len(removals), 4)
+        # guard, installer and macos-guard.
+        self.assertEqual(len(removals), 3)
         for line in removals:
             self.assertEqual(set(line.split()), {"delivery", "desktop", "assets", "evals", "agent-os/guides", "AGENTS.md", "CHANGELOG*.md"})
         for path in ("delivery/x", "desktop/x", "assets/x", "evals/x", "agent-os/guides/x", "AGENTS.md", "CHANGELOG-2.md"):
