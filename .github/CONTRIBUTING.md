@@ -118,7 +118,7 @@ Linux and macOS differ in these ways:
 - The Mac app needs Xcode: `bash desktop/build.sh`, then `bash desktop/build.sh --test`. On Linux, only the CI's macOS job can check a change to Swift.
 - Run the tests as an ordinary user. As root, the tests that expect a file to be refused fail (an adb owned by someone else, a read-only settings file).
 
-A macOS job marked cancelled with no steps got no runner from GitHub. That run counts as failed; run the job again. The Swift source of the app is built and tested in CI, but no audit reads it there yet.
+A macOS job marked cancelled with no steps got no runner from GitHub, and that run counts as failed. `.github/workflows/retry-unstarted.yml` runs those jobs again, up to three times, when no other job failed. The Swift source of the app is built and tested in CI, but no audit reads it there yet.
 
 ## Style
 
