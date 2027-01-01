@@ -327,7 +327,8 @@ struct SharedDeliveryUIChecks {
         try await click("practice-next", in: window)
         try await click("practice-add", in: window)
         // 初めての追加では、開発者アカウントを先に一度だけ聞く。「あとで」で追加へ進み、次からは聞かない。
-        _ = try await anchor("developer-later")
+        // 読み込みの間は「あとで」を押せない。Xcodeを初めて調べるMacでは数秒かかるので、答えの欄が出るまで待つ。
+        _ = try await anchor("developer-naming")
         try await capture(window.attachedSheet ?? window, workspace: workspace, name: "developer-first")
         try await click("developer-later", in: window)
         _ = try await anchor("guide-folder")
