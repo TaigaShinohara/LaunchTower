@@ -933,6 +933,8 @@ struct SharedDeliveryView: View {
     @State private var registered: [String] = []
     /// ストアの下書きまで進める前の確認。
     @State private var updateTarget: SharedRelease?
+    /// 質問に答えて進める画面で開く、アプリかバージョン。
+    @State private var soloTarget: StoreIdsTarget?
     @State private var reports = [String: GoReport.Release]()
     @State private var storeRun: HandsFreeRun?
     /// ストアの処理や審査を待つ間、状態を自動で読み取る。本人がオンにしたときだけ。
@@ -1815,6 +1817,12 @@ struct SharedDeliveryView: View {
         .sheet(item: $storeIdsApp) { target in
             StoreIdsPane(workspace: workspace, app: target.id) { reloadQueuedList() }
         }
+        .sheet(item: $soloTarget) { target in
+            SoloPane(workspace: workspace, opening: target.id, finished: { reloadQueuedList() }) { approval in
+                selectedID = approval.release
+                perform([approval.action, approval.release])
+            }
+        }
         .sheet(item: $missingApp) { target in
             MissingQuestionsPane(workspace: workspace, app: target.id) { reloadQueuedList() }
         }
@@ -2253,6 +2261,8 @@ struct SharedDeliveryView: View {
                                            handed: via, stage: stage, store: store, storeOpened: via == .console,
                                            copiedNow: copiedNow,
                                            openAfterLaunch: launched && FlightProgress.remaining(flight?.parts ?? []) != nil)
+        // 審査を待つ間と公開の後のほかは、質問の画面が次の一手を示す。提出と公開の確認票も、そこから開く。
+        let solo = Self.answering(release) && display.kind != .working && !["review", "complete", "publication"].contains(step?.code ?? "")
         let icon = icon(release)
         let seenKey = Self.seenKey(release.id, phase)
         let snapshot = flight?.snapshot
@@ -2270,7 +2280,7 @@ struct SharedDeliveryView: View {
             if let publication { openTaskDetails(phase: phase, target: publication) }
             else { simple = false }
         }
-        SimpleStatusView(display: display, name: aliases[release.id] ?? release.app,
+        SimpleStatusView(display: solo ? SimpleStatus.answering(display) : display, name: aliases[release.id] ?? release.app,
                          scope: "\(release.platformTitle)\(channel)　\(release.version)（ビルド \(release.build)）",
                          icon: icon, seed: release.id, flight: flight,
                          launch: launched && display.kind == .done
@@ -2282,6 +2292,10 @@ struct SharedDeliveryView: View {
                          back: showList ? nil : { showList = true }, openDetails: openDetails) {
             if launched, let flight {
                 launchedControls(release, flight: flight, icon: icon)
+            } else if solo {
+                Button("質問に答えて進める…") { soloTarget = StoreIdsTarget(id: release.id) }
+                    .modifier(NextButtonLook(quiet: false))
+                    .launchTowerCheckID("simple-solo")
             } else if askIntake, let intake = release.intake {
                 Button("質問に答える…") { openIntake(intake, release: release) }
                     .modifier(NextButtonLook(quiet: false))
@@ -2377,6 +2391,16 @@ struct SharedDeliveryView: View {
         }
     }
 
+    /// 質問に答えて進められるバージョンか（公開中のiOSアプリの更新）。
+    private static func answering(_ release: SharedRelease) -> Bool {
+        release.platform == "ios" && release.track == "production" && release.checks?.contains { $0.name == "update_readiness" } == true
+    }
+
+    /// 次のバージョンの準備。iOSは質問に答えて始め、ほかのストアは番号を入れて始める。
+    private func prepareNext(_ release: SharedRelease) {
+        if release.platform == "ios" { soloTarget = StoreIdsTarget(id: HandsFreeRun.app(of: release.id)) } else { updateTarget = release }
+    }
+
     private static func seenKey(_ id: String, _ phase: String?) -> String { id + "#" + (phase ?? "") }
 
     private func icon(_ release: SharedRelease) -> NSImage? {
@@ -2416,8 +2440,9 @@ struct SharedDeliveryView: View {
                 .modifier(NextButtonLook(quiet: false))
                 .launchTowerCheckID("simple-share")
             }
-            Button("次のバージョンを準備…") { updateTarget = release }
+            Button("次のバージョンを準備…") { prepareNext(release) }
                 .modifier(NextButtonLook(quiet: true))
+                .launchTowerCheckID("simple-next-version")
         }
         FittingRow {
             if !reduceMotion {
@@ -3370,7 +3395,11 @@ struct SharedDeliveryView: View {
         Divider()
         detailSection("登録内容", id: "section-registration") {
             if release.track == "production" {
-                Button("次のバージョンを準備…") { updateTarget = release }.disabled(busy)
+                if Self.answering(release) {
+                    Button("質問に答えて進める…") { soloTarget = StoreIdsTarget(id: release.id) }.disabled(busy)
+                } else {
+                    Button("次のバージョンを準備…") { prepareNext(release) }.disabled(busy)
+                }
             }
             HStack {
                 if let intake = release.intake, intake.saved_at != nil {

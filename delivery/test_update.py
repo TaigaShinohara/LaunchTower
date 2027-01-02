@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import launchtower
+import solo
 import update as updating
 from launchtower import database, execute, fetch
 
@@ -679,9 +680,11 @@ class UpdateTests(unittest.TestCase):
             for item in ("upload", "draft", "build_selection"):
                 self.run_command("record-store-state", id=rid, item=item, version="1.1.0", build="7",
                                  source=url, value="complete", checked_by="person")
-            for name, text in launchtower.MANUAL.items():
+            def attest(name):
                 self.run_command("attest", id=rid, check=name, outcome="pass", checked_by="person",
-                                 evidence="架空の端末と管理画面", note=text + "を照合した")
+                                 evidence="架空の端末と管理画面", note=launchtower.MANUAL[name] + "を照合した")
+            for name in launchtower.MANUAL.keys() - {"checklist"}:
+                attest(name)
             report = self.run_command("update-status", id=rid)["update"]
             for identifier, row in self.rows(report).items():
                 if identifier == "store.listing_text":
@@ -689,6 +692,18 @@ class UpdateTests(unittest.TestCase):
                                 values={"ja": {"subtitle": "新しいサブタイトル", "description": "一行目\n二行目"}})
                 elif row["state"] != "ok":
                     self.record(identifier, outcome="not_applicable", note="架空アプリの機能と適用条件を照合し対象外")
+            # One sentence cannot settle the whole checklist of an update: each question is answered first.
+            with self.assertRaisesRegex(ValueError, "まとめて合格にできません"):
+                attest("checklist")
+            with database(self.folder) as db:
+                release = fetch(db, "releases", rid)
+                profile = fetch(db, "profiles", release["app"])
+                state, _ = launchtower.snapshot(db, profile, release)
+                for row in solo.questions(db, profile, release, state):
+                    self.assertNotEqual("later", row["status"], row["question"]["id"])
+                    if row["status"] == "open":
+                        solo.keep(db, release, row["question"]["id"], row["stamp"], "ok")
+            attest("checklist")
             plan = self.run_command("apple-screen", id=rid)["apple_screen"]
             self.assertIn("confirmation", plan, plan["hold"])
             self.assertEqual(plan["next"], "approval")

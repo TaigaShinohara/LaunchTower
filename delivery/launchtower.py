@@ -89,6 +89,7 @@ osg_texts = _LazyModule("osg_texts")
 policy_pages = _LazyModule("policy_pages")
 store_lookup = _LazyModule("store_lookup")
 fixplan = _LazyModule("fixplan")
+solo = _LazyModule("solo")
 pages = _LazyModule("pages")
 catalog = _LazyModule("products")
 guide = _LazyModule("start")
@@ -2868,6 +2869,8 @@ def review_sections(db, target, release, state, action, metadata_digest):
                 ({"upload": "投入", "draft": "下書き", "build_selection": "ビルド選択"}[row["item"]],
                  " · ".join([{"person": "本人", "ai": "AI", "automatic": "自動検査"}[row["checked_by"]],
                              row["checked_at"], row["source"]])) for row in screen["records"]]))
+    if answers := solo.answer_rows(db, release):
+        sections.append(section("answers", "この版について本人が答えたこと", answers))
     if action == "submit" and (fix := rejection_fix(db, target, release)):
         rows = [] if release["platform"] == "android" else [("指摘番号", "、".join(fix["guidelines"]) or "なし")]
         if fix.get("note"):
@@ -3323,6 +3326,13 @@ def attest(db, profile, release, args):
         raise ValueError("対象成果物の署名と版を照合してから記録してください。")
     if args.check == "declarations" and args.outcome == "pass" and getattr(args, "checked_by", None) != "person":
         raise ValueError("申告の確定は本人が行ってください。")
+    if (args.check == "checklist" and args.outcome == "pass" and release.get("update") and release["platform"] == "ios"
+            and release["track"] == "production"):
+        # An update is checked box by box, from the person's answers. One sentence for all of them is not evidence.
+        if getattr(args, "checked_by", None) != "person":
+            raise ValueError("提出前チェックリストは、本人の答えから記録します。")
+        if problem := solo.checklist_problem(db, profile, release, state):
+            raise ValueError(problem)
     evidence = {"message": args.note.strip(), **updating.proof(args, args.outcome, args.note, now())}
     if args.check == "checklist":
         # 確認したときのルールを残す。あとでルールだけが変わったら、記録は消さずに見直しをすすめる（rules_update）。
@@ -4009,6 +4019,8 @@ def execute(folder, db, args, *, already_locked=False):
             return start_session(folder, db, args)
     if command == "go":
         return go(folder, db, args)
+    if command == "solo":
+        return solo.command(folder, db, args)
     if command == "update":
         return adopt_update(folder, db, args)
     if command == "tester-check":
@@ -4784,6 +4796,8 @@ def execute(folder, db, args, *, already_locked=False):
             result = adapter.review_draft(remote, create=True)
             save_operation(db, release, "review-draft", fingerprint([readback_scope(target), keys["storefront"]]), "verified", {})
             return {"draft": result, "message": store_result_message("review-draft", "verified")}
+        if command == "submit" and release["platform"] == "ios" and release["track"] == "production" and release.get("update"):
+            solo.before_submit(db, profile, release, state)
         if command == "submit" and play_production(target, release):
             adapter.plan(release, state["images"], target["locales"],
                          next((item.get("sha256") for item in state["checks"] if item["name"] == "artifact"), None),

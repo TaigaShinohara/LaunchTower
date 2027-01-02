@@ -1436,7 +1436,7 @@ def check_versions():
     except OSError:
         errors.append(f"VERSION file not found at {vfile}")
         return
-    for name in ("rejection-patterns.json", "regulatory-deadlines.json", "store-lead-times.json", "store-id-rules.json", "pages-hosting.json", "store-contacts.json", "store-submission-facts.json", "store-distribution-regions.json", "store-screenshot-sizes.json", "store-play-screenshot-rules.json", "store-creative-assets.json", "store-screenshot-composition.json", "listing-vocabulary.json", "store-app-preview-specs.json", "store-lookup-facts.json", "policy-sentences.json", "store-locales.json", "play-account-restrictions.json", "health-declaration-terms.json", "dependency-declarations.json", "guard-purpose-strings.json"):
+    for name in ("rejection-patterns.json", "regulatory-deadlines.json", "store-lead-times.json", "store-id-rules.json", "pages-hosting.json", "store-contacts.json", "store-submission-facts.json", "store-distribution-regions.json", "store-screenshot-sizes.json", "store-play-screenshot-rules.json", "store-creative-assets.json", "store-screenshot-composition.json", "listing-vocabulary.json", "store-app-preview-specs.json", "store-lookup-facts.json", "policy-sentences.json", "store-locales.json", "play-account-restrictions.json", "health-declaration-terms.json", "dependency-declarations.json", "guard-purpose-strings.json", "solo-questions.json"):
         try:
             with open(os.path.join(ROOT, "data", name), encoding="utf-8") as f:
                 got = json.load(f).get("version")

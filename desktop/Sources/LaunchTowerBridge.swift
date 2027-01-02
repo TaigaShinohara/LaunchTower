@@ -91,13 +91,15 @@ final class LaunchTowerBridge: @unchecked Sendable {
         case "go":
             // 進行中の全バージョンで、点検・ビルド・テスト・送信を続けて行うことがある。
             return 2 * (7200 + 7200 + 3600) + cleanup
+        case "solo" where arguments.contains("--run"):
+            return 2 * (7200 + 7200 + 3600) + cleanup
         case "upload-build":
             return 3600 + cleanup
         case "prepare" where arguments.count < 2:
             return 4 * 3600
         case "preflight" where arguments.contains("--store"):
             return 600
-        case "prepare", "check", "draft", "resume":
+        case "prepare", "check", "draft", "resume", "solo":
             return 1800
         case "submit", "publish", "review-draft", "review-signin", "review-contact", "data-safety", "store-status",
              "verify-publication", "import-qa":
@@ -119,7 +121,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
         }
         if command == "data-safety" { return arguments.contains("--send") }
         if command == "resume" { return arguments.contains("--run") }
-        if command == "go" { return arguments.contains("--to-store") }
+        if command == "go" || command == "solo" { return arguments.contains("--to-store") }
         return false
     }
 
@@ -129,6 +131,7 @@ final class LaunchTowerBridge: @unchecked Sendable {
         if writesToStore(arguments) { return true }
         let command = arguments.first ?? ""
         if command == "resume" { return arguments.contains("--prepare") }
+        if command == "solo" { return arguments.count > 2 }
         return ["build", "qa", "capture", "go", "prepare", "check"].contains(command)
     }
 

@@ -698,7 +698,7 @@ enum WorkLane {
         if command == "list" { return list }
         if let named = arguments.firstIndex(of: "--app"), arguments.indices.contains(named + 1) { return arguments[named + 1] }
         guard arguments.count > 1 else { return shared }
-        if command == "go" { return arguments[1] }
+        if command == "go" || command == "solo" { return HandsFreeRun.app(of: arguments[1]) }
         // 「/」で始まるのはファイルの場所（設定ファイルの読み込み）で、バージョンの名指しではない。
         guard arguments[1].contains("/"), !arguments[1].hasPrefix("/") else { return shared }
         return HandsFreeRun.app(of: arguments[1])

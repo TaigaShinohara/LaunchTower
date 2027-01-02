@@ -63,7 +63,7 @@ def run(arguments, stdin=None):
         return result.read_bytes() if result.exists() else b'{"error":"missing device fixture"}', 0
     if arguments == ["list"] and list_fault.exists():
         return list_fault.read_bytes(), 0
-    answer = workspace / f"{arguments[0]}-fixture.json" if arguments and arguments[0] in ("go", "submit", "start") else None
+    answer = workspace / f"{arguments[0]}-fixture.json" if arguments and arguments[0] in ("go", "submit", "start", "solo") else None
     if arguments and arguments[0] == "prepare" and (workspace / "go-fixture.json").exists():
         with open(workspace / "calls.jsonl", "a") as calls:
             calls.write(json.dumps(arguments) + "\n")

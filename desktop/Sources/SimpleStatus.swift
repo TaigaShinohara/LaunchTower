@@ -449,6 +449,12 @@ enum SimpleStatus {
         return stage == "publish" || stage == "review" ? "section-next" : nil
     }
 
+    /// 質問に答えて進めるバージョンの表示。直前の結果と、止まっている理由は残す。
+    static func answering(_ display: Display) -> Display {
+        Display(kind: .turn, title: "質問に答えて進めます", detail: nil, attention: display.attention, note: display.note, locked: display.locked,
+                publicationNote: display.publicationNote)
+    }
+
     /// 誰の番か。題名の上に、記号と一緒に出す。終わった画面では出さない。
     static func turnWord(_ display: Display) -> String? {
         switch display.kind {

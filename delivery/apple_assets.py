@@ -147,7 +147,8 @@ def chosen_groups(images, mappings, image_specs):
     return result
 
 
-def sync(client, app, localizations, target, images):
+def slot_groups(client, target, images):
+    """({slot: placement group}, {group: specs}, {spec ID: spec}) by Apple's current specs."""
     groups = target.get("placement_groups", {})
     if not images or groups and (set(groups) != {image["slot"] for image in images} or len(set(groups.values())) != len(groups)):
         raise StoreError("Appleの掲載枠とAsset Libraryの配置グループを照合してください。")
@@ -165,6 +166,36 @@ def sync(client, app, localizations, target, images):
                                image_specs)
     if any(group not in mappings or (available and group not in available) for group in groups.values()):
         raise StoreError("Appleの現行仕様に存在しない掲載枠が含まれています。")
+    return groups, mappings, image_specs
+
+
+def picture_gaps(client, localizations, target, images):
+    """What is not the same between our pictures and the version's slots, by content and order. Reads only."""
+    groups, _, _ = slot_groups(client, target, images)
+    found, slots = [], defaultdict(list)
+    for image in images:
+        slots[image["locale"], groups[image["slot"]]].append(image)
+    for (locale, group), pictures in slots.items():
+        if locale not in localizations:
+            found.append(f"{locale} の掲載言語がストアにありません")
+            continue
+        ours = {prefix + image["sha256"]: image["sha256"] for image in pictures for prefix in (REFERENCE_PREFIX, LEGACY_REFERENCE_PREFIX)}
+        try:
+            taken = {identifier: key for key, (identifier, _) in placed_pictures(client, localizations[locale], group, pictures).items()}
+        except StoreError as exc:
+            if exc.status:
+                raise
+            found.append(f"{locale}: {exc}")
+            continue
+        order = [taken.get(identifier) or ours.get(client.request(f"/v1/appAssetLibraryImages/{identifier}")["data"]["attributes"].get("referenceName"))
+                 for identifier in map(image_id, placements(client, localizations[locale], group))]
+        if order != [image["sha256"] for image in pictures]:
+            found.append(f"{locale} の画像の中身か順番が原稿と違います")
+    return found
+
+
+def sync(client, app, localizations, target, images):
+    groups, mappings, image_specs = slot_groups(client, target, images)
     expected = defaultdict(list)
     plans = []
     for image in images:

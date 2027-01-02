@@ -1,4 +1,5 @@
 """Updating an app that is already published: what carries over, what to check, and what only the person can do."""
+import functools
 import hashlib
 import json
 import re
@@ -138,23 +139,25 @@ def facts(files):
     return found
 
 
+@functools.lru_cache(maxsize=16)
+def commit_facts(repo, commit, prefix):
+    """The facts of one commit. A commit never changes, so it is read once for each process."""
+    paths = list(filter(relevant, filter(None, git(repo, "ls-tree", "-r", "-z", "--name-only", commit).split("\0"))))
+    texts = blobs(repo, [f"{commit}:{prefix}{path}" for path in paths])
+    return facts({path: texts[f"{commit}:{prefix}{path}"] for path in paths})
+
+
 def source_diff(repo, platform, ref):
     """Compare the published commit with the working tree. Read-only and offline."""
     commit = git(repo, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}").strip()
-    top = Path(git(repo, "rev-parse", "--show-toplevel").strip())
-    prefix = git(repo, "rev-parse", "--show-prefix").strip()
-    before, after = {}, {}
-    old = filter(None, git(repo, "ls-tree", "-r", "-z", "--name-only", commit).split("\0"))
+    top, prefix = (git(repo, "rev-parse", "--show-toplevel", "--show-prefix").split("\n") + [""])[:2]
+    top, after = Path(top), {}
     new = filter(None, git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"))
-    paths = list(filter(relevant, old))
-    texts = blobs(repo, [f"{commit}:{prefix}{path}" for path in paths])
-    for path in paths:
-        before[path] = texts[f"{commit}:{prefix}{path}"]
     for path in filter(relevant, new):
         file = top / prefix / path
         if file.is_file() and not file.is_symlink() and file.stat().st_size <= 4 * 1024 * 1024:
             after[path] = file.read_text(encoding="utf-8", errors="replace")
-    then, now = facts(before), facts(after)
+    then, now = commit_facts(str(repo), commit, prefix), facts(after)
     names = ("android_permissions",) if platform == "android" else ("purpose_strings", "entitlements")
     return {
         "published_ref": ref, "commit": commit[:12],

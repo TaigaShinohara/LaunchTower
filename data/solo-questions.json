@@ -1,0 +1,1374 @@
+{
+ "version": "2.6.0",
+ "updated": "2027-01-02",
+ "description": "What the person is asked when an update of a published iOS app is taken to the store by scripts alone. Each question stands for boxes of docs/PRE-SUBMISSION-CHECKLIST.md, update checks, review readiness and attestations; solo.py writes those records from the answers. box_digests ties every box to the wording it was translated from: a changed box fails the test until its question is read again.",
+ "facts": {
+  "login": "ログインもアカウント作成もない",
+  "account_creation": "アプリの中でアカウントを作れない",
+  "purchases": "アプリ内課金がない",
+  "ai": "生成AIを使わない",
+  "children": "子ども向けではなく、13歳未満のデータを集めない",
+  "ugc": "利用者の投稿やメッセージがない",
+  "collects": "端末の外へ集めるデータがない",
+  "tracking": "トラッキングをしない",
+  "eu": "EUで配信しない",
+  "us": "米国で配信しない",
+  "china": "中国本土で配信しない",
+  "france": "フランスで配信しないか、OS以外の暗号を使わない",
+  "worldwide": "配信する国を選んでいて、シリアは入っていない",
+  "medical": "健康・医療の分野ではなく、年齢制限でも医療の情報が多いと答えていない"
+ },
+ "questions": [
+  {
+   "id": "signing",
+   "stage": "before",
+   "title": "サインインと署名",
+   "ask": "XcodeにApple Developerのアカウントでサインインできていますか。",
+   "how": "Xcodeの Settings > Accounts を開き、アカウントに赤い警告や「サインインし直す」が出ていないことを見ます。",
+   "fix": "Xcodeでサインインし直してから答えてください。",
+   "basis": [
+    "release"
+   ],
+   "update": [
+    "env.signing"
+   ],
+   "ok": "サインインできている"
+  },
+  {
+   "id": "membership",
+   "stage": "before",
+   "title": "開発者アカウントと契約",
+   "ask": "Apple Developer Program は有効で、未同意の契約はありませんか。",
+   "how": "App Store Connect のトップと「ビジネス」を開き、期限切れや同意待ちの表示がないことを見ます。",
+   "fix": "契約への同意は、アカウント所有者が自分で内容を読んで行います。終わってから答えてください。",
+   "basis": [
+    "release"
+   ],
+   "boxes": [
+    "R-01",
+    "R-02"
+   ],
+   "attest": [
+    "account"
+   ],
+   "evidence": [
+    "account"
+   ],
+   "link": "business",
+   "ok": "有効で、同意待ちもない"
+  },
+  {
+   "id": "account_move",
+   "stage": "before",
+   "title": "アカウントの種類の変更",
+   "ask": "個人から法人へ、アカウントの切り替えを進めている途中ですか。",
+   "how": "切り替えは何か月もかかることがあります。途中なら、いまのアカウントで出せるかをAppleに確かめてください。",
+   "fix": "切り替えの状況をAppleに確かめてから答えてください。",
+   "basis": [
+    "release"
+   ],
+   "boxes": [
+    "R-03"
+   ],
+   "na": "切り替えはしていない",
+   "ok": "途中だが、この版は出せると確かめた"
+  },
+  {
+   "id": "visible_changes",
+   "stage": "before",
+   "title": "利用者に見える変化",
+   "ask": "いま使っている人が更新したとき、驚く変化はありませんか。",
+   "how": "例　初回案内がもう一度出る、保存済みの記録の名前や設定が変わる、機能がなくなる。意図した変化なら、変更点の文に書いてあれば「問題なし」です。",
+   "fix": "アプリを直すか、変更点の文に書いてから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "U-08"
+   ],
+   "update": [
+    "source.visible_changes"
+   ],
+   "ok": "問題なし"
+  },
+  {
+   "id": "data_migration",
+   "stage": "before",
+   "title": "保存データの引き継ぎ",
+   "ask": "保存の形式や場所を変えましたか。変えた場合、公開中の版のデータから移すテストに通りましたか。",
+   "how": "下に、公開中の版との違いを機械で読んだ結果を出しています。",
+   "fix": "移行のテストを用意して通してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "U-06"
+   ],
+   "update": [
+    "source.data_migration"
+   ],
+   "evidence": [
+    "schema_diff"
+   ],
+   "na": "保存の形式も場所も変えていない",
+   "ok": "変えた。移行のテストに通った"
+  },
+  {
+   "id": "preserve_data",
+   "stage": "before",
+   "title": "保存データの保護",
+   "ask": "読み込みに失敗したときや、取得した値が空のときに、保存済みの記録が消えたり空で上書きされたりしませんか。",
+   "how": "例　ヘルスケアの許可を切る、通信を切る、ファイルを壊れたものに替える。そのあとも元の記録が残ることを確かめます。",
+   "fix": "消えないように直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "U-06"
+   ],
+   "update": [
+    "source.preserve_data"
+   ],
+   "na": "外から読み直して保存する値がない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "permission_diff",
+   "stage": "before",
+   "title": "権限と説明文の増減",
+   "ask": "公開中の版からの、権限・説明文・entitlement の増減は意図したものですか。",
+   "how": "下の増減を1つずつ見ます。消えた説明文は、送信を断られる原因になります。",
+   "fix": "意図しない増減を直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "update": [
+    "source.permission_diff"
+   ],
+   "evidence": [
+    "permission_diff"
+   ],
+   "note_on_ok": true,
+   "ok": "どれも意図したもの"
+  },
+  {
+   "id": "purpose_strings",
+   "stage": "before",
+   "title": "許可を求める理由の文",
+   "ask": "カメラや写真などの許可を求める文は、それを使う機能を具体的に書いていますか。",
+   "how": "例　「写真に保存した画像を、カタログの表紙に使います」。許可の画面を1つずつ出して読みます。",
+   "fix": "Info.plist の説明文を直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-11"
+   ],
+   "na": "許可を求める機能がない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "permission_screen",
+   "stage": "before",
+   "title": "許可の前に出す説明の画面",
+   "ask": "許可の画面の前に自作の説明を出す場合、ボタンは「続ける」か「次へ」の1つだけですか。",
+   "how": "「許可」という名前のボタンや、閉じる・キャンセルのボタンがあると断られます。法律で必要な同意も取る画面は別です。",
+   "fix": "ボタンを直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-14"
+   ],
+   "na": "説明の画面を出していない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "consent",
+   "stage": "before",
+   "title": "データを集める前の同意",
+   "ask": "データを集める前に同意を取り、同意を取り消しても、関係ない機能は使えますか。",
+   "how": "同意しない場合と、あとで取り消した場合の両方を試します。",
+   "fix": "同意の流れを直してから答えてください。",
+   "basis": [
+    "declared",
+    "source"
+   ],
+   "boxes": [
+    "S-10",
+    "S-16"
+   ],
+   "when": "collects",
+   "ok": "問題なし"
+  },
+  {
+   "id": "tracking",
+   "stage": "before",
+   "title": "トラッキングの許可",
+   "ask": "ほかの会社のデータと結びつける前に、Appleのトラッキング許可の画面を出していますか。",
+   "how": "新しく入れ直した端末で、許可の前にトラッキングが始まらないことを見ます。",
+   "fix": "許可の画面を出すように直してから答えてください。",
+   "basis": [
+    "declared",
+    "source"
+   ],
+   "boxes": [
+    "A-07"
+   ],
+   "when": "tracking",
+   "ok": "問題なし"
+  },
+  {
+   "id": "secure_storage",
+   "stage": "before",
+   "title": "鍵とログイン情報の保存場所",
+   "ask": "パスワード、トークン、鍵は、キーチェーンに保存し、バックアップの対象から外していますか。",
+   "how": "ファイルや UserDefaults に置いていないことを、保存する場所で確かめます。アプリの中に秘密の鍵を入れていないことも見ます。",
+   "fix": "保存場所を直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-18",
+    "S-23"
+   ],
+   "na": "パスワードもトークンも鍵も保存しない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "biometrics",
+   "stage": "before",
+   "title": "Face ID・Touch ID",
+   "ask": "Face ID や Touch ID で守っているものがお金や健康の情報なら、キーチェーンの鍵と結びつけていますか。",
+   "how": "成功・失敗の返事だけで開く作りは、回避できます。",
+   "fix": "キーチェーンの鍵を使う作りに直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-19"
+   ],
+   "na": "重要な情報を生体認証で守っていない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "https",
+   "stage": "before",
+   "title": "通信の暗号化",
+   "ask": "通信はすべて HTTPS ですか。",
+   "how": "Info.plist の App Transport Security に例外がないことを見ます。通信しないアプリは「当てはまらない」です。",
+   "fix": "HTTPSに直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-21"
+   ],
+   "na": "通信しない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "deep_links",
+   "stage": "before",
+   "title": "アプリを開くリンク",
+   "ask": "リンクからアプリが開く場合、リンクの中身を確かめてから使い、ログインや個人の情報は Universal Links で受けていますか。",
+   "how": "おかしな値を入れたリンクで開いても、壊れたり勝手に操作されたりしないことを見ます。",
+   "fix": "受け取る値の確認を足してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-24"
+   ],
+   "na": "リンクからは開かない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "login_session",
+   "stage": "before",
+   "title": "ログインの安全",
+   "ask": "外部サービスのログインは PKCE を使い、ログアウトするとトークンが端末から消えますか。",
+   "how": "秘密の値がアプリの中にないことも確かめます。",
+   "fix": "ログインの作りを直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-25"
+   ],
+   "when": "login",
+   "ok": "問題なし"
+  },
+  {
+   "id": "social_login",
+   "stage": "before",
+   "title": "ほかのサービスでのログイン",
+   "ask": "GoogleやFacebookなどのログインを使う場合、Appleでサインインなど、同じように使える選択肢がありますか。",
+   "how": "ログイン画面に並んで出ていることを見ます。",
+   "fix": "選択肢を足してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "A-08"
+   ],
+   "when": "login",
+   "na": "ほかのサービスでのログインがない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "hidden_features",
+   "stage": "before",
+   "title": "隠れた機能と後からの切り替え",
+   "ask": "審査で見せていない機能や、審査のあとに外から切り替わる機能はありませんか。",
+   "how": "隠しメニュー、開発用の画面、サーバーの設定で出る機能、あとから読み込むプログラムがないことを見ます。",
+   "fix": "なくすか、審査メモに書いてから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "A-05",
+    "A-11"
+   ],
+   "ok": "ない"
+  },
+  {
+   "id": "private_api",
+   "stage": "before",
+   "title": "使ってよい機能だけか",
+   "ask": "非公開の機能や、廃止された機能を使っていませんか。",
+   "how": "Xcodeでビルドしたときの警告に「deprecated」や非公開APIの指摘がないことを見ます。",
+   "fix": "警告を直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "A-09"
+   ],
+   "ok": "使っていない"
+  },
+  {
+   "id": "background",
+   "stage": "before",
+   "title": "バックグラウンドの動作",
+   "ask": "登録したバックグラウンドの動作は、どれも実際に使っていますか。",
+   "how": "Xcodeの Signing & Capabilities > Background Modes のチェックと、アプリの動きを比べます。",
+   "fix": "使っていないものを外してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "A-12"
+   ],
+   "na": "バックグラウンドで動かない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "sdk_floor",
+   "stage": "before",
+   "title": "ビルドに使うXcodeと対応OS",
+   "ask": "いまAppleが求めるXcodeとSDKでビルドし、対応OSも下限を満たしていますか。",
+   "how": "2027年4月まで: iOS 26以降のSDK、iOS 13以降が対象。2027年4月から: iOS 27以降のSDK、iOS 15以降が対象。Xcodeの General > Minimum Deployments で見ます。",
+   "fix": "Xcodeを更新するか、対応OSを上げてから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "A-20",
+    "A-31"
+   ],
+   "link": "https://developer.apple.com/app-store/submitting/",
+   "ok": "満たしている"
+  },
+  {
+   "id": "iphone_duo",
+   "stage": "before",
+   "title": "iPhone Duo の表示",
+   "ask": "iOS 27.1以降のSDKでビルドする場合、iPhone Duoのシミュレータで外側・開いた画面・半分折った画面を見ましたか。",
+   "how": "各向きで、カメラと折り目に文字やボタンが重ならないこと、ツールバーの項目に絵と名前の両方があることを見ます。画像は2027年4月から必須です。",
+   "fix": "表示を直すか、画像を用意してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "A-27",
+    "A-28",
+    "A-29",
+    "A-30"
+   ],
+   "na": "iOS 27.1より前のSDKでビルドしている",
+   "link": "https://developer.apple.com/news/?id=kkphp5qo",
+   "ok": "見て、問題がない"
+  },
+  {
+   "id": "companions",
+   "stage": "before",
+   "title": "Apple Watch・Vision Pro・Apple TV・Mac",
+   "ask": "ほかの機器向けの版がある場合、それぞれの画像と申告をそろえましたか。",
+   "how": "1つのアプリに同梱しているApple Watch版なども数えます。",
+   "fix": "画像と申告をそろえてから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "A-23",
+    "A-24",
+    "A-25",
+    "A-26",
+    "M-06",
+    "M-01"
+   ],
+   "na": "iPhoneとiPad向けだけ",
+   "ok": "そろえた"
+  },
+  {
+   "id": "originality",
+   "stage": "before",
+   "title": "ほかのアプリとの違い",
+   "ask": "Webページを包んだだけのアプリや、ほかとほとんど同じアプリになっていませんか。",
+   "how": "このアプリだけでできることを、1つ言えれば大丈夫です。",
+   "fix": "違いになる機能を足してから答えてください。",
+   "basis": [
+    "release"
+   ],
+   "boxes": [
+    "M-02"
+   ],
+   "ok": "なっていない"
+  },
+  {
+   "id": "accessibility_law",
+   "stage": "before",
+   "title": "読み上げと文字の拡大（EU）",
+   "ask": "EUで配信する場合、読み上げ、文字の拡大、色の差、動きを減らす設定に対応し、対応状況を公開していますか。",
+   "how": "対象外の事業やアプリもあります。「当てはまらない」には理由を書いてください。",
+   "fix": "対応するか、対象外の理由を確かめてから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "E-07"
+   ],
+   "when": "eu",
+   "na": "法律の対象外",
+   "na_note": true,
+   "ok": "対応し、公開している"
+  },
+  {
+   "id": "trader",
+   "stage": "before",
+   "title": "EUの事業者の申告",
+   "ask": "App Store Connect で、EUの事業者（トレーダー）かどうかの申告は済んでいますか。",
+   "how": "App Store Connect の「ビジネス」で、デジタルサービス法の状態を見ます。",
+   "fix": "申告は本人が行います。済ませてから答えてください。",
+   "basis": [
+    "release",
+    "terms"
+   ],
+   "boxes": [
+    "E-01"
+   ],
+   "when": "eu",
+   "link": "business",
+   "ok": "済んでいる"
+  },
+  {
+   "id": "age_laws",
+   "stage": "before",
+   "title": "年齢を確かめる法律",
+   "ask": "米国の一部の州、英国、ブラジル、オーストラリア、シンガポールの年齢確認の決まりに、当てはまらないか対応済みですか。",
+   "how": "18歳以上向け、子どもが使いそうなサービス、SNSは特に確かめます。米国ではユタ、テキサス、ルイジアナ、アラバマの法律があります。迷うときは「問題がある・わからない」を選びます。",
+   "fix": "専門家か公式の案内で確かめてから答えてください。",
+   "basis": [
+    "declared",
+    "terms"
+   ],
+   "boxes": [
+    "W-02",
+    "W-08",
+    "W-09"
+   ],
+   "na": "当てはまらないと確かめた",
+   "na_note": true,
+   "ok": "対応済み"
+  },
+  {
+   "id": "us_privacy",
+   "stage": "before",
+   "title": "米国のプライバシーの権利",
+   "ask": "米国で配信する場合、見る・消す・直す・売らないという利用者の権利に、ポリシーと窓口で応えられますか。",
+   "how": "カリフォルニアなどの州の法律です。事業の大きさで対象外のこともあります。",
+   "fix": "ポリシーか窓口を直してから答えてください。",
+   "basis": [
+    "declared",
+    "listing",
+    "terms"
+   ],
+   "boxes": [
+    "W-05"
+   ],
+   "when": "us",
+   "na": "法律の対象外",
+   "na_note": true,
+   "ok": "応えられる"
+  },
+  {
+   "id": "sanctions",
+   "stage": "before",
+   "title": "配信できない国と相手",
+   "ask": "自分や会社が米国の制裁リストに載っておらず、制裁対象の地域へ配信しない設定ですか。",
+   "how": "App Store Connect の配信地域で確かめます。",
+   "fix": "配信地域を直してから答えてください。",
+   "basis": [
+    "terms"
+   ],
+   "boxes": [
+    "M-19"
+   ],
+   "ok": "問題なし"
+  },
+  {
+   "id": "syria",
+   "stage": "before",
+   "title": "シリアでの配信",
+   "ask": "シリアへ配信する場合、米国の輸出規制の分類と、使う許可の例外を記録していますか。",
+   "how": "配信しないなら「当てはまらない」です。",
+   "fix": "記録を用意してから答えてください。",
+   "basis": [
+    "terms"
+   ],
+   "boxes": [
+    "M-20"
+   ],
+   "when": "worldwide",
+   "na": "シリアへ配信しない",
+   "ok": "記録している"
+  },
+  {
+   "id": "france_encryption",
+   "stage": "before",
+   "title": "フランスの暗号化の申告",
+   "ask": "フランスで配信し、OS以外の暗号を使う場合、申告書をApp Store Connectに入れましたか。",
+   "how": "OSの暗号だけなら「当てはまらない」です。",
+   "fix": "申告書を入れてから答えてください。",
+   "basis": [
+    "declared",
+    "terms"
+   ],
+   "boxes": [
+    "M-04"
+   ],
+   "when": "france",
+   "na": "OSの暗号だけを使う",
+   "ok": "入れた"
+  },
+  {
+   "id": "special",
+   "stage": "before",
+   "title": "決まりのある分野",
+   "ask": "次のどれかに当てはまりますか: 金融、健康・医療、VPN、行政、賭け事、顔・指紋・声の認識、実物の商品のカード払い、本や動画を読むためのアプリの外部リンク。",
+   "how": "当てはまる場合は、提出する名義、許可や免許、同意の取り方、保存期間、配信する国を確かめます。",
+   "fix": "必要な許可や同意をそろえてから答えてください。",
+   "basis": [
+    "declared",
+    "terms"
+   ],
+   "boxes": [
+    "A-16",
+    "W-06",
+    "W-07",
+    "M-03",
+    "M-07",
+    "M-21"
+   ],
+   "na": "どれにも当てはまらない",
+   "note_on_ok": true,
+   "ok": "当てはまり、必要なものをそろえた"
+  },
+  {
+   "id": "ai_notice",
+   "stage": "before",
+   "title": "生成AIの表示と同意",
+   "ask": "AIとやりとりしていると最初に分かり、個人のデータを外のAIへ送る前に、会社名とデータの種類を示して同意を取っていますか。",
+   "how": "最初の画面から操作して、同意の前に送らないことを見ます。",
+   "fix": "表示と同意を足してから答えてください。",
+   "basis": [
+    "declared",
+    "source"
+   ],
+   "boxes": [
+    "A-15",
+    "E-02",
+    "E-06"
+   ],
+   "when": "ai",
+   "box_when": {
+    "E-02": "eu",
+    "E-06": "eu"
+   },
+   "ok": "問題なし"
+  },
+  {
+   "id": "ai_output",
+   "stage": "before",
+   "title": "生成AIの結果",
+   "ask": "AIで作った文章や画像にはAI製と分かる印があり、刺激の強い内容が出るなら年齢制限があり、禁止された使い方（人を操る、感情の推定など）をしていませんか。",
+   "how": "EUで配信するなら、作る人向けのAIの学習記録も要ります。",
+   "fix": "印、年齢制限、記録を用意してから答えてください。",
+   "basis": [
+    "declared",
+    "source"
+   ],
+   "boxes": [
+    "A-10",
+    "A-14",
+    "E-03",
+    "E-04",
+    "E-05"
+   ],
+   "when": "ai",
+   "box_when": {
+    "E-03": "eu",
+    "E-04": "eu",
+    "E-05": "eu"
+   },
+   "ok": "問題なし"
+  },
+  {
+   "id": "children",
+   "stage": "before",
+   "title": "子どものデータ",
+   "ask": "13歳未満のデータは、保護者の確かな同意を得てから集め、保存期間と安全の決まりを文書にしていますか。",
+   "how": "広告や外部へ渡す場合は、別の同意が要ります。",
+   "fix": "同意と文書を用意してから答えてください。",
+   "basis": [
+    "declared",
+    "source"
+   ],
+   "boxes": [
+    "W-01"
+   ],
+   "when": "children",
+   "ok": "問題なし"
+  },
+  {
+   "id": "ugc",
+   "stage": "before",
+   "title": "利用者の投稿",
+   "ask": "投稿を自動で確かめる仕組み、報告、ブロック、問い合わせ先があり、24時間以内に対応できますか。",
+   "how": "米国向けでは児童の被害の通報手順、オーストラリアでは16歳未満の確認も見ます。",
+   "fix": "仕組みを用意してから答えてください。",
+   "basis": [
+    "declared",
+    "source"
+   ],
+   "boxes": [
+    "W-10",
+    "M-16",
+    "M-17"
+   ],
+   "when": "ugc",
+   "ok": "問題なし"
+  },
+  {
+   "id": "purchases_rules",
+   "stage": "before",
+   "title": "アプリ内課金の決まり",
+   "ask": "デジタルの商品はAppleの課金を使い、金額、更新、解約の方法、くじの確率を、買う前に見せていますか。",
+   "how": "無料お試しは、使える人にだけ出ることも見ます。",
+   "fix": "購入の画面を直してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "S-35",
+    "S-36",
+    "S-37",
+    "S-38"
+   ],
+   "when": "purchases",
+   "ok": "問題なし"
+  },
+  {
+   "id": "external_payment",
+   "stage": "before",
+   "title": "外部の支払い",
+   "ask": "アプリの外での支払いへ案内する場合、国ごとの手続き、表示、報告をそろえましたか。",
+   "how": "EU、米国、韓国で決まりが違います。",
+   "fix": "手続きをそろえてから答えてください。",
+   "basis": [
+    "source",
+    "terms"
+   ],
+   "boxes": [
+    "E-08",
+    "E-09",
+    "W-04",
+    "W-11",
+    "R-08"
+   ],
+   "when": "purchases",
+   "na": "Appleの課金だけを使う",
+   "ok": "そろえた"
+  },
+  {
+   "id": "listing_truth",
+   "stage": "before",
+   "title": "掲載文とアプリの一致",
+   "ask": "掲載文に書いた機能、数、金額は、どれも今回の版で本当ですか。",
+   "how": "名前、説明、キーワードを1文ずつ読みます。言葉の詰め込みや、Androidなどほかのストアの話がないことも見ます。",
+   "fix": "掲載文を直してから答えてください。",
+   "basis": [
+    "listing",
+    "source",
+    "images"
+   ],
+   "boxes": [
+    "S-26",
+    "S-29",
+    "S-32",
+    "S-34",
+    "A-02",
+    "A-03",
+    "A-17"
+   ],
+   "evidence": [
+    "listing"
+   ],
+   "ok": "どれも本当"
+  },
+  {
+   "id": "screenshots",
+   "stage": "before",
+   "title": "掲載画像とアプリの一致",
+   "ask": "掲載画像は、今回の版の画面と同じですか。",
+   "how": "対応する機種ごとに、起動画面やログイン画面だけでなく、使っている画面が写っていることを見ます。",
+   "fix": "画像を撮り直して登録してから答えてください。",
+   "basis": [
+    "images",
+    "source"
+   ],
+   "boxes": [
+    "S-27",
+    "S-28"
+   ],
+   "readiness": [
+    "screenshots_match_build"
+   ],
+   "evidence": [
+    "images"
+   ],
+   "ok": "同じ"
+  },
+  {
+   "id": "creative",
+   "stage": "before",
+   "title": "紹介動画と宣伝用の画像",
+   "ask": "紹介動画はアプリの画面だけで作り、宣伝用の画像に値段や言い切れない宣伝文句を入れていませんか。",
+   "how": "機器の枠や、手で操作する映像も入れません。",
+   "fix": "動画か画像を直してから答えてください。",
+   "basis": [
+    "images",
+    "listing"
+   ],
+   "boxes": [
+    "S-30",
+    "S-31"
+   ],
+   "na": "動画も宣伝用の画像も使っていない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "public_pages",
+   "stage": "before",
+   "title": "サポートとプライバシーのページ",
+   "ask": "公開中のページを、ログインしていないブラウザで開いて、下の4点を見ましたか。",
+   "how": "アプリの中からプライバシーポリシーを開けることも確かめます。",
+   "fix": "ページを直してから答えてください。",
+   "basis": [
+    "listing",
+    "source"
+   ],
+   "boxes": [
+    "S-09"
+   ],
+   "update": [
+    "store.public_pages"
+   ],
+   "evidence": [
+    "pages"
+   ],
+   "points": [
+    [
+     "date",
+     "日付が古くない"
+    ],
+    [
+     "communication",
+     "通信とデータの説明が、今回の版と合う"
+    ],
+    [
+     "contact",
+     "問い合わせ先が、いま届く"
+    ],
+    [
+     "privacy",
+     "公開してはいけない個人の情報がない"
+    ]
+   ],
+   "ok": "4点とも見て、問題がない"
+  },
+  {
+   "id": "device_basic",
+   "stage": "device",
+   "title": "実機での起動と操作",
+   "ask": "TestFlightから入れたこの版で、すべてのボタンと画面を開き、落ちたり行き止まりになったりしませんか。",
+   "how": "仮の文章や画像が残っていないこと、リンクが開くことも見ます。",
+   "fix": "アプリを直し、ビルド番号を上げて作り直してください。",
+   "basis": [
+    "artifact"
+   ],
+   "boxes": [
+    "S-02",
+    "S-03"
+   ],
+   "attest": [
+    "device"
+   ],
+   "evidence": [
+    "test_plan"
+   ],
+   "ok": "全部開いて、問題がない"
+  },
+  {
+   "id": "device_range",
+   "stage": "device",
+   "title": "古いOSと小さい画面",
+   "ask": "対応する一番古いOSと新しいOS、一番小さい画面で、初めて開いたときに問題なく使えますか。",
+   "how": "通信が遅いときと、ログインしていないときも見ます。端末がなければシミュレータで見て、そのことをメモに書きます。",
+   "fix": "アプリを直し、ビルド番号を上げて作り直してください。",
+   "basis": [
+    "artifact"
+   ],
+   "boxes": [
+    "S-01",
+    "S-08"
+   ],
+   "attest": [
+    "device"
+   ],
+   "note_on_ok": true,
+   "ok": "見て、問題がない"
+  },
+  {
+   "id": "overwrite_update",
+   "stage": "device",
+   "title": "公開版からの上書き更新",
+   "ask": "公開版を入れてデータを作り、消さずにこの版で上書きして、データが残りましたか。",
+   "how": "順番を守ります。1. App Storeの公開版を入れる　2. 記録や設定を作る　3. アプリを消さずにTestFlightのこの版を入れる　4. データを見て、端末を再起動してもう一度見る。",
+   "fix": "データが残るように直し、作り直してください。",
+   "basis": [
+    "artifact"
+   ],
+   "boxes": [
+    "U-07"
+   ],
+   "update": [
+    "device.overwrite_update"
+   ],
+   "ok": "残った"
+  },
+  {
+   "id": "account_deletion",
+   "stage": "device",
+   "title": "アカウントの削除",
+   "ask": "アプリの中からアカウントを消せて、消したあとに本当にデータとログインが消えましたか。",
+   "how": "案内した日数のあとで、同じ情報で入り直しても前のアカウントが戻らないことを見ます。Webの削除ページも開きます。",
+   "fix": "削除の流れを直してから答えてください。",
+   "basis": [
+    "artifact"
+   ],
+   "boxes": [
+    "S-12",
+    "S-13",
+    "M-18"
+   ],
+   "readiness": [
+    "account_deletion_device_test"
+   ],
+   "when": "account_creation",
+   "ok": "問題なし"
+  },
+  {
+   "id": "purchase_test",
+   "stage": "device",
+   "title": "購入の確認",
+   "ask": "この版で、すべての商品が表示され、テストの購入と復元ができましたか。",
+   "how": "初めて出す商品は、この版と一緒に提出に入れます。",
+   "fix": "商品かアプリを直してから答えてください。",
+   "basis": [
+    "artifact",
+    "terms"
+   ],
+   "boxes": [
+    "S-06",
+    "A-19"
+   ],
+   "readiness": [
+    "iap_reachable_by_reviewer"
+   ],
+   "when": "purchases",
+   "ok": "問題なし"
+  },
+  {
+   "id": "backend",
+   "stage": "draft",
+   "title": "審査中に動くサーバー",
+   "ask": "本番のサーバーは動いていて、審査が終わるまで止める予定はありませんか。",
+   "how": "アプリから実際につないで見ます。",
+   "fix": "動くようにしてから答えてください。",
+   "basis": [
+    "artifact"
+   ],
+   "boxes": [
+    "S-04"
+   ],
+   "readiness": [
+    "live_backend"
+   ],
+   "na": "サーバーを使わない",
+   "ok": "問題なし"
+  },
+  {
+   "id": "demo_account",
+   "stage": "draft",
+   "title": "審査用のアカウント",
+   "ask": "審査の人が使うアカウントで、今日ログインできましたか。",
+   "how": "App Store Connect に入れたものと同じ情報で試します。この画面には、名前もパスワードも書きません。",
+   "fix": "ログインできるようにしてから答えてください。",
+   "basis": [
+    "artifact"
+   ],
+   "boxes": [
+    "F-01",
+    "S-05"
+   ],
+   "readiness": [
+    "demo_account"
+   ],
+   "when": "login",
+   "link": "app",
+   "ok": "問題なし"
+  },
+  {
+   "id": "review_notes",
+   "stage": "draft",
+   "title": "審査メモと連絡先",
+   "ask": "審査メモは今回の版の内容で、連絡先はいま届きますか。",
+   "how": "分かりにくい機能の開き方と、課金の説明があることを見ます。電話番号は +81 のように国番号から始めます。",
+   "fix": "App Store Connect か原稿の審査メモを直してから答えてください。",
+   "basis": [
+    "artifact",
+    "listing"
+   ],
+   "boxes": [
+    "S-07",
+    "A-01",
+    "A-18"
+   ],
+   "update": [
+    "store.review_info"
+   ],
+   "readiness": [
+    "review_notes"
+   ],
+   "evidence": [
+    "review_notes"
+   ],
+   "link": "app",
+   "ok": "今回の内容で、連絡先も届く"
+  },
+  {
+   "id": "privacy_labels",
+   "stage": "draft",
+   "title": "プライバシーの表示と実際の通信",
+   "ask": "App Store に出ているデータの表示は、今回の版が本当に送るものと合っていますか。",
+   "how": "App Store Connect の「アプリのプライバシー」を開き、下に出した回答と、入っている部品（SDK）を1つずつ比べます。「収集なし」が古いまま残りやすい所です。",
+   "fix": "App Store Connect の回答を本人が直して公開してから答えてください。",
+   "basis": [
+    "source",
+    "declared",
+    "artifact"
+   ],
+   "boxes": [
+    "F-02",
+    "S-17",
+    "A-06"
+   ],
+   "update": [
+    "store.privacy"
+   ],
+   "readiness": [
+    "privacy_labels_match_runtime"
+   ],
+   "attest": [
+    "declarations"
+   ],
+   "evidence": [
+    "declarations",
+    "sdks"
+   ],
+   "link": "app",
+   "ok": "合っている"
+  },
+  {
+   "id": "content_rights",
+   "stage": "draft",
+   "title": "素材の権利",
+   "ask": "入っている音、画像、文章、データを、配信してよい権利がありますか。",
+   "how": "ほかの人が作ったものは、契約や利用条件を見せられることを確かめます。",
+   "fix": "権利を確かめるか、素材を外してから答えてください。",
+   "basis": [
+    "source"
+   ],
+   "boxes": [
+    "M-05"
+   ],
+   "update": [
+    "store.content_rights"
+   ],
+   "evidence": [
+    "content_rights"
+   ],
+   "link": "app",
+   "ok": "ある"
+  },
+  {
+   "id": "age_rating",
+   "stage": "draft",
+   "title": "年齢制限の回答",
+   "ask": "App Store Connect の年齢制限の回答は、今回の版の内容と合っていて、未回答がありませんか。",
+   "how": "全部のステップを最後まで開きます。ソーシャル機能の質問も見ます。",
+   "fix": "本人が回答を直して保存してから答えてください。",
+   "basis": [
+    "source",
+    "declared"
+   ],
+   "boxes": [
+    "S-33",
+    "A-13",
+    "W-03",
+    "R-04"
+   ],
+   "update": [
+    "store.age_rating"
+   ],
+   "evidence": [
+    "age_rating"
+   ],
+   "link": "app",
+   "ok": "合っていて、未回答もない"
+  },
+  {
+   "id": "medical",
+   "stage": "draft",
+   "title": "医療機器の申告",
+   "ask": "健康・医療のアプリとして、規制対象の医療機器かどうかの申告は済んでいますか。",
+   "how": "App Store Connect の「一般」>「アプリのコンプライアンス」を見ます。",
+   "fix": "申告は本人が行います。済ませてから答えてください。",
+   "basis": [
+    "declared",
+    "terms"
+   ],
+   "update": [
+    "store.medical_device"
+   ],
+   "when": "medical",
+   "na": "対象の国か分野ではない",
+   "link": "app",
+   "na_note": true,
+   "ok": "済んでいる"
+  },
+  {
+   "id": "china",
+   "stage": "draft",
+   "title": "中国本土の申告",
+   "ask": "中国本土での配信に必要な申告（AIの内容、安全評価、ICP備案）は済んでいますか。",
+   "how": "App Store Connect の「アプリのコンプライアンス」で、2つの質問に答えてあることを見ます。機能がなくても「いいえ」と答えます。",
+   "fix": "申告を済ませるか、配信先から外してから答えてください。",
+   "basis": [
+    "declared",
+    "terms"
+   ],
+   "boxes": [
+    "W-13",
+    "W-14"
+   ],
+   "update": [
+    "store.china_mainland"
+   ],
+   "when": "china",
+   "link": "app",
+   "ok": "済んでいる"
+  },
+  {
+   "id": "notices",
+   "stage": "draft",
+   "title": "画面に出ているお知らせ",
+   "ask": "App Store Connect の版の画面とアプリ情報に、期限のある告知や、販売できない国の注意が出ていませんか。",
+   "how": "出ていても、対応が済んでいれば「問題なし」です。",
+   "fix": "お知らせに対応してから答えてください。",
+   "basis": [
+    "artifact",
+    "terms"
+   ],
+   "update": [
+    "store.notices"
+   ],
+   "evidence": [
+    "territories"
+   ],
+   "link": "app",
+   "ok": "出ていないか、対応した"
+  },
+  {
+   "id": "build_warnings",
+   "stage": "draft",
+   "title": "Appleからの警告メール",
+   "ask": "このビルドを送ったあと、Appleから警告のメールは来ていませんか。",
+   "how": "件名にアプリ名とビルド番号が入っています。対応の期限があるかも見ます。",
+   "fix": "警告を直し、ビルド番号を上げて作り直してください。",
+   "basis": [
+    "artifact"
+   ],
+   "update": [
+    "store.build_warnings"
+   ],
+   "evidence": [
+    "build"
+   ],
+   "ok": "来ていないか、今回は問題がない内容"
+  },
+  {
+   "id": "declarations",
+   "stage": "draft",
+   "title": "申告のまとめ",
+   "ask": "下に出した申告の回答は、どれも今回の版で本当ですか。",
+   "how": "1行ずつ読みます。違うものがあれば「申告を見直す」で直します。",
+   "fix": "申告を直してから答えてください。",
+   "basis": [
+    "source",
+    "declared",
+    "terms"
+   ],
+   "attest": [
+    "declarations"
+   ],
+   "evidence": [
+    "declarations"
+   ],
+   "ok": "どれも本当"
+  }
+ ],
+ "derived": {
+  "U-01": [
+   "store.listing_text",
+   "store.screenshots",
+   "store.review_info"
+  ],
+  "U-02": [
+   "store.screenshots",
+   "store.screenshot_sizes"
+  ],
+  "U-03": [
+   "store.privacy",
+   "store.content_rights"
+  ],
+  "U-04": [
+   "store.age_rating",
+   "store.notices"
+  ],
+  "U-05": [
+   "source.permission_diff"
+  ],
+  "A-21": [
+   "store.screenshot_sizes"
+  ],
+  "A-22": [
+   "store.screenshot_sizes"
+  ]
+ },
+ "fixed_na": {
+  "G-01": "Google Play だけの項目",
+  "G-02": "Google Play だけの項目",
+  "G-03": "Google Play だけの項目",
+  "G-04": "Google Play だけの項目",
+  "G-05": "Google Play だけの項目",
+  "G-06": "Google Play だけの項目",
+  "G-07": "Google Play だけの項目",
+  "G-08": "Google Play だけの項目",
+  "G-09": "Google Play だけの項目",
+  "G-10": "Google Play だけの項目",
+  "S-15": "Google Play だけの項目",
+  "W-12": "Google Play だけの項目",
+  "M-08": "Google Play だけの項目",
+  "M-09": "Google Play だけの項目",
+  "M-10": "Google Play だけの項目",
+  "M-11": "Google Play だけの項目",
+  "M-12": "Google Play だけの項目",
+  "M-13": "Google Play だけの項目",
+  "M-14": "Google Play だけの項目",
+  "M-15": "Google Play だけの項目",
+  "R-05": "Google Play だけの項目",
+  "R-06": "Google Play だけの項目",
+  "R-07": "Google Play だけの項目",
+  "A-04": "初めての提出だけの項目"
+ },
+ "advice": [
+  "S-20",
+  "S-22"
+ ],
+ "box_digests": {
+  "F-01": "484982715676",
+  "F-02": "d3385a024a18",
+  "S-01": "167be7bfb17d",
+  "S-02": "297b31e90abe",
+  "S-03": "f04970288999",
+  "S-04": "b7e2de1c164e",
+  "S-05": "2e7f015fdd5b",
+  "S-06": "4a2b65540ed3",
+  "S-07": "ad2f811f6b7f",
+  "S-08": "37c6c96cff8a",
+  "S-09": "6d753c20e470",
+  "S-10": "0e393de607fc",
+  "S-11": "4534c3d4795c",
+  "S-12": "c90dd96165a9",
+  "S-13": "f6bddcff417c",
+  "S-14": "d849c53bbac8",
+  "S-15": "7236362e84dc",
+  "S-16": "316243fbcde3",
+  "S-17": "9a8741320b5a",
+  "S-18": "5452d70159f7",
+  "S-19": "16a677673a02",
+  "S-20": "c95f19d5fcda",
+  "S-21": "6af5e061fa39",
+  "S-22": "a7a46414963b",
+  "S-23": "de5ffa9768d1",
+  "S-24": "fc64eedc54ba",
+  "S-25": "2df2d35e0463",
+  "S-26": "eb2d42f34e03",
+  "S-27": "7e37ce75480c",
+  "S-28": "1746f5c197c7",
+  "S-29": "7780fdccd471",
+  "S-30": "f881502b3478",
+  "S-31": "f1f4edcef5b9",
+  "S-32": "dbb61ecc5564",
+  "S-33": "3a28df3fd89b",
+  "S-34": "7061b4b9240e",
+  "S-35": "71bcfc9df095",
+  "S-36": "1a05767d69c7",
+  "S-37": "aedf049be650",
+  "S-38": "990ea1e17f2a",
+  "A-01": "6b87fb2013ac",
+  "A-02": "c0307593a554",
+  "A-03": "69e8b1ad7322",
+  "A-04": "7fe60c936085",
+  "A-05": "e854d10413cd",
+  "A-06": "e960b8f166bd",
+  "A-07": "b32ec6c128a6",
+  "A-08": "f55bc3b9fe3b",
+  "A-09": "491deecc6e2f",
+  "A-10": "7858b83955cd",
+  "A-11": "bac472d10f2c",
+  "A-12": "55d1fd152797",
+  "A-13": "cc028b47732f",
+  "A-14": "f4f3ad47f3d0",
+  "A-15": "927a2688e3cf",
+  "A-16": "4e9aea3af52e",
+  "A-17": "cca7b8d27096",
+  "A-18": "6c0cda3b93dd",
+  "A-19": "fdfbb195e37f",
+  "A-20": "fdbe275ca44a",
+  "A-31": "10808f027df2",
+  "A-21": "d7dd13c59a77",
+  "A-22": "9e711ebc6d2d",
+  "A-23": "5fa54d08757a",
+  "A-24": "96c70de36783",
+  "A-25": "eb2b4964a5c5",
+  "A-26": "78ead3e516d5",
+  "A-27": "838a3be9951d",
+  "A-28": "eb159ddb9676",
+  "A-29": "6e5c1a6a231e",
+  "A-30": "5cb32c8c949a",
+  "G-01": "34819d38a213",
+  "G-02": "433f9f5a0fb9",
+  "G-03": "9fbbfdb692d7",
+  "G-04": "abae34c8ad25",
+  "G-05": "0f8d9f8ece07",
+  "G-06": "6601db91ad90",
+  "G-07": "1797ea96757b",
+  "G-08": "c7e53216659a",
+  "G-09": "f620d18f172f",
+  "G-10": "c60bbb815848",
+  "E-01": "ad051dfbf7d9",
+  "E-02": "7bfb39fb2152",
+  "E-03": "e18e0158f4a3",
+  "E-04": "6b55cbe0396f",
+  "E-05": "748579474278",
+  "E-06": "2b21b014623a",
+  "E-07": "0d9c9e52a78b",
+  "E-08": "5b642cc5114b",
+  "E-09": "ebae0a745a05",
+  "W-01": "78541d12b9d0",
+  "W-02": "817e6cbff63a",
+  "W-03": "2adcb9456c4f",
+  "W-04": "acd3a0c2e107",
+  "W-05": "33594eec8822",
+  "W-06": "2a4aa58def02",
+  "W-07": "826ba5324d2b",
+  "W-08": "dd720d88d1cd",
+  "W-09": "9014410fb35a",
+  "W-10": "9cc6273fdc13",
+  "W-11": "39f693d613ef",
+  "W-12": "33aadf047af8",
+  "W-13": "df0a4c212535",
+  "W-14": "7b6fb16d4608",
+  "M-01": "454f204766c0",
+  "M-02": "fa3121d28fec",
+  "M-03": "5ee8d59517a0",
+  "M-04": "c8fbb6252d46",
+  "M-05": "424e7c913e23",
+  "M-06": "1255fa8f5d14",
+  "M-07": "9fe51bfa84dd",
+  "M-08": "94a6af3c88b8",
+  "M-09": "0886ef554a65",
+  "M-10": "020a75640e2b",
+  "M-11": "f302760c11d7",
+  "M-12": "e46d542aaa60",
+  "M-13": "ff6737458096",
+  "M-14": "5c3855c4c909",
+  "M-15": "2ca21ebdb6ac",
+  "M-16": "2c00e5533191",
+  "M-17": "809ddd136a3d",
+  "M-18": "46fdd2ee96b2",
+  "M-19": "bae6baafe439",
+  "M-20": "cecdfdbf58d0",
+  "M-21": "f4029142c27e",
+  "U-01": "8c6703cb749e",
+  "U-02": "a1fb37b645b4",
+  "U-03": "a4a204766f6a",
+  "U-04": "be88a9cec14d",
+  "U-05": "36f0b8bccadd",
+  "U-06": "2491b65d5e57",
+  "U-07": "0162f14f8998",
+  "U-08": "e6f1314511a5",
+  "R-01": "67cf05fdf549",
+  "R-02": "77bfe285a532",
+  "R-03": "e6dac8878190",
+  "R-04": "2965cfdc510c",
+  "R-05": "ee66a1fd8977",
+  "R-06": "2a0b4cbc5693",
+  "R-07": "da9975fb038b",
+  "R-08": "50c1d24c5dd5"
+ }
+}

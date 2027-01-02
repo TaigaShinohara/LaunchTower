@@ -294,6 +294,7 @@ struct SharedDeliveryUIChecks {
         try await checkSimpleStore(window, workspace: workspace)
         try await checkSimpleReview(window, workspace: workspace)
         try await checkPractice(window, workspace: workspace)
+        try await checkSolo(window, workspace: workspace)
     }
 
     /// 一覧が空のときに練習を中断。画面を作り直し、明示的に選んだときだけ追加画面に移る。
@@ -455,6 +456,64 @@ struct SharedDeliveryUIChecks {
         guard DeliveryCheckAnchor.views["simple-review-submit"] == nil, window.attachedSheet == nil else {
             throw Failure(description: "全文のない確認票で承認できます")
         }
+    }
+
+    /// 質問に答えて進める画面。点を全部見るまで「問題ない」で進まず、答えたら保存し、続きを進め、確認票だけを渡す。
+    private static func checkSolo(_ window: NSWindow, workspace: URL) async throws {
+        let answer = workspace.appendingPathComponent("solo-fixture.json")
+        let log = workspace.appendingPathComponent("calls.jsonl")
+        func calls() -> [[String]] {
+            ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n")
+                .compactMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }.filter { $0.first == "solo" }
+        }
+        func respond(_ phase: String, _ headline: String, _ rest: [String: Any]) throws {
+            var sheet: [String: Any] = ["app": "fixture", "name": "Fixture", "release": ios, "version": "1.0.12", "build": "108", "phase": phase,
+                                        "headline": headline, "questions": [], "problems": [], "waiting": [], "later": 0, "can_run": true]
+            sheet.merge(rest) { $1 }
+            try JSONSerialization.data(withJSONObject: ["solo": sheet]).write(to: answer)
+        }
+        func question(_ id: String, _ ask: String, points: [[String: String]] = []) -> [String: Any] {
+            ["id": id, "kind": "choice", "title": ask, "ask": ask, "how": "iPhoneで開いて確かめます。", "link": "https://example.com", "stamp": "s-\(id)",
+             "evidence": ["最新の版 1.0.12（108）"], "points": points, "note_for": ["problem"], "problem": false, "fix": "",
+             "options": [["value": "ok", "label": "問題ない"], ["value": "problem", "label": "問題がある"]]]
+        }
+        defer { try? FileManager.default.removeItem(at: answer) }
+        try respond("begin", "", ["questions": [question("first", "起動して、主な画面を開けますか？"),
+                                                question("second", "次の点は、すべて合っていますか？", points: [["id": "a", "label": "アプリ名"], ["id": "b", "label": "サポートのURL"]])]])
+        var approved: [String] = []
+        window.contentView = NSHostingView(rootView: SoloPane(workspace: workspace, opening: ios, finished: {}) { approved.append($0.action) })
+        window.setContentSize(NSSize(width: 660, height: 580))
+        _ = try await anchor("solo-ask")
+        try await capture(window, workspace: workspace, name: "solo-question")
+        try await click("solo-option-ok", in: window, whileBusy: true)
+        try await Task.sleep(for: .milliseconds(400))
+        try await capture(window, workspace: workspace, name: "solo-points")
+        // 点を見ていない「問題ない」は、次へ進まず、保存もしない。
+        try await click("solo-option-ok", in: window, whileBusy: true)
+        _ = try await anchor("solo-error")
+        guard calls().count == 1 else { throw Failure(description: "確かめていない点があるのに、答えを保存しました") }
+        try respond("work", "答えは済みました。続きを進められます。", [:])
+        try await click("solo-option-problem", in: window, whileBusy: true)
+        _ = try await anchor("solo-note")
+        guard calls().count == 1 else { throw Failure(description: "理由のない「問題がある」を保存しました") }
+        try await capture(window, workspace: workspace, name: "solo-note")
+        window.contentView = NSHostingView(rootView: SoloPane(workspace: workspace, opening: ios, finished: {}) { approved.append($0.action) })
+        _ = try await anchor("solo-headline")
+        try respond("work", "止まっている所があります。", ["problems": [["code": "build", "title": "ビルドに失敗しました", "why": "署名の証明書が見つかりません。",
+                                                          "do": "Xcodeの設定で、開発者のアカウントにサインインします。", "details": ["No signing certificate"]]]])
+        try await click("solo-run", in: window, whileBusy: true)
+        for _ in 0..<100 where calls().last != ["solo", ios, "--run", "--to-store"] { try await Task.sleep(for: .milliseconds(100)) }
+        guard calls().last == ["solo", ios, "--run", "--to-store"] else { throw Failure(description: "続きの作業が呼ばれていません") }
+        try await Task.sleep(for: .milliseconds(600))
+        try await capture(window, workspace: workspace, name: "solo-problem")
+        try respond("approve", "審査に提出できます。", ["can_run": false, "approval": ["action": "submit", "title": "審査に提出", "release": ios]])
+        try await click("solo-run", in: window, whileBusy: true)
+        _ = try await anchor("solo-approve")
+        try await capture(window, workspace: workspace, name: "solo-approve")
+        guard approved.isEmpty else { throw Failure(description: "押す前に確認票へ進みました") }
+        try await click("solo-approve", in: window, whileBusy: true)
+        for _ in 0..<50 where approved.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        guard approved == ["submit"] else { throw Failure(description: "確認票へ進みません") }
     }
 
     /// その場の質問。選択肢が同じ重さのボタンで並び、押すと、その答えだけを保存する。応答は合成で、設定は変えない。

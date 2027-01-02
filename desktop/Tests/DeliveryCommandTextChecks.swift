@@ -13,6 +13,7 @@ struct DeliveryCommandTextChecks {
         checkStartGuideAnswers()
         checkListReloadQueue()
         checkWorkLanes()
+        try checkSoloAnswers()
         try checkWorkspaceDatabaseStamp()
         checkListLoadState()
         checkScreenshotRoute()
@@ -26,6 +27,36 @@ struct DeliveryCommandTextChecks {
             exit(1)
         }
         print("DeliveryCommandTextChecks: ok")
+    }
+
+    /// 質問に答えて進める画面。足りない答えは送らず、選ぶ質問を先に埋めない。
+    static func checkSoloAnswers() throws {
+        let data = Data(#"""
+        {"solo":{"app":"a","name":"A","release":"a/ios/1.1/2/production","version":"1.1","build":"2","phase":"begin","headline":"h",
+        "problems":[],"waiting":[],"approval":null,"later":3,"can_run":false,"questions":[
+        {"id":"look","kind":"choice","title":"t","ask":"q","how":"","link":"javascript:x","evidence":[],"note_for":["problem"],"stamp":"s1",
+         "options":[{"value":"ok","label":"はい"},{"value":"problem","label":"いいえ"}],"points":[{"id":"p1","label":"x"},{"id":"p2","label":"y"}],"problem":false,"fix":""},
+        {"id":"version","kind":"text","title":"t","ask":"q","how":"","link":"https://example.com","evidence":[],"note_for":[],"stamp":"s2",
+         "options":[],"points":[],"problem":false,"fix":"","value":"1.1"}]}}
+        """#.utf8)
+        guard let sheet = try JSONDecoder().decode(SoloResponse.self, from: data).solo else { return expect(false, "solo: decodes") }
+        let look = sheet.questions[0]
+        var answers = SoloAnswers.opening(sheet.questions)
+        expect(answers["look"] == nil && answers["version"]?.value == "1.1", "solo: a choice is never filled in for the person")
+        expect(look.page == nil && sheet.questions[1].page != nil, "solo: only https pages open")
+        answers["look"] = SoloAnswer(value: "ok", points: ["p1"])
+        expect(!answers["look"]!.complete(look), "solo: every point is looked at before an OK")
+        expect(SoloAnswers.json(answers, for: sheet.questions) == #"{"version":{"note":"","points":[],"stamp":"s2","value":"1.1"}}"#, "solo: an unfinished answer is not sent")
+        expect(SoloAnswers.next(after: 1, in: sheet.questions, answers: answers) == 0, "solo: returns to the unfinished question")
+        answers["look"] = SoloAnswer(value: "problem")
+        expect(!answers["look"]!.complete(look), "solo: a problem needs its reason")
+        answers["look"]?.note = "写真がずれる"
+        expect(answers["look"]!.complete(look) && SoloAnswers.next(after: 0, in: sheet.questions, answers: answers) == nil, "solo: all answered")
+        answers["look"] = SoloAnswer(value: "maybe", note: "x", points: ["p1", "p2"])
+        expect(!answers["look"]!.complete(look), "solo: only an offered choice counts")
+        expect(SoloAnswers.json([:], for: sheet.questions) == nil, "solo: nothing to send")
+        expect(WorkLane.key(["solo", "a", "--run"]) == WorkLane.key(["go", "a"]) && WorkLane.key(["solo", "a/ios/1.1/2/production"]) == "a",
+               "solo: shares the app's lane")
     }
 
     /// 履歴に内部の操作名を出さない。
