@@ -63,11 +63,11 @@ ROUTE = {
     "checklist": "残っている質問に答えます。141項目は、答えから1つずつ記録します。",
     "update_readiness": "残っている質問に答えます。ストアの値は「続きを進める」が読みます。",
     "storefront": "「続きを進める」を押すと、ストアの値を読んで照らします。違いが出たら、書かれている欄を App Store Connect で直します。",
-    "device": "TestFlightから入れたこの版を実機で操作し、実機の質問に答えます。",
-    "distribution": "TestFlight にこの版が出ているかを App Store Connect で見て、出ていなければテストする人のグループに追加してから「続きを進める」を押します。",
+    "device": "TestFlightから入れたこのバージョンを実機で操作し、実機の質問に答えます。",
+    "distribution": "TestFlight にこのバージョンが出ているかを App Store Connect で見て、出ていなければテストする人のグループに追加してから「続きを進める」を押します。",
     "qa": "登録してある自動テストの出力を読み、失敗した所を直してから「続きを進める」を押します。",
     "registered_qa": "「続きを進める」を押すと、登録してある自動テストを動かします。",
-    "test_regressions": "実機で見つけた問題をアプリで直し、ビルド番号を上げて新しい版として登録します。",
+    "test_regressions": "実機で見つけた問題をアプリで直し、ビルド番号を上げて新しいバージョンとして登録します。",
     "public_pages": "ポリシーとサポートのページを公開し、アプリの質問で「公開済み」と答えます。",
     "contacts": "受信できる連絡先のメールを用意し、アプリの質問で「作成済み」と答えます。",
     "listing_copy": "掲載原稿のフォルダの文を自分で書き、アプリの質問で「自分で書く」と答えます。",
@@ -78,25 +78,25 @@ ROUTE = {
     "child_law_attestation": "子ども向けの決まりに従っているかを本人が確かめ、App Store Connect の質問に答えます。",
     "authentication": "App Store Connect の API キーを1つ用意して設定します。Launch Tower の設定にある手順のとおりに進めます。",
     "transporter": "Mac App Store から Transporter を入れて、「続きを進める」を押します。",
-    "review_contact": "App Store Connect のこの版の「App Reviewに関する情報」に、連絡先を入力して保存します。",
+    "review_contact": "App Store Connect のこのバージョンの「App Reviewに関する情報」に、連絡先を入力して保存します。",
     "connected_devices": "iPhoneをケーブルかWi-Fiでこの Mac につなぐか、TestFlight から入れて操作し、実機の質問に答えます。",
     "test_plan": "実機で見る操作を、アプリの質問の「テストの内容」に書きます。",
     "test_audience": "テストする人をアプリの質問で決めます。自分だけなら「自分だけ」を選びます。",
     "participation": "テストする人が招待を受けたかを TestFlight で見ます。自分だけで試すなら、実機の質問に答えるだけで済みます。",
-    "availability": "TestFlight にこの版が出ているかを見ます。",
-    "installation": "TestFlight からこの版を入れます。",
+    "availability": "TestFlight にこのバージョンが出ているかを見ます。",
+    "installation": "TestFlight からこのバージョンを入れます。",
     "test_approval": "TestFlight の配信を始めてよいかを、App Store Connect で本人が決めます。",
     "test_complete": "テストの工程は済んでいます。",
     "iphone": "iPhoneの実機を用意して、実機の質問に答えます。",
     "ipad": "iPadの実機を用意して、実機の質問に答えます。",
     "store_connection": "通信を確かめて「続きを進める」を押します。続くときは、API キーの役割が App Manager かを App Store Connect で見ます。",
     "store_readback": "「続きを進める」を押すと、ストアの状態を読みます。",
-    "store_state": "App Store Connect でこの版を開き、表示された状態の案内のとおりに済ませてから「続きを進める」を押します。",
+    "store_state": "App Store Connect でこのバージョンを開き、表示された状態の案内のとおりに済ませてから「続きを進める」を押します。",
     "store_build": "「ストアへ送る」の質問に答えてから「続きを進める」を押します。",
     "registration": "App Store Connect でアプリの登録を確かめ、Apple ID の番号をアプリの設定に入れます。",
     "upload_build": "「ストアへ送る」の質問に答えてから「続きを進める」を押します。",
     "apple_processing": "Appleの処理が終わるのを待ちます。終わるとメールが届きます。そのあと「続きを進める」を押します。",
-    "apple_processing_failed": "Appleから届いたメールの理由をアプリで直し、ビルド番号を上げて新しい版として登録します。",
+    "apple_processing_failed": "Appleから届いたメールの理由をアプリで直し、ビルド番号を上げて新しいバージョンとして登録します。",
     "apple_draft": "書かれている項目を App Store Connect に入力して保存してから「続きを進める」を押します。",
     "review_draft": "「続きを進める」を押すと、審査用の下書きに追加します。",
     "conditions_draft": "「続きを進める」を押すと、価格・国・公開の方法をストアから読んで照らします。",
@@ -105,15 +105,15 @@ ROUTE = {
     "review": "審査の結果を待ちます。結果が出るとメールが届きます。そのあと「続きを進める」を押します。",
     "review_feedback": "App Store Connect で審査からのメッセージを読み、「差し戻し」の質問に答えます。",
     "publication": "「続きを進める」を押すと、国ごとに公開されたかを読みます。反映には最大で24時間ほどかかります。",
-    "complete": "この版の作業は終わりです。することはもうありません。",
+    "complete": "このバージョンの作業は終わりです。することはもうありません。",
     "local_audits": "「続きを進める」を押すと、点検をやり直します。",
     "checklist_rules": "任意です。規則が新しくなった項目を読み、関係するときだけ答え直します。",
     "intake": "残っているアプリの質問に答えます。",
-    "device_mismatch": "実機に入っている版が違います。TestFlight でこの版を入れ直してから「続きを進める」を押します。",
-    "device_identity": "実機に入っている版を TestFlight の画面で見て、この版を入れ直します。",
-    "running_app_mismatch": "実機のアプリをいったん終わらせ、TestFlight からこの版を入れ直します。",
+    "device_mismatch": "実機に入っているバージョンが違います。TestFlight でこのバージョンを入れ直してから「続きを進める」を押します。",
+    "device_identity": "実機に入っているバージョンを TestFlight の画面で見て、このバージョンを入れ直します。",
+    "running_app_mismatch": "実機のアプリをいったん終わらせ、TestFlight からこのバージョンを入れ直します。",
     "store_mismatch": "App Store Connect を開き、挙がった所を予定と同じに直してから「続きを進める」を押します。予定のほうが違うときは、アプリの質問か掲載原稿を直します。",
-    "store_images": "App Store Connect でこの版のスクリーンショットを開き、前の版から残った画像を枠ごとに消して保存してから「続きを進める」を押します。",
+    "store_images": "App Store Connect でこのバージョンのスクリーンショットを開き、前のバージョンから残った画像を枠ごとに消して保存してから「続きを進める」を押します。",
     "readiness": "対応する質問に答えます。",
     "other": "表示された理由のとおりに直してから「続きを進める」を押します。",
 }
@@ -146,12 +146,12 @@ def current(db, identifier):
         release = json.loads(row["data"])
         profile = fetch(db, "profiles", release["app"])
         if release["platform"] != "ios" or release["track"] != "production":
-            raise ValueError("いまは、公開中のiOSアプリの次の版だけを質問で進められます。")
+            raise ValueError("いまは、公開中のiOSアプリの次のバージョンだけを質問で進められます。")
         if release.get("update"):
             return profile, release, None
         if tower.confirmed_published(db, profile, release):
             return profile, None, release
-        raise ValueError("初めての公開は、まだ質問だけでは進められません。公開中のアプリの次の版を選んでください。")
+        raise ValueError("初めての公開は、まだ質問だけでは進められません。公開中のアプリの次のバージョンを選んでください。")
     profile = tower.find_registered(db, identifier)
     if profile is None:
         raise ValueError("登録済みのアプリか、バージョンを指定してください。")
@@ -162,12 +162,12 @@ def current(db, identifier):
     done = [item for item in releases if tower.confirmed_published(db, profile, item)]
     going = [item for item in releases if item.get("update") and item not in done]
     if len(going) > 1:
-        raise ValueError("進行中の版が複数あります。進める版を選んでください: " + "、".join(item["id"] for item in going))
+        raise ValueError("進行中のバージョンが複数あります。進めるバージョンを選んでください: " + "、".join(item["id"] for item in going))
     parent = max(done, key=lambda item: version_key(item["version"]) + version_key(item["build"]), default=None)
     if going:
         return profile, going[0], parent
     if not parent:
-        raise ValueError("公開を確かめた版が台帳にありません。先に、公開中の版を「公開中のアプリを取り込む」で登録してください。")
+        raise ValueError("公開を確かめたバージョンがまだありません。先に、公開中のバージョンを「公開中のアプリを取り込む」で登録してください。")
     return profile, None, parent
 
 
@@ -281,11 +281,11 @@ def evidence_lines(db, profile, release, state, names):
             try:
                 diff = updating.source_diff(Path(profile["repo"]), release["platform"], release["update"].get("published_ref") or "")
             except BROKE:
-                lines.append("公開中の版との違いを読めません。次の版の登録で、公開中の版のコミットを選んでください。")
+                lines.append("公開中のバージョンとの違いを読めません。次のバージョンの登録で、公開中のバージョンのコミットを選んでください。")
                 continue
             if name == "permission_diff":
                 lines += [f"{label}: {updating.diff_summary(diff[key])}" for key, label in
-                          (("removed", "消えた"), ("added", "増えた")) if diff[key]] or ["公開中の版から、権限と説明文の増減はありません。"]
+                          (("removed", "消えた"), ("added", "増えた")) if diff[key]] or ["公開中のバージョンから、権限と説明文の増減はありません。"]
             else:
                 before, after = "、".join(diff["schema_before"]), "、".join(diff["schema_after"])
                 lines.append(f"保存形式の変化: 前 {before or 'なし'} ／ 後 {after or 'なし'}" if before or after
@@ -381,7 +381,7 @@ def differences(release, target, reading, state):
     """What the store holds that is not what this version is meant to have. Empty only when every value was read and is the same."""
     remote, found = reading["remote"], []
     if remote.get("build") != release["build"] or remote.get("build_state") != "VALID":
-        found.append(f"この版に選ばれているビルドは {remote.get('build') or 'なし'}（{remote.get('build_state') or '状態不明'}）です。"
+        found.append(f"このバージョンに選ばれているビルドは {remote.get('build') or 'なし'}（{remote.get('build_state') or '状態不明'}）です。"
                      f"予定は {release['build']} です。")
     wanted = {"manual": "MANUAL", "automatic": "AFTER_APPROVAL"}.get(release.get("publication"))
     if not wanted or remote.get("release_type") != wanted:
@@ -540,7 +540,7 @@ def shown(row, evidence=()):
             "points": [{"id": key, "label": label} for key, label in question.get("points", [])],
             "note_for": note_for, "stamp": row["stamp"], "problem": row["status"] == "problem",
             "fix": question.get("fix", "") if row["status"] == "problem" else "",
-            **({"previous": {"label": labels.get(previous["value"], previous["value"]), "note": previous.get("note", ""),
+            **({"previous": {"value": previous["value"], "label": labels.get(previous["value"], previous["value"]), "note": previous.get("note", ""),
                              "time": previous["time"]}} if previous and row["status"] == "open" else {})}
 
 
@@ -562,7 +562,7 @@ def extra_questions(db, profile, release, state):
         before = parent.get("answers") or {}
         same = [item for item in opened if before.get(item["key"])]
         if same:
-            rows.append(simple("intake-same", "前の版と同じこと", ("前のビルド" if parent.get("rebuild") else "公開中の版") + "で決めた下の答えは、この版でも同じですか。",
+            rows.append(simple("intake-same", "前のバージョンと同じこと", ("前のビルド" if parent.get("rebuild") else "公開中のバージョン") + "で決めた下の答えは、このバージョンでも同じですか。",
                                fingerprint([report["revision"], before]),
                                choices=[{"value": "ok", "label": "全部同じ"}, {"value": "change", "label": "違うものがある（1つずつ答える）"}],
                                evidence=[f"{item['title']}: {choice_label(item, before[item['key']])}" for item in same]))
@@ -582,13 +582,7 @@ def extra_questions(db, profile, release, state):
             previous = saved(db, release, "finding:" + item["finding_key"])
             if previous and previous["digest"] == mark and checks["artifact"]["state"] != "pass":
                 continue
-            rows.append(simple("finding:" + item["finding_key"], "監査の指摘" + ("（重大）" if item["severity"] == "critical" else "（高）"),
-                               item["title"], mark, how=item.get("fix", ""), evidence=[item["id"] + (f" ・ {item['file']}" if item.get("file") else "")],
-                               choices=[{"value": "fixed", "label": "アプリを直した（点検をやり直す）"},
-                                        {"value": "not_applicable", "label": "このアプリには当てはまらない（理由を書く）"},
-                                        *([{"value": "accepted_risk", "label": "直さずに、承知のうえで出す（理由を書く。本人確認が出ます）"}]
-                                          if item["severity"] == "high" else [])],
-                               note_for=["not_applicable", "accepted_risk"]))
+            rows.append(finding_question(db, profile, release, item, mark))
     receipt = state.get("readbacks", {}).get("production_store", {})
     built = saved(db, release, "built") or {}
     returned, unusable = step.get("code") == "review_feedback", step.get("code") == "apple_processing_failed"
@@ -623,6 +617,34 @@ def extra_questions(db, profile, release, state):
                                fingerprint([release["id"]]), how="審査には出しません。公開もしません。審査への提出と公開は、あとで別に承認します。",
                                choices=[{"value": "ok", "label": "送ってよい"}, {"value": "no", "label": "まだ送らない"}]))
     return rows
+
+
+def finding_question(db, profile, release, item, mark):
+    """One finding of the source audit, in words a person can act on: what it is, how it is put right, and when it does not
+    apply. The audit's own words stay underneath."""
+    said = catalog()["findings"].get(item["id"])
+    root = str(profile["repo"]).rstrip("/") + "/"
+    words = item["title"].replace(root, "")
+    place = item.get("file") or (match[0] if (match := re.match(r"[^\s:]+/[^:]+(?=:)", words)) else "")
+    evidence = [*([f"場所: {place}"] if place else []), *([f"当てはまらないのは、{said['not_applicable']}"] if said else []),
+                f"点検の原文: {item['id']} {words} {item.get('fix', '')}".strip()]
+    row = simple("finding:" + item["finding_key"], "点検の指摘" + ("（重大）" if item["severity"] == "critical" else "（高）"),
+                 (audit_text.NAMES.get(item["id"]) or words).rstrip("。") + "。どうしますか。", mark,
+                 how=said["fix"] if said else item.get("fix", ""), evidence=evidence,
+                 choices=[{"value": "fixed", "label": "アプリを直した（点検をやり直す）"},
+                          {"value": "not_applicable", "label": "このアプリには当てはまらない（理由を書く）"},
+                          *([{"value": "accepted_risk", "label": "直さずに、承知のうえで出す（理由を書く。本人確認が出ます）"}]
+                            if item["severity"] == "high" else [])],
+                 note_for=["not_applicable", "accepted_risk"])
+    # The same finding was judged for an earlier version. It is shown, never taken over.
+    before = db.execute("SELECT e.data, e.time FROM evidence e JOIN releases r ON r.id=e.release WHERE e.name=? AND e.release<>? AND e.state='reviewed' "
+                        "AND json_extract(r.data,'$.app')=? ORDER BY e.time DESC LIMIT 1",
+                        ("finding-" + item["finding_key"], release["id"], profile["id"])).fetchone()
+    if before:
+        decision = json.loads(before["data"]).get("decision") or {}
+        label = next((option["label"].split("（")[0] for option in row["options"] if option["value"] == decision.get("outcome")), "問題があると判断")
+        row["previous"] = {"value": decision.get("outcome", ""), "label": label, "note": decision.get("note", ""), "time": before["time"]}
+    return row
 
 
 CODES = {"data_types": intake.DATA_TYPE_LABELS, "regulated": intake.REGULATED}
@@ -691,11 +713,11 @@ def sheet(folder, db, identifier):
     head = {"app": profile["id"], "name": profile["name"], "release": release["id"], "version": release["version"], "build": release["build"]}
     first = steps[0]
     if first["code"] == "complete":
-        return {**head, "phase": "done", "headline": "公開を確かめました。この版の作業は終わりです。", "questions": [], "problems": [],
+        return {**head, "phase": "done", "headline": "公開を確かめました。このバージョンの作業は終わりです。", "questions": [], "problems": [],
                 "waiting": [], "approval": None, "later": 0, "answered": 0, "can_run": False}
     if already_out(release, state):
         problems = (saved(db, release, "last-run") or {}).get("problems") or []
-        return {**head, "phase": "work", "headline": f"{release['version']} は、ストアではもう公開されています。「続きを進める」を押すと、公開を確かめてから次の版に移ります。",
+        return {**head, "phase": "work", "headline": f"{release['version']} は、ストアではもう公開されています。「続きを進める」を押すと、公開を確かめてから次のバージョンに移ります。",
                 "questions": [], "problems": [row for row in problems if row["code"] == "publication"], "waiting": [], "approval": None,
                 "later": 0, "answered": 0, "can_run": True}
     waiting = [{"code": step["code"], "title": step["title"], "why": step["reason"], "do": route(step["code"])}
@@ -907,7 +929,7 @@ def settle_findings(call, db, profile, release, checks, parts):
         if "resolution" in item or item.get("accepted_risk") or not given or given["digest"] != fingerprint([item["finding_key"], parts["source"]]):
             continue
         fields = {"finding": item["finding_key"], "outcome": given["value"], "note": given["note"],
-                  "evidence": f"{item.get('file') or 'ソース監査'} の指摘を本人が読んで判断", "checked_by": "person"}
+                  "evidence": f"{item.get('file') or 'ソースの点検'} の指摘を本人が読んで判断", "checked_by": "person"}
         try:
             if given["value"] == "accepted_risk":
                 # The value only proves which finding this is. The owner's own authentication on this Mac decides.
@@ -1008,7 +1030,7 @@ def go_on(folder, db, identifier, *, to_store=False, wait=None):
     tower = _tower()
     profile, release, _ = current(db, identifier)
     if release is None:
-        raise ValueError("先に、次の版の質問に答えて登録してください。")
+        raise ValueError("先に、次のバージョンの質問に答えて登録してください。")
     state, _ = tower.snapshot(db, profile, release)
     if already_out(release, state):
         return confirm_out(folder, db, profile, release, to_store)
@@ -1186,7 +1208,7 @@ def published_commits(repo, version, build, artifact=""):
                 said[kind] |= values
         if said["version"] == {version} and (not said["build"] or build in said["build"]):
             last = newer if index == 0 else git("rev-parse", "--verify", changed[index - 1] + "^").strip()
-            found.setdefault(last or commit, f"版 {version}（{build}）の最後のコミット")
+            found.setdefault(last or commit, f"バージョン {version}（{build}）の最後のコミット")
             break
     if artifact and Path(artifact).exists():
         made = int(Path(artifact).stat().st_mtime)
@@ -1213,23 +1235,23 @@ def begin_sheet(folder, db, profile, parent):
                         if parent.get("region_scope") == WORLDWIDE else
                         f"{len(lands)}の国と地域" if len(lands) > 10 else "、".join(lands) or "未定")]
     questions = [
-        simple("version", "次の版", "次の版の番号は何にしますか。", mark, value=version if newer else next_number(parent["version"]),
+        simple("version", "次のバージョン", "次のバージョンの番号は何にしますか。", mark, value=version if newer else next_number(parent["version"]),
                how=f"公開中は {parent['version']} です。それより大きい番号にします。アプリの設定ファイルの番号が違うときは、ここで書き換えます（コミットはしません）。"),
         simple("build", "ビルド番号", "ビルド番号は何にしますか。", mark,
                value=build if build and version_key(build) > version_key(parent["build"]) else next_number(parent["build"]),
-               how=f"公開中の版は {parent['build']} です。それより大きい番号にします。"),
-        simple("published_ref", "公開中の版のコミット", f"公開中の {parent['version']}（{parent['build']}）を作ったコミットはどれですか。", mark,
+               how=f"公開中のバージョンは {parent['build']} です。それより大きい番号にします。"),
+        simple("published_ref", "公開中のバージョンのコミット", f"公開中の {parent['version']}（{parent['build']}）を作ったコミットはどれですか。", mark,
                choices=[*commits, {"value": "unknown", "label": "分からない（権限と保存データの違いを、自分で1つずつ確かめる）"}],
-               how="公開中の版との違いを機械で比べるために使います。"),
-        simple("terms", "価格と配信", "価格・公開の方法・配信する国は、公開中の版と同じにしますか。", mark, evidence=terms,
+               how="公開中のバージョンとの違いを機械で比べるために使います。"),
+        simple("terms", "価格と配信", "価格・公開の方法・配信する国は、公開中のバージョンと同じにしますか。", mark, evidence=terms,
                choices=[{"value": "same", "label": "同じにする"}, {"value": "change", "label": "変える（次の画面で答える）"}]),
-        simple("images", "掲載画像", "掲載画像は、公開中の版のものをそのまま使いますか。", mark,
+        simple("images", "掲載画像", "掲載画像は、公開中のバージョンのものをそのまま使いますか。", mark,
                evidence=[f"いまの画像: {parent.get('pack') or 'なし'}"],
                choices=[{"value": "same", "label": "そのまま使う"}, {"value": "change", "label": "撮り直す"}]),
         *(simple("notes:" + locale, "このバージョンの最新情報", f"「最新情報」に載せる文を書いてください（{locale}）。", mark, long=True,
                  how="利用者に見える変化だけを、短く書きます。例　・本棚の並べ替えを速くしました。アプリにない機能は書きません。") for locale in target["locales"])]
     return {"app": profile["id"], "name": profile["name"], "release": None, "version": parent["version"], "build": parent["build"], "phase": "begin",
-            "headline": f"{profile['name']} の次の版を始めます。公開中は {parent['version']} です。", "questions": questions, "problems": [], "waiting": [],
+            "headline": f"{profile['name']} の次のバージョンを始めます。公開中は {parent['version']} です。", "questions": questions, "problems": [], "waiting": [],
             "approval": None, "later": 0, "answered": 0, "can_run": False}
 
 
@@ -1256,7 +1278,7 @@ def begin(folder, db, profile, parent, answers):
     tower, page = _tower(), begin_sheet(folder, db, profile, parent)
     asked = {item["id"]: item for item in page["questions"]}
     if set(answers) != set(asked):
-        raise ValueError("次の版の質問に、全部答えてください: " + "、".join(asked[name]["title"] for name in asked if name not in answers))
+        raise ValueError("次のバージョンの質問に、全部答えてください: " + "、".join(asked[name]["title"] for name in asked if name not in answers))
     given = {}
     for name, item in answers.items():
         if not isinstance(item, dict) or item.get("stamp") != asked[name]["stamp"]:
@@ -1267,7 +1289,7 @@ def begin(folder, db, profile, parent, answers):
         given[name] = value.strip()
     version, build = given["version"], given["build"]
     if not re.fullmatch(r"[0-9]+(\.[0-9]+){0,2}", version) or not re.fullmatch(r"[0-9]+(\.[0-9]+){0,2}", build):
-        raise ValueError("版とビルドは、1.2.0 や 114 のような数字で書いてください。")
+        raise ValueError("バージョンとビルドは、1.2.0 や 114 のような数字で書いてください。")
     if version_key(version) <= version_key(parent["version"]) or version_key(build) <= version_key(parent["build"]):
         raise ValueError(f"公開中の {parent['version']}（{parent['build']}）より大きい番号にしてください。")
     target = profile["targets"]["ios"]
@@ -1277,10 +1299,10 @@ def begin(folder, db, profile, parent, answers):
         if len(text) > 4000:
             raise ValueError(f"{locale} の最新情報は4000字以内にしてください。")
     if not parent.get("metadata") or not Path(parent["metadata"]).is_dir():
-        raise ValueError("公開中の版の掲載原稿フォルダが見つかりません。公開中の版の設定で、いまの場所を選び直してください。")
+        raise ValueError("公開中のバージョンの掲載原稿フォルダが見つかりません。公開中のバージョンの設定で、いまの場所を選び直してください。")
     place = Path(folder) / "updates" / profile["id"] / f"{version}-{build}"
     if place.exists():
-        raise ValueError(f"この版のフォルダがもうあります: {place}。中身を確かめ、別のビルド番号で始めてください。")
+        raise ValueError(f"このバージョンのフォルダがもうあります: {place}。中身を確かめ、別のビルド番号で始めてください。")
     identifier = f"{profile['id']}/ios/{version}/{build}/production"
     before = earlier_answers(db, parent, target)
     if given["terms"] != "same":
@@ -1320,12 +1342,12 @@ def rebuild(folder, db, profile, release):
     parent = next((row for row in rows if row["platform"] == "ios" and row["track"] == "production" and row["version"] == update["published_version"]
                    and tower.confirmed_published(db, profile, row)), None)
     if not parent:
-        raise ValueError("公開中の版の記録を確かめられません。公開中の版を開いて、公開の確認をやり直してください。")
+        raise ValueError("公開中のバージョンの記録を確かめられません。公開中のバージョンを開いて、公開の確認をやり直してください。")
     version = release["version"]
     build = next_number(max((row["build"] for row in rows if row["platform"] == "ios" and row["version"] == version), key=version_key))
     place = Path(folder) / "updates" / profile["id"] / f"{version}-{build}"
     if place.exists():
-        raise ValueError(f"この版のフォルダがもうあります: {place}。中身を確かめてください。")
+        raise ValueError(f"このバージョンのフォルダがもうあります: {place}。中身を確かめてください。")
     identifier, untouched = f"{profile['id']}/ios/{version}/{build}/production", set_numbers(profile["repo"], version, build)
     try:
         copies = {}

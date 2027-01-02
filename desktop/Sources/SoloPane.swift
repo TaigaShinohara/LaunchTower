@@ -81,10 +81,10 @@ struct SoloPane: View {
         if let page = question.page { Link("開いて確かめる", destination: page) }
         if !question.evidence.isEmpty { EvidenceLines(lines: question.evidence) }
         if question.kind == "choice" || question.kind == "many", let before = question.value, !before.isEmpty {
-            Text("前の版の答え: \(question.label(before))").font(.callout).foregroundStyle(Color.subtle)
+            Text("前のバージョンの答え: \(question.label(before))").font(.callout).foregroundStyle(Color.subtle)
         }
         if let previous = question.previous {
-            Text("前の答え: \(previous.label)\(previous.note.map { $0.isEmpty ? "" : "（\($0)）" } ?? "")。中身が変わったので、もう一度答えます。")
+            Text("前の答え: \(previous.label)\(previous.note.map { $0.isEmpty ? "" : "（\($0)）" } ?? ""）")
                 .font(.callout).foregroundStyle(Color.subtle)
         }
         if !question.points.isEmpty {
@@ -142,9 +142,11 @@ struct SoloPane: View {
     private func choose(_ option: SoloSheet.Option, _ question: SoloSheet.Question) {
         var answer = answers[question.id] ?? SoloAnswer()
         answer.value = option.value
+        // 前と同じ判断なら、前の理由を書き直せる形で入れておく。
+        if answer.needsNote(question), answer.note.isEmpty, question.previous?.value == option.value { answer.note = question.previous?.note ?? "" }
         answers[question.id] = answer
         error = nil
-        if answer.complete(question) { advance() }
+        if answer.complete(question), !answer.needsNote(question) { advance() }
         else if option.value == "ok", !question.points.isEmpty { error = "上の項目を1つずつ確かめて、印を付けてください。" }
     }
 

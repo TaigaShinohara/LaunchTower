@@ -71,7 +71,7 @@
     "R-03"
    ],
    "na": "切り替えはしていない",
-   "ok": "途中だが、この版は出せると確かめた"
+   "ok": "途中だが、このバージョンは出せると確かめた"
   },
   {
    "id": "visible_changes",
@@ -95,8 +95,8 @@
    "id": "data_migration",
    "stage": "before",
    "title": "保存データの引き継ぎ",
-   "ask": "保存の形式や場所を変えましたか。変えた場合、公開中の版のデータから移すテストに通りましたか。",
-   "how": "下に、公開中の版との違いを機械で読んだ結果を出しています。",
+   "ask": "保存の形式や場所を変えましたか。変えた場合、公開中のバージョンのデータから移すテストに通りましたか。",
+   "how": "下に、公開中のバージョンとの違いを機械で読んだ結果を出しています。",
    "fix": "移行のテストを用意して通してから答えてください。",
    "basis": [
     "source"
@@ -136,7 +136,7 @@
    "id": "permission_diff",
    "stage": "before",
    "title": "権限と説明文の増減",
-   "ask": "公開中の版からの、権限・説明文・entitlement の増減は意図したものですか。",
+   "ask": "公開中のバージョンからの、権限・説明文・entitlement の増減は意図したものですか。",
    "how": "下の増減を1つずつ見ます。消えた説明文は、送信を断られる原因になります。",
    "fix": "意図しない増減を直してから答えてください。",
    "basis": [
@@ -404,8 +404,8 @@
    "id": "companions",
    "stage": "before",
    "title": "Apple Watch・Vision Pro・Apple TV・Mac",
-   "ask": "ほかの機器向けの版がある場合、それぞれの画像と申告をそろえましたか。",
-   "how": "1つのアプリに同梱しているApple Watch版なども数えます。",
+   "ask": "ほかの機器向けのバージョンがある場合、それぞれの画像と申告をそろえましたか。",
+   "how": "1つのアプリに同梱しているApple Watchバージョンなども数えます。",
    "fix": "画像と申告をそろえてから答えてください。",
    "basis": [
     "source"
@@ -715,7 +715,7 @@
    "id": "listing_truth",
    "stage": "before",
    "title": "掲載文とアプリの一致",
-   "ask": "掲載文に書いた機能、数、金額は、どれも今回の版で本当ですか。",
+   "ask": "掲載文に書いた機能、数、金額は、どれも今回のバージョンで本当ですか。",
    "how": "名前、説明、キーワードを1文ずつ読みます。言葉の詰め込みや、Androidなどほかのストアの話がないことも見ます。",
    "fix": "掲載文を直してから答えてください。",
    "basis": [
@@ -741,7 +741,7 @@
    "id": "screenshots",
    "stage": "before",
    "title": "掲載画像とアプリの一致",
-   "ask": "掲載画像は、今回の版の画面と同じですか。",
+   "ask": "掲載画像は、今回のバージョンの画面と同じですか。",
    "how": "対応する機種ごとに、起動画面やログイン画面だけでなく、使っている画面が写っていることを見ます。",
    "fix": "画像を撮り直して登録してから答えてください。",
    "basis": [
@@ -805,7 +805,7 @@
     ],
     [
      "communication",
-     "通信とデータの説明が、今回の版と合う"
+     "通信とデータの説明が、今回のバージョンと合う"
     ],
     [
      "contact",
@@ -822,7 +822,7 @@
    "id": "device_basic",
    "stage": "device",
    "title": "実機での起動と操作",
-   "ask": "TestFlightから入れたこの版で、すべてのボタンと画面を開き、落ちたり行き止まりになったりしませんか。",
+   "ask": "TestFlightから入れたこのバージョンで、すべてのボタンと画面を開き、落ちたり行き止まりになったりしませんか。",
    "how": "仮の文章や画像が残っていないこと、リンクが開くことも見ます。",
    "fix": "アプリを直し、ビルド番号を上げて作り直してください。",
    "basis": [
@@ -863,9 +863,9 @@
   {
    "id": "overwrite_update",
    "stage": "device",
-   "title": "公開版からの上書き更新",
-   "ask": "公開版を入れてデータを作り、消さずにこの版で上書きして、データが残りましたか。",
-   "how": "順番を守ります。1. App Storeの公開版を入れる　2. 記録や設定を作る　3. アプリを消さずにTestFlightのこの版を入れる　4. データを見て、端末を再起動してもう一度見る。",
+   "title": "公開バージョンからの上書き更新",
+   "ask": "公開バージョンを入れてデータを作り、消さずにこのバージョンで上書きして、データが残りましたか。",
+   "how": "順番を守ります。1. App Storeの公開バージョンを入れる　2. 記録や設定を作る　3. アプリを消さずにTestFlightのこのバージョンを入れる　4. データを見て、端末を再起動してもう一度見る。",
    "fix": "データが残るように直し、作り直してください。",
    "basis": [
     "artifact"
@@ -903,8 +903,8 @@
    "id": "purchase_test",
    "stage": "device",
    "title": "購入の確認",
-   "ask": "この版で、すべての商品が表示され、テストの購入と復元ができましたか。",
-   "how": "初めて出す商品は、この版と一緒に提出に入れます。",
+   "ask": "このバージョンで、すべての商品が表示され、テストの購入と復元ができましたか。",
+   "how": "初めて出す商品は、このバージョンと一緒に提出に入れます。",
    "fix": "商品かアプリを直してから答えてください。",
    "basis": [
     "artifact",
@@ -964,7 +964,7 @@
    "id": "review_notes",
    "stage": "draft",
    "title": "審査メモと連絡先",
-   "ask": "審査メモは今回の版の内容で、連絡先はいま届きますか。",
+   "ask": "審査メモは今回のバージョンの内容で、連絡先はいま届きますか。",
    "how": "分かりにくい機能の開き方と、課金の説明があることを見ます。電話番号は +81 のように国番号から始めます。",
    "fix": "App Store Connect か原稿の審査メモを直してから答えてください。",
    "basis": [
@@ -992,7 +992,7 @@
    "id": "privacy_labels",
    "stage": "draft",
    "title": "プライバシーの表示と実際の通信",
-   "ask": "App Store に出ているデータの表示は、今回の版が本当に送るものと合っていますか。",
+   "ask": "App Store に出ているデータの表示は、今回のバージョンが本当に送るものと合っていますか。",
    "how": "App Store Connect の「アプリのプライバシー」を開き、下に出した回答と、入っている部品（SDK）を1つずつ比べます。「収集なし」が古いまま残りやすい所です。",
    "fix": "App Store Connect の回答を本人が直して公開してから答えてください。",
    "basis": [
@@ -1047,7 +1047,7 @@
    "id": "age_rating",
    "stage": "draft",
    "title": "年齢制限の回答",
-   "ask": "App Store Connect の年齢制限の回答は、今回の版の内容と合っていて、未回答がありませんか。",
+   "ask": "App Store Connect の年齢制限の回答は、今回のバージョンの内容と合っていて、未回答がありませんか。",
    "how": "全部のステップを最後まで開きます。ソーシャル機能の質問も見ます。",
    "fix": "本人が回答を直して保存してから答えてください。",
    "basis": [
@@ -1115,7 +1115,7 @@
    "id": "notices",
    "stage": "draft",
    "title": "画面に出ているお知らせ",
-   "ask": "App Store Connect の版の画面とアプリ情報に、期限のある告知や、販売できない国の注意が出ていませんか。",
+   "ask": "App Store Connect のバージョンの画面とアプリ情報に、期限のある告知や、販売できない国の注意が出ていませんか。",
    "how": "出ていても、対応が済んでいれば「問題なし」です。",
    "fix": "お知らせに対応してから答えてください。",
    "basis": [
@@ -1153,7 +1153,7 @@
    "id": "declarations",
    "stage": "draft",
    "title": "申告のまとめ",
-   "ask": "下に出した申告の回答は、どれも今回の版で本当ですか。",
+   "ask": "下に出した申告の回答は、どれも今回のバージョンで本当ですか。",
    "how": "1行ずつ読みます。違うものがあれば「申告を見直す」で直します。",
    "fix": "申告を直してから答えてください。",
    "basis": [
@@ -1373,7 +1373,7 @@
  },
  "about_app": {
   "first": {
-   "ask": "この版は、App Storeでの初めての公開ですか。",
+   "ask": "このバージョンは、App Storeでの初めての公開ですか。",
    "how": "もう一度でも公開したことがあれば「更新」です。"
   },
   "account_setup": {
@@ -1469,7 +1469,7 @@
    "how": "App Store Connectの「TestFlight」で、登録した人を見ます。"
   },
   "delivery_method": {
-   "ask": "試す版を、どうやって端末に入れますか。",
+   "ask": "試すバージョンを、どうやって端末に入れますか。",
    "how": "自分の端末だけなら、TestFlightのアプリから入れます。「端末で開ける既存の連絡経路」を選びます。"
   },
   "test_plan": {
@@ -1483,6 +1483,180 @@
   "ipad": {
    "ask": "試せるiPadはありますか。",
    "how": "iPadに対応しないアプリなら「該当なし」です。"
+  }
+ },
+ "findings": {
+  "BOTH-PLACEHOLDER": {
+   "fix": "挙がっている行を開き、仮の文や example.com、見本の画像を、本番のものに置き換えます。",
+   "not_applicable": "開発中だけ動く画面や、入力欄の例、テストの中にあり、利用者には見えないとき。"
+  },
+  "BOTH-SECURE-STORAGE": {
+   "fix": "挙がっている行の保存先を、キーチェーンに変えます。",
+   "not_applicable": "保存しているのがパスワードやトークンではなく、並び順などの設定だけのとき。"
+  },
+  "BOTH-UNSAFE-DEEPLINK": {
+   "fix": "ログインや個人の情報を扱うリンクは、Universal Links で受けるようにします。",
+   "not_applicable": "独自のリンクでは画面を開くだけで、ログインや支払い、個人の情報を扱わないとき。"
+  },
+  "BOTH-LOOTBOX-ODDS": {
+   "fix": "くじを引く前の画面に、それぞれの確率を載せます。",
+   "not_applicable": "お金で買うくじではない、またはくじの機能がないとき。"
+  },
+  "BOTH-SUBSCRIPTION-HARD-CANCEL": {
+   "fix": "アプリの設定から、サブスクリプションの管理画面を開けるようにします。",
+   "not_applicable": "解約はApp Storeの画面でできる、またはサブスクリプションがないとき。"
+  },
+  "FLUTTER-PRIVACY-MANIFEST-MISSING": {
+   "fix": "ios/Runner に PrivacyInfo.xcprivacy を足し、使うAPIと理由を書きます。プラグインも新しいバージョンにします。",
+   "not_applicable": "アプリに入る部品が、どれも自分の PrivacyInfo.xcprivacy を持っていると確かめたとき。"
+  },
+  "RN-PRIVACY-MANIFEST-MISSING": {
+   "fix": "ios のフォルダに PrivacyInfo.xcprivacy を足し、使うAPIと理由を書きます。",
+   "not_applicable": "アプリに入る部品が、どれも自分の PrivacyInfo.xcprivacy を持っていると確かめたとき。"
+  },
+  "IONIC-PRIVACY-MANIFEST-MISSING": {
+   "fix": "アプリに PrivacyInfo.xcprivacy を足し、使うAPIと理由を書きます。",
+   "not_applicable": "アプリに入る部品が、どれも自分の PrivacyInfo.xcprivacy を持っていると確かめたとき。"
+  },
+  "RN-OTA-UNDECLARED": {
+   "fix": "審査メモに、配信後の更新の仕組みの名前と、不具合の修正だけに使うことを書きます。",
+   "not_applicable": "配信後にプログラムを入れ替える機能を、このアプリでは使っていないとき。"
+  },
+  "IONIC-4.2-THIN-WRAPPER": {
+   "fix": "Webページにはない、端末ならではの機能を足します。",
+   "not_applicable": "通知やカメラ、オフラインでの利用など、アプリならではの機能がもうあるとき。"
+  },
+  "IONIC-UIWEBVIEW-DEPRECATED": {
+   "fix": "UIWebView を使うプラグインを、新しいバージョンに上げます。",
+   "not_applicable": "語がコメントや説明の中にあるだけで、アプリに入らないとき。"
+  },
+  "APPLE-2.1-STAGING-BACKEND": {
+   "fix": "挙がっている行の接続先を、本番のものに変えます。",
+   "not_applicable": "開発中だけ使う設定や見本のファイルで、提出するアプリには入らないとき。"
+  },
+  "APPLE-5.1.1-MISSING-USAGE-DESCRIPTION": {
+   "fix": "Info.plist に、その機能を何に使うかの説明文を足します。例　本の表紙を撮るためにカメラを使います。",
+   "not_applicable": "その機能を使うプログラムが、提出するアプリに入らないとき。"
+  },
+  "APPLE-5.1.1-VAGUE-PURPOSE-STRING": {
+   "fix": "Info.plist の説明文を、どの機能で何に使うかが分かる文に書き直します。",
+   "not_applicable": "挙がっている説明文が、提出するアプリのものではないとき。"
+  },
+  "APPLE-5.1.1-NO-ACCOUNT-DELETION": {
+   "fix": "アプリの設定に、アカウントを削除する操作を足します。",
+   "not_applicable": "アプリの中でアカウントを作れないとき。"
+  },
+  "APPLE-ACCOUNT-DELETION-WEAK": {
+   "fix": "アプリの中だけで、アカウントとデータを消し終えられるようにします。",
+   "not_applicable": "アプリの中だけで、もう消し終えられるとき。またはアカウントがないとき。"
+  },
+  "APPLE-4.8-SOCIAL-LOGIN-ONLY": {
+   "fix": "「Appleでサインイン」を足します。",
+   "not_applicable": "他社のアカウントでのログインがない、または自社のアカウントだけで使えるとき。"
+  },
+  "APPLE-4.0-SIWA-RELAY-DOMAIN": {
+   "fix": "メールアドレスを確かめる所で、private.icloud.com も受け付けるようにします。",
+   "not_applicable": "メールアドレスを絞り込む処理に、この一覧を使っていないとき。"
+  },
+  "APPLE-5.1.1-RESCIND-CONSENT-UNHANDLED": {
+   "fix": "保護者が同意を取り消したときの通知を受け、その人の利用を止める処理を足します。",
+   "not_applicable": "保護者の同意が要る機能がアプリにないと、決まりを読んで確かめたとき。"
+  },
+  "APPLE-3.1.1-EXTERNAL-LINK-REGION-GATING": {
+   "fix": "外での購入へのリンクを、米国のApp Storeの人だけに見せるようにします。",
+   "not_applicable": "リンク先で、アプリの中で使うものを売っていないとき。"
+  },
+  "APPLE-3.1.1-EXTERNAL-PAYMENT": {
+   "fix": "アプリの中で使うものの販売を、App Storeの課金に変えます。",
+   "not_applicable": "売っているのが実物の商品や、アプリの外で受けるサービスだけのとき。"
+  },
+  "APPLE-RESTORE-PURCHASES-MISSING": {
+   "fix": "買った人が見つけられる所に「購入を復元」のボタンを足します。",
+   "not_applicable": "買い切りの商品もサブスクリプションもないとき。"
+  },
+  "APPLE-5.1.1-MISSING-PRIVACY-POLICY": {
+   "fix": "プライバシーポリシーを公開し、アプリの設定などから開けるようにします。",
+   "not_applicable": "アプリの中から、もう開けるとき（開ける場所を理由に書きます）。"
+  },
+  "APPLE-5.1.2-MISSING-ATT": {
+   "fix": "追跡を始める前に許可を求める画面と、その説明文を足します。",
+   "not_applicable": "ほかの会社の情報と結びつけた追跡を、しない設定にしているとき。"
+  },
+  "APPLE-PRIVACY-MANIFEST-MISSING": {
+   "fix": "アプリに PrivacyInfo.xcprivacy を足し、使うAPIと理由を書きます。",
+   "not_applicable": "挙がっているAPIを使う部分が、提出するアプリに入らないとき。"
+  },
+  "APPLE-PRIVACY-NUTRITION-LABELS": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。集めるデータの種類（NSPrivacyCollectedDataTypes）を書きます。何も集めないなら空の一覧にします。",
+   "not_applicable": "挙がっているファイルが、提出するアプリのものではないとき。"
+  },
+  "APPLE-EXPORT-COMPLIANCE-MISSING": {
+   "fix": "Info.plist に ITSAppUsesNonExemptEncryption を足します。iPhoneの暗号とHTTPSだけなら NO です。",
+   "not_applicable": "ビルドのたびに、App Store Connect の画面で暗号の質問に答えるとき。"
+  },
+  "APPLE-GAMBLING-BRAZIL-LICENSE": {
+   "fix": "ブラジルの免許を審査の情報に載せ、年齢制限を18歳以上にします。",
+   "not_applicable": "お金を賭ける機能がない、またはブラジルで配信しないとき。"
+  },
+  "APPLE-ODR-DEPRECATED-27": {
+   "fix": "追加の素材の配り方を、Background Assets に移します。",
+   "not_applicable": "On-Demand Resources を、もう使っていないとき。"
+  },
+  "APPLE-IMAGEPLAYGROUND-IMAGECREATOR-DISCONTINUED": {
+   "fix": "画像を作る機能を、Image Playground の画面を出す形に変えます。",
+   "not_applicable": "ImageCreator を呼ぶ部分が、提出するアプリに入らないとき。"
+  },
+  "APPLE-MIN-DEPLOYMENT-TARGET-IOS13": {
+   "fix": "Xcodeでアプリのターゲットを選び、Minimum Deployments を 13.0 以上にします。",
+   "not_applicable": "低いのが部品やテストだけで、アプリ本体は 13.0 以上のとき。"
+  },
+  "APPLE-ASCAPI-AGERATING-ENDPOINT-REMOVED": {
+   "fix": "自動処理の中の、年齢制限を書き込む部分を、いまのApp Store Connect APIに合わせます。",
+   "not_applicable": "その自動処理を、もう使っていないとき。"
+  },
+  "APPLE-MANIFEST-UNREADABLE": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。開けないときは、作り直します。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-BAD-VALUE": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。挙がっている項目の値を、選べる値に直します。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-TYPE-INCOMPLETE": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。集めるデータの種類ごとに、足りない項目を埋めます。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-NO-PURPOSE": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。集めるデータの種類ごとに、目的を選びます。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-BAD-PURPOSE": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。目的の値を、選べる値に直します。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-TRACKING-CONTRADICTION": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。追跡に使うなら NSPrivacyTracking を YES に、使わないならデータの側の印を外します。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-API-TYPES-EMPTY": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。空の NSPrivacyAccessedAPITypes を消します。使うAPIがあるなら、種類と理由を書きます。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-API-TYPE-MISSING": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。使うAPIの種類を選びます。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-MANIFEST-API-NO-REASON": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。使うAPIごとに、理由を選びます。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-ITMS-91064-TRACKING-NO-DOMAINS": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。追跡に使う接続先を NSPrivacyTrackingDomains に書きます。追跡しないなら NSPrivacyTracking を NO にします。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
+  },
+  "APPLE-ITMS-91064-DOMAINS-NO-TRACKING": {
+   "fix": "アプリのフォルダにある PrivacyInfo.xcprivacy をXcodeで開きます。追跡しないなら NSPrivacyTrackingDomains を消します。追跡するなら NSPrivacyTracking を YES にします。",
+   "not_applicable": "挙がっているファイルが、他社の部品（packages、Pods、patches など）の中だけにあり、アプリに入るものでは正しいと分かっているとき。"
   }
  }
 }

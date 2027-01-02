@@ -14,6 +14,7 @@ struct SoloSheet: Decodable, Equatable, Sendable {
     }
 
     struct Previous: Decodable, Equatable, Sendable {
+        let value: String?
         let label: String
         let note: String?
     }

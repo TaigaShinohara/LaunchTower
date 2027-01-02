@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from test_fake_app_store import FakeAppStore
+import audit_text
 import intake
 from launchtower import run as launchtower_run
 from launchtower import ROOT, Blocked, database, execute, fetch, save_config, snapshot
@@ -417,6 +418,8 @@ class BeginTests(World):
         answer["note"] = "ポリシーへのリンクは次の版で設定画面に足す。"
         page = self.solo(page["release"], answers_json=json.dumps({finding["id"]: answer}, ensure_ascii=False))
         self.assertEqual("blocked", self.checks()["source"]["state"])
+        self.assertRegex(finding["ask"], r"[ぁ-ん].*どうしますか。$")
+        self.assertTrue(any("当てはまらないのは" in line for line in finding["evidence"]))
         calls = self.owner.call_count if hasattr(self.owner, "call_count") else None
         self.go_on(page)
         check = self.checks()["source"]
@@ -488,6 +491,18 @@ class CatalogTests(unittest.TestCase):
             row = solo.about_app(item, "s", "")
             self.assertNotIn("カンマ", row["how"])
             self.assertEqual(item["key"] in intake.CODE_LISTS, row["kind"] == "many", item["key"])
+
+    def test_every_finding_that_can_stop_an_ios_app_says_how_to_settle_it(self):
+        guard = (ROOT / "agent-os/hooks/launchtower-guard.sh").read_text(encoding="utf-8")
+        stops = set(re.findall(r'\b(?:critical|high)\s+"((?:APPLE|BOTH|FLUTTER|RN|IONIC)-[A-Z0-9.-]+)"', guard))
+        stops |= set(re.findall(r'"(?:critical|high)",\s*"(APPLE-[A-Z0-9-]+)"', (ROOT / "scripts/validate-privacy-manifest.py").read_text(encoding="utf-8")))
+        said = solo.catalog()["findings"]
+        self.assertGreater(len(stops), 40)
+        self.assertEqual(set(), stops - said.keys())
+        for name, words in said.items():
+            self.assertIn(name, audit_text.NAMES)
+            self.assertRegex(words["fix"], r"。$", name)
+            self.assertRegex(words["not_applicable"], r"[。）]$", name)
 
     def test_every_box_of_the_checklist_is_settled_by_something(self):
         book = solo.catalog()
