@@ -84,7 +84,7 @@ struct SoloPane: View {
             Text("前のバージョンの答え: \(question.label(before))").font(.callout).foregroundStyle(Color.subtle)
         }
         if let previous = question.previous {
-            Text("前の答え: \(previous.label)\(previous.note.map { $0.isEmpty ? "" : "（\($0)）" } ?? ""）")
+            Text("前の答え: " + previous.label + ((previous.note ?? "").isEmpty ? "" : "（" + (previous.note ?? "") + "）"))
                 .font(.callout).foregroundStyle(Color.subtle)
         }
         if !question.points.isEmpty {

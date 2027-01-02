@@ -361,7 +361,8 @@ def read_store(release, target, images):
         f"/v1/appStoreVersionLocalizations/{row['id']}/placements", {"filter[placementType]": "APP_SCREENSHOT"})))
         for locale, row in rows.items()}
     wanted = {locale: sum(image["locale"] == locale for image in images) for locale in {*target["locales"], *rows}}
-    territories = adapter.configured_territories()
+    sold = adapter.territory_choices()
+    territories = sorted(code for code, available in sold.items() if available)
     prices = adapter.price_schedule(territories)
     rights = adapter.client.request(f"/v1/apps/{target['store_id']}", params={"fields[apps]": "contentRightsDeclaration"})[
         "data"]["attributes"].get("contentRightsDeclaration")
@@ -370,10 +371,10 @@ def read_store(release, target, images):
     pictures = picture_gaps(adapter.client, {locale: row["id"] for locale, row in rows.items()}, target, images) if images else ["掲載画像がありません"]
     return {"remote": remote, "texts": texts, "unlike": unlike, "pictures": pictures, "extra_locales": sorted(set(rows) - set(target["locales"])),
             "missing_locales": sorted(set(target["locales"]) - set(rows)), "placed": placed, "wanted": wanted,
-            "territories": territories, "prices": prices, "rights": rights,
+            "territories": territories, "not_sold": sorted(set(sold) - set(territories)), "prices": prices, "rights": rights,
             "unanswered": sorted(key for key, value in rating.items() if value is None and not key.startswith("kids")
                                  and key not in ("koreaAgeRatingOverride", "ageRatingOverride", "ageRatingOverrideV2",
-                                                 "developerAgeRatingInfoUrl")),
+                                                 "developerAgeRatingInfoUrl", "gracRatingClassificationNumber")),
             "medical_often": str(rating.get("medicalOrTreatmentInformation") or "") not in ("NONE", "INFREQUENT", "INFREQUENT_OR_MILD")}
 
 
@@ -392,8 +393,8 @@ def differences(release, target, reading, state):
     if release.get("region_scope") == WORLDWIDE:
         if actual & excluded:
             found.append("配信しないはずの国が入っています: " + "、".join(sorted(actual & excluded)))
-        # Countries Apple sells in and this version neither has nor leaves out: an exact list is needed to say "the same".
-        if missing := sorted(set(standing.ISO3) - actual - excluded):
+        # Countries Apple sells in, as the store itself lists them, that this version neither has nor leaves out.
+        if missing := sorted({back.get(code, code) for code in reading["not_sold"]} - excluded):
             found.append("配信する国が予定より少ないです: " + "、".join(missing[:20]) + (f" ほか{len(missing) - 20}か国" if len(missing) > 20 else ""))
     else:
         planned = set(release.get("regions") or [])

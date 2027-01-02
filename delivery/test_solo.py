@@ -483,6 +483,19 @@ class CatalogTests(unittest.TestCase):
             self.assertNotRegex(text, r"AI|エージェント|Claude|Codex", name)
             self.assertRegex(text, r"(ます|ません)。", name)
 
+    def test_countries_are_compared_with_the_ones_the_store_sells_in(self):
+        said = {"remote": {"build": "1", "build_state": "VALID", "release_type": "MANUAL"}, "extra_locales": [], "missing_locales": [], "unlike": [],
+                "unanswered": [], "rights": None, "placed": {}, "wanted": {}, "prices": {"prices": []}}
+        base = {"id": "a/ios/1/1/production", "app": "a", "platform": "ios", "track": "production", "version": "1", "build": "1",
+                "publication": "manual", "price": "free"}
+        lands = lambda release, here, rest: [line for line in solo.differences({**base, **release}, {"platform": "ios", "locales": ["ja"], "bundle": "a.b"}, {  # noqa: E731
+            **said, "territories": here, "not_sold": rest}, {}) if "配信" in line]
+        # Kosovo is XKS in App Store Connect. A country Apple does not sell in is nobody's omission.
+        self.assertEqual([], lands({"regions": ["JP", "XK"]}, ["JPN", "XKS"], ["USA"]))
+        self.assertEqual([], lands({"region_scope": intake.WORLDWIDE}, ["JPN", "USA"], []))
+        self.assertIn("US", lands({"region_scope": intake.WORLDWIDE}, ["JPN"], ["USA"])[0])
+        self.assertEqual([], lands({"region_scope": intake.WORLDWIDE, "region_excludes": ["US"]}, ["JPN"], ["USA"]))
+
     def test_every_question_about_the_app_is_said_in_plain_words(self):
         said = solo.catalog()["about_app"]
         for item in intake.checklist({"id": "a", "app": "a", "platform": "ios", "track": "production", "version": "1", "build": "1"},

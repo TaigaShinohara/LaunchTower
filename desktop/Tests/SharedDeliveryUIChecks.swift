@@ -478,6 +478,24 @@ struct SharedDeliveryUIChecks {
              "options": [["value": "ok", "label": "問題ない"], ["value": "problem", "label": "問題がある"]]]
         }
         defer { try? FileManager.default.removeItem(at: answer) }
+        // いくつでも選べる質問と、前の判断がある点検の指摘。見た目だけを残す。
+        var many = question("many", "端末の外へ送る情報は、どれですか。")
+        many["kind"] = "many"
+        many["options"] = [["value": "contact_info", "label": "連絡先（名前・メールアドレス・電話番号など）"], ["value": "usage", "label": "使い方の記録（操作・利用状況）"]]
+        var judged = question("judged", "暗号化の申告（ITSAppUsesNonExemptEncryption）がありません。どうしますか。")
+        judged["options"] = [["value": "fixed", "label": "アプリを直した（点検をやり直す）"], ["value": "na", "label": "このアプリには当てはまらない（理由を書く）"]]
+        judged["note_for"] = ["na"]
+        judged["previous"] = ["value": "na", "label": "このアプリには当てはまらない", "note": "App Store Connectの画面で答えている"]
+        for (name, item) in [("solo-many", many), ("solo-finding", judged)] {
+            try respond("work", "", ["questions": [item]])
+            window.contentView = NSHostingView(rootView: SoloPane(workspace: workspace, opening: ios, finished: {}) { _ in })
+            window.setContentSize(NSSize(width: 660, height: 580))
+            try await Task.sleep(for: .seconds(1))
+            _ = try await anchor("solo-ask")
+            if name == "solo-finding" { try await click("solo-option-na", in: window, whileBusy: true); _ = try await anchor("solo-note") }
+            try await capture(window, workspace: workspace, name: name)
+        }
+        try? FileManager.default.removeItem(at: log)
         try respond("begin", "", ["questions": [question("first", "起動して、主な画面を開けますか？"),
                                                 question("second", "次の点は、すべて合っていますか？", points: [["id": "a", "label": "アプリ名"], ["id": "b", "label": "サポートのURL"]])]])
         var approved: [String] = []
