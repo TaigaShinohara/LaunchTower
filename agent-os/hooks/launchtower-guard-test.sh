@@ -14592,6 +14592,59 @@ gg_long "no submit at all" "ls" 0 "echo line"
 printf '%s' '{"tool_name":"Bash","tool_input":{"command":"cd .\necho a\necho a\nflutter build apk"}}' | CLAUDE_PROJECT_DIR="$D" bash "$GUARD" >"$D/o" 2>&1
 grep -q 'Command targets Android only' "$D/o" && ok "gg a short Android build still skips the Apple checks" || bad "gg a short Android build still skips the Apple checks"
 rm -rf "$D"
+# A folder above the project says nothing about the app. An app kept under tests/, android/ or src/test-apps/ is read as
+# it is anywhere else, and the test, framework and CocoaPods files inside it stay out.
+ab_case() {  # $1 label, $2 fixture folder, $3 where it is kept, $4 id, $5 expect present (1) or absent (0)
+  local b; b="$(mktemp -d)"; mkdir -p "$b/$3"; cp -R "$2/." "$b/$3/"
+  rr_run "$b/$3"
+  rr_has '^Scan time\. ' && if [ "$5" = 1 ]; then rr_has "$4"; else ! rr_has "$4"; fi && ok "ab $1" || bad "ab $1 (rc=$RC)"
+  rm -rf "$b"
+}
+ab_xc() {  # $1 label, $2 where the app is kept, $3 the xcconfig in it, $4 expected
+  local d; d="$(gs_ios ok.swift 'let a = 1')"; mkdir -p "$d/$(dirname "$3")"; printf 'IPHONEOS_DEPLOYMENT_TARGET = 12.0\n' > "$d/$3"
+  ab_case "$1" "$d" "$2" 'APPLE-MIN-DEPLOYMENT-TARGET-IOS13' "$4"; rm -rf "$d"
+}
+ab_xc "xc-1 an xcconfig of an app under tests/ is read" tests/MyApp Config/Base.xcconfig 1
+ab_xc "xc-2 an xcconfig of an app in latest-app is read" latest-app Config/Base.xcconfig 1
+ab_xc "xc-3 an xcconfig of an app under frameworks/ is read" frameworks/MyApp Config/Base.xcconfig 1
+ab_xc "xc-4 a space and brackets in the folder above change nothing" 'my tests/A [1]' Config/Base.xcconfig 1
+ab_xc "xc-5 a folder named Contest in the project is the app's own" MyApp Contest/Base.xcconfig 1
+ab_xc "xc-6 a folder named Tripods in the project is the app's own" MyApp Tripods/Base.xcconfig 1
+ab_xc "xc-7 control, AppTests.xcconfig stays out" tests/MyApp Config/AppTests.xcconfig 0
+ab_xc "xc-8 control, UITest-Base.xcconfig stays out" MyApp Config/UITest-Base.xcconfig 0
+ab_xc "xc-9 control, Pods-App.release.xcconfig stays out" MyApp Config/Pods-App.release.xcconfig 0
+ab_xc "xc-10 control, a framework's xcconfig stays out" MyApp MyFramework/Base.xcconfig 0
+AB="$(mk_android_perm '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/><application android:debuggable="true"><service android:name=".S" android:foregroundServiceType="specialUse"/><activity android:name=".M"><intent-filter><action android:name="android.intent.action.VIEW"/><data android:scheme="acme"/></intent-filter></activity></application>')"
+for c in ANDROID-DEBUGGABLE-RELEASE ANDROID-FGS-SPECIAL-USE-UNDECLARED BOTH-UNSAFE-DEEPLINK; do
+  ab_case "and-1 $c is found in an app under src/test-apps/" "$AB" src/test-apps/MyApp "$c" 1
+  ab_case "and-2 $c is found in an app under src/debug/" "$AB" src/debug/MyApp "$c" 1
+done
+mkdir -p "$AB/android/app/src/debug"; mv "$AB/android/app/src/main/AndroidManifest.xml" "$AB/android/app/src/debug/"; printf '<manifest/>' > "$AB/android/app/src/main/AndroidManifest.xml"
+for c in ANDROID-DEBUGGABLE-RELEASE ANDROID-FGS-SPECIAL-USE-UNDECLARED BOTH-UNSAFE-DEEPLINK; do
+  ab_case "and-3 control, $c in the debug source set stays out" "$AB" src/debug/MyApp "$c" 0
+done
+rm -rf "$AB"
+# The target SDK helper skips the same source sets, and says so for a manifest no application build file covers.
+AB="$(mktemp -d)"; mkdir -p "$AB/src/test/MyApp/src/main"; printf '<manifest/>' > "$AB/src/test/MyApp/src/main/AndroidManifest.xml"
+printf '%s\n' "$AB/src/test/MyApp/src/main/AndroidManifest.xml" > "$AB/list"
+OUT="$(python3 "$HERE/../../scripts/android-target-sdk.py" "$AB/list" "$AB/src/test/MyApp" 2>&1)"
+rr_has 'no application build configuration supplies' && ok "ab sdk-1 a manifest of an app under src/test/ is read" || bad "ab sdk-1 a manifest of an app under src/test/ is read"
+rm -rf "$AB"
+AB="$(gs_ios Ask.swift 'import CoreLocation
+let m = CLLocationManager()
+let b = Button("Allow") { m.requestWhenInUseAuthorization() }')"
+ab_case "allow-1 an Allow pre-prompt of an iOS app under android/ is found" "$AB" android/MyApp 'APPLE-5.1.1-PRE-PROMPT-ALLOW-BUTTON' 1
+rm -rf "$AB"
+AB="$(gs_ios S.swift 'func createAccount() {}
+func deleteAccount() {
+  api.delete("/users/me")
+}')"
+printf 'let deleteButton = Button("Delete") { deleteAccount() }\n' > "$AB/App/DeleteButton.swift"
+printf 'let contact = URL(string: "mailto:help@x.io")!\n' > "$AB/App/C.swift"
+ab_case "del-1 a working deletion of an app under tests/ is not called weak" "$AB" tests/MyApp 'APPLE-ACCOUNT-DELETION-WEAK' 0
+rm "$AB/App/DeleteButton.swift"; mkdir -p "$AB/AppTests"; printf 'func testDelete() { deleteAccount() }\n' > "$AB/AppTests/T.swift"
+ab_case "del-2 control, a deletion only a test calls is still weak" "$AB" tests/MyApp 'APPLE-ACCOUNT-DELETION-WEAK' 1
+rm -rf "$AB"
 echo ""
 rm -rf "$GUARD_TEST_WORKSPACE"
 echo "launchtower-guard-test: $PASS passed, $FAIL failed"

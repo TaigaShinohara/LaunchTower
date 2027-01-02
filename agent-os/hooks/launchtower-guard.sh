@@ -2455,6 +2455,21 @@ live_location() {  # $1 regex. The first file and line that matches outside a co
   return 0
 }
 
+# The file lists hold full paths, and a folder above the project says nothing about the app. An app kept under tests/,
+# android/ or src/test-apps/ would otherwise lose its own files to a pattern meant for folders inside it.
+skip_below() {  # $1 ERE. Passes on the paths on stdin whose part below the project root does not match it
+  SB_ROOT="${DIR%/}/" SB_PP="${PP_DIR:+$PP_DIR/}" SB_RE="$1" LC_ALL=C awk '
+    BEGIN { root = ENVIRON["SB_ROOT"]; pp = ENVIRON["SB_PP"]; re = ENVIRON["SB_RE"] }
+    { rel = $0
+      if (pp != "" && index(rel, pp) == 1) rel = substr(rel, length(pp) + 1)
+      else if (index(rel, root) == 1) rel = substr(rel, length(root) + 1)
+      if (rel !~ re) print }'
+}
+# Android source sets that never ship, and the xcconfig files of tests, frameworks and CocoaPods. Test and Pods count as
+# words of a name (AppTests, UITest-Base, Pods-App), so Contest, Latest and Tripods stay the app's own.
+ANDROID_NOSHIP_RE='(^|/)src/(debug|androidTest|test)[^/]*/'
+XCCONFIG_NOSHIP_RE='Test(s|ing)?([^a-z]|$)|(^|[^A-Za-z])((ui|unit|app)?test(s|ing)?([^a-z]|$)|TESTS?([^A-Za-z]|$)|pods([^a-z]|$))|Pods([^a-z]|$)|[Ff]ramework|FRAMEWORK'
+
 ALLOW_WORDS='"Allow([[:space:]][^"]*)?"'
 ALLOW_BUTTON_RE="(Button[[:space:]]*[(][[:space:]]*|[sS]etTitle[[:space:]]*[(:][[:space:]]*@?)$ALLOW_WORDS|<Button[[:space:]]([^/]|/[^>])*title=[{]?[\"'\`]Allow([[:space:]][^\"'\`]*)?[\"'\`]"
 PERMISSION_CALL_RE='request(Access|WhenInUseAuthorization|AlwaysAuthorization|Authorization|TrackingAuthorization|RecordPermission|Permissions?)[[:space:]]*[(:]|request[A-Za-z]*Permissions?(Async)?[[:space:]]*[(:]|use(Camera|Microphone|MediaLibrary|Foreground|Background|Location)Permissions?[[:space:]]*[(]|PERMISSIONS[.]IOS'
@@ -2469,7 +2484,7 @@ allow_button_location() {  # the first source file that both titles a button All
     n="$(printf '%s\n' "$text" | grep -En "[\"'\`]Allow([[:space:]][^\"'\`]*)?[\"'\`]" | sed -n '1s/:.*//p')"
     printf '%s%s' "$(rel_path "$file")" "${n:+:$n}"
     return 0
-  done < <(grep -E '[.](swift|m|mm|js|jsx|ts|tsx)$' "$FILELIST" | grep -Ev "$ANDROID_SRC_RE" | tr '\n' '\0' | xargs -0 grep -EIls -e "[\"'\`]Allow([[:space:]\"'\`])" 2>/dev/null)
+  done < <(grep -E '[.](swift|m|mm|js|jsx|ts|tsx)$' "$FILELIST" | skip_below "$ANDROID_SRC_RE" | tr '\n' '\0' | xargs -0 grep -EIls -e "[\"'\`]Allow([[:space:]\"'\`])" 2>/dev/null)
   return 0
 }
 
@@ -6840,7 +6855,7 @@ pre_prompt_hit() {  # prints path:line of an Allow button in an Apple source fil
     printf '%s\n' "$src" | grep_q -E -e "$PERM_REQ_RE" || continue
     hit="$(printf '%s\n' "$src" | grep -En -e "$ALLOW_BTN_RE" | head -1 | cut -d: -f1)"
     if [ -n "$hit" ]; then printf '%s:%s\n' "$f" "$hit"; return 0; fi
-  done 4< <(grep -E "$SRC_EXT_RE" "$FILELIST" | grep -Ev "$ANDROID_SRC_RE" | tr '\n' '\0' | xargs -0 grep -El -e "$PERM_REQ_RE" 2>/dev/null | tr '\n' '\0' | xargs -0 grep -l -e 'Allow' 2>/dev/null)
+  done 4< <(grep -E "$SRC_EXT_RE" "$FILELIST" | skip_below "$ANDROID_SRC_RE" | tr '\n' '\0' | xargs -0 grep -El -e "$PERM_REQ_RE" 2>/dev/null | tr '\n' '\0' | xargs -0 grep -l -e 'Allow' 2>/dev/null)
   return 1
 }
 # The one finding is raised in the iOS block, from this hit or from allow_button_location, which also reads a
@@ -7270,14 +7285,14 @@ PBXPY
   }
   xcconfig_below_ios13() {
     [ -s "$FILELIST" ] || return 1
-    [ -n "$(grep '[.]xcconfig$' "$FILELIST" | grep -viE '(test|framework|pods)' | tr '\n' '\0' | xargs -0 grep -EIls -e 'IPHONEOS_DEPLOYMENT_TARGET(\[[^]]*\])?[[:space:]]*=[[:space:]]*"?(8|9|10|11|12)(\.[0-9]+)*"?[[:space:]]*(;|//|$)|platform[[:space:]]+:ios,[[:space:]]*.(8|9|10|11|12)(\.[0-9]+)*.' 2>/dev/null)" ]
+    [ -n "$(grep '[.]xcconfig$' "$FILELIST" | skip_below "$XCCONFIG_NOSHIP_RE" | tr '\n' '\0' | xargs -0 grep -EIls -e 'IPHONEOS_DEPLOYMENT_TARGET(\[[^]]*\])?[[:space:]]*=[[:space:]]*"?(8|9|10|11|12)(\.[0-9]+)*"?[[:space:]]*(;|//|$)|platform[[:space:]]+:ios,[[:space:]]*.(8|9|10|11|12)(\.[0-9]+)*.' 2>/dev/null)" ]
   }
   # A project or xcconfig hit is dropped only when the resolver fully parsed it and proved it never ships (#2401).
   # Anything it cannot read or attribute keeps the warning.
   ios13_hits_not_shipped() {
     [ -s "$FILELIST" ] || return 1
     command -v python3 >/dev/null 2>&1 || return 1
-    python3 - "$FILELIST" "$DIR" 2>/dev/null <<'I13PY'
+    I13_SKIP="$XCCONFIG_NOSHIP_RE" python3 - "$FILELIST" "$DIR" 2>/dev/null <<'I13PY'
 import fnmatch
 import os
 import re
@@ -7290,7 +7305,7 @@ GREP_RE = re.compile(
     r'IPHONEOS_DEPLOYMENT_TARGET(\[[^]]*\])?\s*=\s*"?(8|9|10|11|12)(\.[0-9]+)*"?\s*(;|//|$)|platform\s+:ios,\s*.(8|9|10|11|12)(\.[0-9]+)*.'
 )
 HIT_RE = re.compile(r'"?IPHONEOS_DEPLOYMENT_TARGET((?:\[[^\]]*\])*)"?\s*=\s*"?([0-9]+)')
-SKIP_PATH_RE = re.compile(r"(test|framework|pods)", re.I)
+SKIP_PATH_RE = re.compile(os.environ["I13_SKIP"])
 KEY_RE = re.compile(r"^([^\[\]]+?)\s*((?:\[[^\]]*\])*)$")
 XC_LINE_RE = re.compile(
     r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*((?:\[[^\]]*\])*)\s*=\s*(.*?)\s*;?\s*$"
@@ -7778,7 +7793,7 @@ def main(paths, root):
             return 1
     xcfiles = [p for p in paths if p.endswith(".xcconfig")]
     for p in xcfiles:
-        if SKIP_PATH_RE.search(p):
+        if SKIP_PATH_RE.search(os.path.relpath(p, sys.argv[2])):
             continue
         try:
             with open(p, encoding="utf-8", errors="replace") as fh:
@@ -8375,7 +8390,7 @@ MANIFEST_RESULTS
     # A trusted parser marks JS template text. Without one the follower reads JS as it always has.
     local djs=""
     command -v node >/dev/null 2>&1 && grep -qE '\.(js|jsx|ts|tsx|mjs|cjs)$' "$FILELIST" && djs="$(js_parser)"
-    ASC_DEL_JS_PARSER="$djs" python3 -c "$(cat <<'DELPY'
+    ASC_DEL_JS_PARSER="$djs" ASC_DEL_ROOT="${DIR%/}/" python3 -c "$(cat <<'DELPY'
 import json
 import os
 import re
@@ -8495,6 +8510,14 @@ WORDS_ONLY = rx("~s*<?[A-Za-z_@][A-Za-z0-9_]*~s+>>*")
 SIG_TAIL = rx("<?:|->|throws~b|rethrows~b|async~b>>")
 NOT_TYPE = set("await return try throw yield defer go new delete".split())
 TESTPATH = rx("<?^|/>><?Tests?|tests?|__tests__|specs?|UITests|androidTest>>/|[._-]<?test|spec>>~.[A-Za-z]+$|Tests?~.<?swift|kt|java|m>>$")
+DEL_ROOT = os.environ.get("ASC_DEL_ROOT", "")
+
+
+def in_tests(p):
+    # Read below the project root, so an app that is itself kept under tests/ still counts as shipped code.
+    return TESTPATH.search(p[len(DEL_ROOT):] if DEL_ROOT and p.startswith(DEL_ROOT) else p)
+
+
 # A use is reached in Release only through a type something references, back to an app entry point.
 TYPEDECL2 = rx("~b<?class|struct|enum|actor|object|extension>>~s+" + LP + "[A-Za-z_][A-Za-z0-9_]*" + RP)
 JSCOMP = rx(
@@ -9684,7 +9707,7 @@ def main():
         pat = rx("~b" + re.escape(name) + "~b")
         for q, k in where.get(name, []):
             spend()
-            if TESTPATH.search(q) or k in debug_lines(q) or k in dead_file(q):
+            if in_tests(q) or k in debug_lines(q) or k in dead_file(q):
                 continue
             c = scl(q)[k]
             if IMPORTISH.search(c) or EXPORTREF.search(c):
@@ -9835,7 +9858,7 @@ def main():
         seen.add((name, idx))
         pat = rx("~b" + re.escape(name) + "~s*[?!]?~s*~" + LP)
         for q, k in where.get(name, []):
-            if TESTPATH.search(q) or k in debug_lines(q):
+            if in_tests(q) or k in debug_lines(q):
                 continue
             c = clean[q][k]
             if def_at(src[q], clean[q], k, fn_pats(re.escape(name)), q.endswith(JS_EXT)):
@@ -9972,7 +9995,7 @@ def main():
     for name in sorted(entry):
         pat = rx("~b" + re.escape(name) + "~b")
         for p, i in where.get(name, []):
-            if i in own.get(p, ()) or TESTPATH.search(p):
+            if i in own.get(p, ()) or in_tests(p):
                 continue
             cc = scrub(mnocom[p][i])
             for m in pat.finditer(cc):
@@ -10011,7 +10034,7 @@ def main():
         # A weak token anywhere in them is weak. A name that may land in code this does not parse is unsure.
         files = set(held)
         for t in seen:
-            files.update(q for q in typefiles.get(t, ()) if not TESTPATH.search(q))
+            files.update(q for q in typefiles.get(t, ()) if not in_tests(q))
         for q in sorted(files):
             if q.endswith(JS_EXT + (".dart",)):
                 for m in JSIMPORT.finditer(" ".join(nocom[q])):
@@ -10318,7 +10341,7 @@ if [ "$IS_AND" -eq 1 ]; then
     fi
   fi
   if [ -n "$SDK_HELPER" ] && tool_ok python3 -c pass; then
-    SDK_RESULT="$(python3 "$SDK_HELPER" "$FILELIST" 2>/dev/null)"; SDK_RC=$?
+    SDK_RESULT="$(python3 "$SDK_HELPER" "$FILELIST" "$DIR" 2>/dev/null)"; SDK_RC=$?
     if [ "$SDK_RC" -ne 0 ] || [ -z "$SDK_RESULT" ]; then
       mark_incomplete "Android target SDK analysis failed"
     else
@@ -10377,7 +10400,7 @@ SDK_RESULTS
   # inbound VIEW filters register the app as a handler for a custom scheme.
   if grep_has 'android:scheme' && ! grep_has 'assetlinks.json'; then
     if tool_ok python3 -c pass; then
-      link_path="$(python3 - "$FILELIST" <<'LINKPY'
+      link_path="$(python3 - "$FILELIST" "${DIR%/}/" "${PP_DIR:+$PP_DIR/}" <<'LINKPY'
 from pathlib import Path
 import re
 import sys
@@ -10405,10 +10428,12 @@ def scheme_line(path, schemes):
 
 for entry in Path(sys.argv[1]).read_text().splitlines():
     path = Path(entry)
+    root = next((r for r in sys.argv[2:] if r and entry.startswith(r)), "")
+    below = Path(entry[len(root):]).parts
     # A manifest a build type or flavor names (AndroidManifest-release.xml) is read as well.
     if not re.fullmatch(r"AndroidManifest[^/]*[.]xml", path.name) or any(
         parent == "src" and source_set in {"debug", "androidTest", "test"}
-        for parent, source_set in zip(path.parts, path.parts[1:])
+        for parent, source_set in zip(below, below[1:])
     ):
         continue
     try:
@@ -10444,7 +10469,7 @@ LINKPY
   # Play Console refuses a debuggable APK or app bundle.
   release_manifest_debuggable() {
     [ -s "$FILELIST" ] || return 1
-    [ -n "$(grep '/AndroidManifest[.]xml$' "$FILELIST" | grep -vE '/src/(debug|androidTest|test)[^/]*/' | tr '\n' '\0' \
+    [ -n "$(grep '/AndroidManifest[.]xml$' "$FILELIST" | skip_below "$ANDROID_NOSHIP_RE" | tr '\n' '\0' \
       | xargs -0 grep -EIls -e "android:debuggable[[:space:]]*=[[:space:]]*[\"']true[\"']" 2>/dev/null)" ]
   }
   if release_manifest_debuggable; then
@@ -10455,7 +10480,7 @@ LINKPY
     [ -s "$FILELIST" ] || return 1
     command -v python3 >/dev/null 2>&1 || return 1
     local mf
-    mf="$(grep '/AndroidManifest[.]xml$' "$FILELIST" | grep -vE '/src/(debug|androidTest|test)[^/]*/')"
+    mf="$(grep '/AndroidManifest[.]xml$' "$FILELIST" | skip_below "$ANDROID_NOSHIP_RE")"
     [ -n "$mf" ] || return 1
     printf '%s\n' "$mf" | tr '\n' '\0' | xargs -0 python3 -c "$(cat <<'FGSPY'
 import sys

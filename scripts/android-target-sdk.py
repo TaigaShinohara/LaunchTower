@@ -246,9 +246,16 @@ def analyze(path):
     return 'app'
 
 
+def below(path, root):
+    text = path.as_posix()
+    return text[len(root):] if root and text.startswith(root) else text
+
+
 def main():
-    if len(sys.argv) != 2:
-        raise ValueError('usage: android-target-sdk.py <guard-file-list>')
+    if len(sys.argv) not in (2, 3):
+        raise ValueError('usage: android-target-sdk.py <guard-file-list> [project-root]')
+    # A folder above the project (src/test/MyApp) is not one of its source sets.
+    root = sys.argv[2].rstrip('/') + '/' if len(sys.argv) == 3 else ''
     paths = [Path(p) for p in Path(sys.argv[1]).read_text(encoding='utf-8').splitlines()]
     modules = {}
     for path in paths:
@@ -259,7 +266,7 @@ def main():
         except (OSError, UnicodeError) as exc:
             record('unknown', '', f'{path}: cannot read Gradle configuration ({exc})')
     for path in paths:
-        if path.name != 'AndroidManifest.xml' or re.search(r'/src/(?:debug|androidTest|test)/', path.as_posix()):
+        if path.name != 'AndroidManifest.xml' or re.search(r'(?:^|/)src/(?:debug|androidTest|test)/', below(path, root)):
             continue
         module = next((modules[parent] for parent in path.parents if parent in modules), None)
         if module in (None, 'none'):
