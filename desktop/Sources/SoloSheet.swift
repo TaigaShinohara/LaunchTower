@@ -17,6 +17,11 @@ struct SoloSheet: Decodable, Equatable, Sendable {
         let value: String?
         let label: String
         let note: String?
+
+        var text: String {
+            guard let note, !note.isEmpty else { return label }
+            return "\(label)（\(note)）"
+        }
     }
 
     struct Question: Decodable, Equatable, Identifiable, Sendable {
