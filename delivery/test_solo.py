@@ -157,6 +157,8 @@ class World(unittest.TestCase):
                         patch("launchtower.build", side_effect=build), patch("launchtower.artifact_status", side_effect=artifact),
                         patch("stores.Apple.transporter", transporter), patch("launchtower.transporter_problem", return_value=""),
                         patch("stores.apple_storefront", side_effect=lambda app, bundle, platform, region: self.store.storefront(region)),
+                        # Whether this Mac holds a distribution certificate is not what these tests are about.
+                        patch("apple_signing.checks", return_value=[]),
                         patch("launchtower.device_inventory", return_value=None), patch("launchtower.build_readiness", return_value=[]),
                         patch("launchtower.wait_for_host"), patch("launchtower.capacity_checks", return_value=[])):
             patched.start()
