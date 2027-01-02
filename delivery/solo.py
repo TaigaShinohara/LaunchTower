@@ -318,6 +318,17 @@ def evidence_lines(db, profile, release, state, names):
 
 # ---- the store, read only
 
+ON_SALE = {"READY_FOR_SALE", "READY_FOR_DISTRIBUTION"}
+
+
+def already_out(release, state):
+    """The store was seen selling this very version, and its publication is not on record yet: it was finished on the store's
+    own screens. Its open questions have lost their purpose; what is left is to confirm the publication."""
+    receipt = state.get("readbacks", {}).get("production_store", {})
+    return receipt.get("state") in ON_SALE and (receipt.get("version"), receipt.get("build")) == (release["version"], release["build"]) \
+        and state["workflow"]["phases"]["production"][0]["code"] != "complete"
+
+
 def store_summary(db, release):
     return saved(db, release, "store-reading") or {}
 
@@ -666,6 +677,11 @@ def sheet(folder, db, identifier):
     if first["code"] == "complete":
         return {**head, "phase": "done", "headline": "公開を確かめました。この版の作業は終わりです。", "questions": [], "problems": [],
                 "waiting": [], "approval": None, "later": 0, "answered": 0, "can_run": False}
+    if already_out(release, state):
+        problems = (saved(db, release, "last-run") or {}).get("problems") or []
+        return {**head, "phase": "work", "headline": f"{release['version']} は、ストアではもう公開されています。「続きを進める」を押すと、公開を確かめてから次の版に移ります。",
+                "questions": [], "problems": [row for row in problems if row["code"] == "publication"], "waiting": [], "approval": None,
+                "later": 0, "answered": 0, "can_run": True}
     waiting = [{"code": step["code"], "title": step["title"], "why": step["reason"], "do": route(step["code"])}
                for step in steps if step["owner"] == "store"]
     approval = None
@@ -973,6 +989,9 @@ def go_on(folder, db, identifier, *, to_store=False, wait=None):
     profile, release, _ = current(db, identifier)
     if release is None:
         raise ValueError("先に、次の版の質問に答えて登録してください。")
+    state, _ = tower.snapshot(db, profile, release)
+    if already_out(release, state):
+        return confirm_out(folder, db, profile, release, to_store)
     target, problems, before = profile["targets"][release["platform"]], [], None
     for _ in range(PASSES):
         problems = settle(folder, db, release["id"])
@@ -1057,6 +1076,19 @@ QUESTIONED = {"account", "device", "declarations", "checklist", "update_readines
               "conditions_draft", "apple_processing", "listing_strength", "connected_devices", "complete"}
 
 
+def confirm_out(folder, db, profile, release, to_store):
+    if not to_store:
+        raise ValueError("公開を確かめるには、ストアを読みます。--to-store を付けてください。")
+    try:
+        seen = _tower().execute(folder, db, argparse.Namespace(command="verify-publication", id=release["id"]))
+        why = "" if seen["state"] == "verified" else seen.get("message") or "まだ公開を確かめられない国があります。"
+    except BROKE as exc:
+        why = words_of(exc)
+    keep(db, release, "last-run", fingerprint([release["id"]]), "ran", checked_by="automatic",
+         problems=[{"code": "publication", "title": "公開の確認", "why": why, "do": route("publication")}] if why else [])
+    return sheet(folder, db, release["id"] if why else profile["id"])
+
+
 def stops(ran, release, state):
     """What `go` could not do, said for a person. What a question or the next run settles is left to the sheet."""
     rows, phases = [], state["workflow"]["phases"]
@@ -1111,9 +1143,10 @@ def source_numbers(repo):
     return total
 
 
-def published_commits(repo, version, build):
-    """Commits that can be the published one: a tag with the version's name, and the last commit whose project files say
-    this version and build. The person picks; nothing is assumed."""
+def published_commits(repo, version, build, artifact=""):
+    """Commits that can be the published one: a tag with the version's name, the last commit whose project files say
+    this version and build, and what the branch held when the published file was made (for a project whose numbers are
+    given to the build and stand in no file). The person picks; nothing is assumed."""
     def git(*argv):
         result = run([*GIT_READ, *argv], repo)
         return os.fsdecode(result.stdout) if not result.returncode else ""
@@ -1135,6 +1168,9 @@ def published_commits(repo, version, build):
             last = newer if index == 0 else git("rev-parse", "--verify", changed[index - 1] + "^").strip()
             found.setdefault(last or commit, f"版 {version}（{build}）の最後のコミット")
             break
+    if artifact and Path(artifact).exists():
+        made = int(Path(artifact).stat().st_mtime)
+        found.setdefault(git("rev-list", "-1", f"--before={made}", "HEAD").strip(), "公開したファイルを作った時の最新のコミット")
     return [{"value": commit, "label": f"{label} ・ {git('show', '-s', '--format=%cs %s', commit).strip()[:80]}"}
             for commit, label in found.items() if commit]
 
@@ -1149,11 +1185,13 @@ def begin_sheet(folder, db, profile, parent):
     version = next(iter(said["version"])) if len(said["version"]) == 1 else ""
     build = next(iter(said["build"])) if len(said["build"]) == 1 else ""
     newer = version and version_key(version) > version_key(parent["version"])
-    commits = published_commits(profile["repo"], parent["version"], parent["build"])
+    commits = published_commits(profile["repo"], parent["version"], parent["build"], parent.get("artifact") or "")
     mark = fingerprint([parent["id"], sorted(said["version"]), sorted(said["build"]), commits])
-    terms = [f"価格: {parent.get('price') or '未定'}", f"公開の方法: {({'manual': '承認のあと自分で公開', 'automatic': '承認のあと自動で公開'}).get(parent.get('publication'), '未定')}",
+    lands = parent.get("regions") or []
+    terms = [f"価格: {'無料' if parent.get('price') == 'free' else parent.get('price') or '未定'}", f"公開の方法: {({'manual': '承認のあと自分で公開', 'automatic': '承認のあと自動で公開'}).get(parent.get('publication'), '未定')}",
              "配信する国: " + ("全世界" + (f"（除く {'、'.join(parent['region_excludes'])}）" if parent.get("region_excludes") else "")
-                        if parent.get("region_scope") == WORLDWIDE else "、".join(parent.get("regions") or []) or "未定")]
+                        if parent.get("region_scope") == WORLDWIDE else
+                        f"{len(lands)}の国と地域" if len(lands) > 10 else "、".join(lands) or "未定")]
     questions = [
         simple("version", "次の版", "次の版の番号は何にしますか。", mark, value=version if newer else next_number(parent["version"]),
                how=f"公開中は {parent['version']} です。それより大きい番号にします。アプリの設定ファイルの番号が違うときは、ここで書き換えます（コミットはしません）。"),
@@ -1168,7 +1206,7 @@ def begin_sheet(folder, db, profile, parent):
         simple("images", "掲載画像", "掲載画像は、公開中の版のものをそのまま使いますか。", mark,
                evidence=[f"いまの画像: {parent.get('pack') or 'なし'}"],
                choices=[{"value": "same", "label": "そのまま使う"}, {"value": "change", "label": "撮り直す"}]),
-        *(simple("notes:" + locale, "このバージョンの最新情報", f"{locale} の「最新情報」に載せる文を書いてください。", mark, long=True,
+        *(simple("notes:" + locale, "このバージョンの最新情報", f"「最新情報」に載せる文を書いてください（{locale}）。", mark, long=True,
                  how="利用者に見える変化だけを、短く書きます。例　・本棚の並べ替えを速くしました。アプリにない機能は書きません。") for locale in target["locales"])]
     return {"app": profile["id"], "name": profile["name"], "release": None, "version": parent["version"], "build": parent["build"], "phase": "begin",
             "headline": f"{profile['name']} の次の版を始めます。公開中は {parent['version']} です。", "questions": questions, "problems": [], "waiting": [],

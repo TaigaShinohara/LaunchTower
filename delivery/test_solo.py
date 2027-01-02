@@ -424,6 +424,32 @@ class BeginTests(World):
         if calls is not None:
             self.assertGreater(self.owner.call_count, calls)
 
+    def test_a_version_finished_on_the_store_s_own_screens_is_confirmed_and_the_next_one_begins(self):
+        release = self.begin()["release"]
+        row = self.store.versions[self.store.add_version(NEW[0], "MANUAL")]
+        row.update(state="READY_FOR_DISTRIBUTION", build=self.store.add_build(*NEW))
+        execute(self.folder, self.db, argparse.Namespace(
+            command="resume", id=release, phase="production", prepare=False, run=False, store=True, build_missing=False, apply_drafts=False,
+            upload_build=False, submit=False, device=None, device_id=None))
+        page = self.solo()
+        self.assertEqual(([], True), (page["questions"], page["can_run"]))
+        self.assertIn("もう公開されています", page["headline"])
+        # The storefront still shows the version before it: nothing is recorded as published.
+        page = self.go_on(page)
+        self.assertEqual(["publication"], [item["code"] for item in page["problems"]])
+        self.assertEqual(release, page["release"])
+        self.store.published_as = {"version": NEW[0], "build": NEW[1]}
+        page = self.go_on(page)
+        self.assertEqual(("begin", NEW[0]), (page["phase"], page["version"]))
+
+    def test_the_commit_is_offered_when_no_file_holds_the_numbers(self):
+        artifact = self.root / "Shelf.ipa"
+        artifact.write_text("x")
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.app, capture_output=True, text=True).stdout.strip()
+        offered = solo.published_commits(str(self.app), "9.9", "9", str(artifact))
+        self.assertEqual([commit], [item["value"] for item in offered])
+        self.assertIn("作った時の最新", offered[0]["label"])
+
 
 class CatalogTests(unittest.TestCase):
     """What can be checked without running anything."""
