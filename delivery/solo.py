@@ -704,6 +704,14 @@ def problems_of(db, profile, release, state, asked):
     return root or found
 
 
+def just_sent(db, release, action):
+    """The person has approved it and the store has not been read since. The same approval is not offered a second time;
+    after a reading, the approval itself says what became of the request."""
+    row = next(iter(history(db, release, action)), None)
+    read = (saved(db, release, "last-run") or {}).get("time") or ""
+    return bool(row) and row["state"] in ("running", "unknown", "requested", "received") and row["time"] > read
+
+
 def sheet(folder, db, identifier):
     tower = _tower()
     profile, release, parent = current(db, identifier)
@@ -732,6 +740,10 @@ def sheet(folder, db, identifier):
             or any(row["status"] in ("open", "problem", "later") for row in questions(db, profile, release, state))):
         # An answer no longer holds, or the last reading of the store stopped: that comes before the approval.
         approval = None
+    if approval and just_sent(db, release, approval["action"]):
+        done = "審査に提出しました。" if approval["action"] == "submit" else "公開を頼みました。"
+        return {**head, "phase": "waiting", "headline": done + "ストアの状態を確かめます。", "questions": [], "problems": [], "waiting": waiting,
+                "approval": None, "later": 0, "answered": 0, "can_run": True}
     in_review = first["code"] == "review"
     rows = [] if in_review or approval and approval["action"] == "publish" else questions(db, profile, release, state)
     asked = [] if in_review or approval else extra_questions(db, profile, release, state)
@@ -1223,6 +1235,11 @@ def next_number(value):
     return ".".join([*parts[:-1], str(int(parts[-1]) + 1)]) if parts[-1].isdigit() else str(value)
 
 
+# Release notes that name no feature. The person picks the ones that are true of this version, and can change them.
+STARTERS = {"ja": ["・不具合を直しました。", "・動きを速くしました。", "・画面を見やすくしました。", "・文章を直しました。"],
+            "en": ["• Fixed bugs.", "• Made the app faster.", "• Made screens easier to read.", "• Corrected some text."]}
+
+
 def begin_sheet(folder, db, profile, parent):
     target, said = profile["targets"]["ios"], source_numbers(profile["repo"])
     version = next(iter(said["version"])) if len(said["version"]) == 1 else ""
@@ -1249,8 +1266,9 @@ def begin_sheet(folder, db, profile, parent):
         simple("images", "掲載画像", "掲載画像は、公開中のバージョンのものをそのまま使いますか。", mark,
                evidence=[f"いまの画像: {parent.get('pack') or 'なし'}"],
                choices=[{"value": "same", "label": "そのまま使う"}, {"value": "change", "label": "撮り直す"}]),
-        *(simple("notes:" + locale, "このバージョンの最新情報", f"「最新情報」に載せる文を書いてください（{locale}）。", mark, long=True,
-                 how="利用者に見える変化だけを、短く書きます。例　・本棚の並べ替えを速くしました。アプリにない機能は書きません。") for locale in target["locales"])]
+        *({**simple("notes:" + locale, "このバージョンの最新情報", f"「最新情報」に載せる文を書いてください（{locale}）。", mark, long=True,
+                    how="利用者に見える変化だけを書きます。下の文は、押すと入ります。今回に当てはまるものだけを選びます。"),
+           "starters": STARTERS.get(locale.split("-")[0], [])} for locale in target["locales"])]
     return {"app": profile["id"], "name": profile["name"], "release": None, "version": parent["version"], "build": parent["build"], "phase": "begin",
             "headline": f"{profile['name']} の次のバージョンを始めます。公開中は {parent['version']} です。", "questions": questions, "problems": [], "waiting": [],
             "approval": None, "later": 0, "answered": 0, "can_run": False}

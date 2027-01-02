@@ -217,18 +217,25 @@ class World(unittest.TestCase):
 
 class WholeUpdateTests(World):
     def test_an_update_goes_from_its_registration_to_its_publication_with_answers_only(self):
+        notes = next(item for item in self.solo()["questions"] if item["id"] == "notes:ja")
+        self.assertIn("・不具合を直しました。", notes["starters"])
+        self.assertNotIn("value", notes)  # Offered, never filled in.
         page = self.begin()
         self.assertEqual("work", page["phase"])
         page = self.until("approve", page)
         self.assertEqual("submit", page["approval"]["action"])
         self.approve(page)
         self.assertEqual("WAITING_FOR_REVIEW", self.store.version(NEW[0])["state"])
+        # Opened again before the store is read: the same approval is not offered twice.
+        again = self.solo(page["release"])
+        self.assertEqual(("waiting", None, True), (again["phase"], again["approval"], again["can_run"]))
         self.assertEqual("waiting", self.go_on(page)["phase"])
         self.store.review(NEW[0], "approved")
         page = self.go_on(page)
         self.assertEqual(("approve", "publish"), (page["phase"], page["approval"]["action"]))
         self.approve(page)
         self.assertEqual({"version": NEW[0], "build": NEW[1]}, self.store.published_as)
+        self.assertEqual(("waiting", None), (self.solo(page["release"])["phase"], self.solo(page["release"])["approval"]))
         page = self.go_on(page)
         self.assertEqual("done", page["phase"])
 

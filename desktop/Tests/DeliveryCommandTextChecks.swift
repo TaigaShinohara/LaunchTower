@@ -60,6 +60,9 @@ struct DeliveryCommandTextChecks {
         expect(many.value == "none", "solo: none stands alone")
         many.toggle("usage"); many.toggle("health")
         expect(many.value == "health,usage", "solo: any number of boxes")
+        var notes = SoloAnswer(value: "・自分で書いた文")
+        notes.add("・不具合を直しました。"); notes.add("・不具合を直しました。")
+        expect(notes.value == "・自分で書いた文\n・不具合を直しました。", "solo: an offered sentence is added once")
         expect(WorkLane.key(["solo", "a", "--run"]) == WorkLane.key(["go", "a"]) && WorkLane.key(["solo", "a/ios/1.1/2/production"]) == "a",
                "solo: shares the app's lane")
     }

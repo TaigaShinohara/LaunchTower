@@ -36,6 +36,7 @@ struct SoloPane: View {
                 .padding(.trailing, 12)
             }
             .id(question?.id ?? sheet?.phase)
+            .launchTowerCheckID(question.map { "solo-question-\($0.id)" } ?? "solo-state")
             if let error {
                 Text(error).foregroundStyle(Color.danger).textSelection(.enabled).launchTowerCheckID("solo-error")
                 if DeveloperToolsInstallButton.applies(to: error) { DeveloperToolsInstallButton() }
@@ -93,7 +94,7 @@ struct SoloPane: View {
                     Toggle(point.label, isOn: Binding(get: { answer.wrappedValue.points.contains(point.id) },
                                                       set: { if $0 { answer.wrappedValue.points.insert(point.id) }
                                                              else { answer.wrappedValue.points.remove(point.id) } }))
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.checkbox).launchTowerCheckID("solo-point-\(point.id)")
                 }
             }
         }
@@ -101,12 +102,21 @@ struct SoloPane: View {
         case "long_text":
             TextEditor(text: answer.value).font(.body).frame(height: 130).accessibilityLabel(question.title)
                 .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4)) }
+                .launchTowerCheckID("solo-text")
+            if let starters = question.starters, !starters.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(starters, id: \.self) { line in
+                        Button { answer.wrappedValue.add(line) } label: { Label(line, systemImage: "plus") }
+                            .buttonStyle(.link).launchTowerCheckID("solo-starter-\(starters.firstIndex(of: line) ?? 0)")
+                    }
+                }
+            }
         case "many":
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(question.options) { option in
                     Toggle(option.label, isOn: Binding(get: { answer.wrappedValue.picked.contains(option.value) },
                                                        set: { _ in answer.wrappedValue.toggle(option.value) }))
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.checkbox).launchTowerCheckID("solo-many-\(option.value)")
                 }
             }
         case "choice":
@@ -130,7 +140,7 @@ struct SoloPane: View {
                     .launchTowerCheckID("solo-note")
             }
         default:
-            TextField(question.title, text: answer.value).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+            TextField(question.title, text: answer.value).textFieldStyle(.roundedBorder).frame(maxWidth: 320).launchTowerCheckID("solo-text")
         }
     }
 
@@ -184,7 +194,9 @@ struct SoloPane: View {
 
         private var list: some View {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element).textSelection(.enabled) }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    if let page = URL(string: line), page.scheme == "https" { Link(line, destination: page) } else { Text(line).textSelection(.enabled) }
+                }
             }
             .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
         }

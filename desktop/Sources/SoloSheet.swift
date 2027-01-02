@@ -40,6 +40,7 @@ struct SoloSheet: Decodable, Equatable, Sendable {
         let fix: String
         let value: String?
         let previous: Previous?
+        let starters: [String]?
 
         /// 保存した値を、画面の言葉にする。
         func label(_ value: String) -> String {
@@ -100,6 +101,12 @@ struct SoloAnswer: Equatable, Sendable {
         var now = picked
         if now.contains(choice) { now.remove(choice) } else if choice == "none" { now = ["none"] } else { now.insert(choice); now.remove("none") }
         value = now.sorted().joined(separator: ",")
+    }
+
+    /// 用意した文を、書いてある文の次の行に足す。もうあれば足さない。
+    mutating func add(_ line: String) {
+        let lines = value.split(separator: "\n").map(String.init)
+        if !lines.contains(line) { value = (lines + [line]).joined(separator: "\n") }
     }
 
     func needsNote(_ question: SoloSheet.Question) -> Bool { question.note_for.contains(value) }
