@@ -6,10 +6,12 @@ ui-delay がある間は応答を遅らせ、実行中の表示を確認でき�
 list-fault.json がある間は、`list` の応答をその中身にする。一覧を読めないときの表示を確認する。
 go-fixture.json・submit-fixture.json・start-fixture.json がある間は、`go`・`submit`・`start` の応答をその中身にし、
 受けた引数を calls.jsonl に残す。実際のビルドやストアへの送信、設定の保存はしない。
+solo-world.json がある間は、`solo` を solo_world.py（模擬のストアにつないだ本物の配信エンジン）に渡す。
 アプリは `worker` で常駐させて使うので、同じ約束（最初の1行が合図、1要求に1行の応答）で答える。
 要求ごとに本物のエンジンを単発で動かすので、常駐側の状態は持ち越さない。
 """
 import json
+from multiprocessing.connection import Client
 from pathlib import Path
 import subprocess
 import sys
@@ -61,9 +63,15 @@ def run(arguments, stdin=None):
             return b'{"error":"unexpected device in UI check"}', 0
         result = workspace / "device-result.json"
         return result.read_bytes() if result.exists() else b'{"error":"missing device fixture"}', 0
+    world = workspace / "solo-world.json"
+    if arguments[:1] == ["solo"] and world.exists():
+        place = json.loads(world.read_text())
+        with Client(("127.0.0.1", place["port"]), authkey=bytes.fromhex(place["key"])) as server:
+            server.send(arguments[1:])
+            return json.dumps(server.recv(), ensure_ascii=False).encode(), 0
     if arguments == ["list"] and list_fault.exists():
         return list_fault.read_bytes(), 0
-    answer = workspace / f"{arguments[0]}-fixture.json" if arguments and arguments[0] in ("go", "submit", "start") else None
+    answer = workspace / f"{arguments[0]}-fixture.json" if arguments and arguments[0] in ("go", "submit", "start", "solo") else None
     if arguments and arguments[0] == "prepare" and (workspace / "go-fixture.json").exists():
         with open(workspace / "calls.jsonl", "a") as calls:
             calls.write(json.dumps(arguments) + "\n")

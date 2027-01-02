@@ -50,6 +50,13 @@ struct SharedDeliveryUIChecks {
                     show(window, workspace: workspace)
                     try await Task.sleep(for: .seconds(600))
                 }
+                // 1つのアプリを最後まで通す検査は時間がかかるので、もう1つのアプリとして同時に流す。
+                if ProcessInfo.processInfo.environment["LAUNCHTOWER_UI_SOLO_WORLD"] != nil {
+                    try await checkSoloJourney(window, workspace: workspace)
+                    try "pass".write(to: result, atomically: true, encoding: .utf8)
+                    app.terminate(nil)
+                    return
+                }
                 try await checkUnreadableList(window, workspace: workspace)
                 try await check(window, workspace: workspace, board: board)
                 try await checkJourney(window, workspace: workspace)
@@ -294,6 +301,7 @@ struct SharedDeliveryUIChecks {
         try await checkSimpleStore(window, workspace: workspace)
         try await checkSimpleReview(window, workspace: workspace)
         try await checkPractice(window, workspace: workspace)
+        try await checkSolo(window, workspace: workspace)
     }
 
     /// 一覧が空のときに練習を中断。画面を作り直し、明示的に選んだときだけ追加画面に移る。
@@ -455,6 +463,213 @@ struct SharedDeliveryUIChecks {
         guard DeliveryCheckAnchor.views["simple-review-submit"] == nil, window.attachedSheet == nil else {
             throw Failure(description: "全文のない確認票で承認できます")
         }
+    }
+
+    /// 質問に答えて進める画面。点を全部見るまで「問題ない」で進まず、答えたら保存し、続きを進め、確認票だけを渡す。
+    private static func checkSolo(_ window: NSWindow, workspace: URL) async throws {
+        let answer = workspace.appendingPathComponent("solo-fixture.json")
+        let log = workspace.appendingPathComponent("calls.jsonl")
+        func calls() -> [[String]] {
+            ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n")
+                .compactMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }.filter { $0.first == "solo" }
+        }
+        func respond(_ phase: String, _ headline: String, _ rest: [String: Any]) throws {
+            var sheet: [String: Any] = ["app": "fixture", "name": "Fixture", "release": ios, "version": "1.0.12", "build": "108", "phase": phase,
+                                        "headline": headline, "questions": [], "problems": [], "waiting": [], "later": 0, "can_run": true]
+            sheet.merge(rest) { $1 }
+            try JSONSerialization.data(withJSONObject: ["solo": sheet]).write(to: answer)
+        }
+        func question(_ id: String, _ ask: String, points: [[String: String]] = []) -> [String: Any] {
+            ["id": id, "kind": "choice", "title": ask, "ask": ask, "how": "iPhoneで開いて確かめます。", "link": "https://example.com", "stamp": "s-\(id)",
+             "evidence": ["最新の版 1.0.12（108）"], "points": points, "note_for": ["problem"], "problem": false, "fix": "",
+             "options": [["value": "ok", "label": "問題ない"], ["value": "problem", "label": "問題がある"]]]
+        }
+        defer { try? FileManager.default.removeItem(at: answer) }
+        // いくつでも選べる質問と、前の判断がある点検の指摘。見た目だけを残す。
+        var many = question("many", "端末の外へ送る情報は、どれですか。")
+        many["kind"] = "many"
+        many["options"] = [["value": "contact_info", "label": "連絡先（名前・メールアドレス・電話番号など）"], ["value": "usage", "label": "使い方の記録（操作・利用状況）"]]
+        var judged = question("judged", "暗号化の申告（ITSAppUsesNonExemptEncryption）がありません。どうしますか。")
+        judged["options"] = [["value": "fixed", "label": "アプリを直した（点検をやり直す）"], ["value": "na", "label": "このアプリには当てはまらない（理由を書く）"]]
+        judged["note_for"] = ["na"]
+        judged["previous"] = ["value": "na", "label": "このアプリには当てはまらない", "note": "App Store Connectの画面で答えている"]
+        for (name, item) in [("solo-many", many), ("solo-finding", judged)] {
+            try respond("work", "", ["questions": [item]])
+            window.contentView = NSHostingView(rootView: SoloPane(workspace: workspace, opening: ios, finished: {}) { _ in })
+            window.setContentSize(NSSize(width: 660, height: 580))
+            try await Task.sleep(for: .seconds(1))
+            _ = try await anchor("solo-ask")
+            if name == "solo-finding" { try await click("solo-option-na", in: window, whileBusy: true); _ = try await anchor("solo-note") }
+            try await capture(window, workspace: workspace, name: name)
+        }
+        try? FileManager.default.removeItem(at: log)
+        try respond("begin", "", ["questions": [question("first", "起動して、主な画面を開けますか？"),
+                                                question("second", "次の点は、すべて合っていますか？", points: [["id": "a", "label": "アプリ名"], ["id": "b", "label": "サポートのURL"]])]])
+        var approved: [String] = []
+        window.contentView = NSHostingView(rootView: SoloPane(workspace: workspace, opening: ios, finished: {}) { approved.append($0.action) })
+        window.setContentSize(NSSize(width: 660, height: 580))
+        _ = try await anchor("solo-ask")
+        try await capture(window, workspace: workspace, name: "solo-question")
+        try await click("solo-option-ok", in: window, whileBusy: true)
+        try await Task.sleep(for: .milliseconds(400))
+        try await capture(window, workspace: workspace, name: "solo-points")
+        // 点を見ていない「問題ない」は、次へ進まず、保存もしない。
+        try await click("solo-option-ok", in: window, whileBusy: true)
+        _ = try await anchor("solo-error")
+        guard calls().count == 1 else { throw Failure(description: "確かめていない点があるのに、答えを保存しました") }
+        try respond("work", "答えは済みました。続きを進められます。", [:])
+        try await click("solo-option-problem", in: window, whileBusy: true)
+        _ = try await anchor("solo-note")
+        guard calls().count == 1 else { throw Failure(description: "理由のない「問題がある」を保存しました") }
+        try await capture(window, workspace: workspace, name: "solo-note")
+        window.contentView = NSHostingView(rootView: SoloPane(workspace: workspace, opening: ios, finished: {}) { approved.append($0.action) })
+        _ = try await anchor("solo-headline")
+        try respond("work", "止まっている所があります。", ["problems": [["code": "build", "title": "ビルドに失敗しました", "why": "署名の証明書が見つかりません。",
+                                                          "do": "Xcodeの設定で、開発者のアカウントにサインインします。", "details": ["No signing certificate"]]]])
+        try await click("solo-run", in: window, whileBusy: true)
+        for _ in 0..<100 where calls().last != ["solo", ios, "--run", "--to-store"] { try await Task.sleep(for: .milliseconds(100)) }
+        guard calls().last == ["solo", ios, "--run", "--to-store"] else { throw Failure(description: "続きの作業が呼ばれていません") }
+        try await Task.sleep(for: .milliseconds(600))
+        try await capture(window, workspace: workspace, name: "solo-problem")
+        try respond("approve", "審査に提出できます。", ["can_run": false, "approval": ["action": "submit", "title": "審査に提出", "release": ios]])
+        try await click("solo-run", in: window, whileBusy: true)
+        _ = try await anchor("solo-approve")
+        try await capture(window, workspace: workspace, name: "solo-approve")
+        guard approved.isEmpty else { throw Failure(description: "押す前に確認票へ進みました") }
+        try await click("solo-approve", in: window, whileBusy: true)
+        for _ in 0..<50 where approved.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        guard approved == ["submit"] else { throw Failure(description: "確認票へ進みません") }
+    }
+
+    /// 公開中のアプリの次のバージョンを、画面を押すだけで、登録から公開の確認まで通す。配信エンジンは本物、ストア・ビルド・Touch ID は模擬。
+    private static func checkSoloJourney(_ window: NSWindow, workspace: URL) async throws {
+        let script = Bundle.main.resourceURL?.appendingPathComponent("LaunchTowerTools/delivery/launchtower.py").path ?? ""
+        func engine(_ arguments: [String]) async throws -> Data {
+            try await Task.detached { try LaunchTowerBridge.shared.call(script: script, workspace: workspace.path, arguments: ["solo"] + arguments) }.value
+        }
+        func sheet(_ target: String) async throws -> SoloSheet {
+            let response = try JSONDecoder().decode(SoloResponse.self, from: try await engine([target]))
+            guard let sheet = response.solo else { throw Failure(description: "質問を読めません \(response.error ?? "")") }
+            return sheet
+        }
+        func world(_ event: String) async throws -> [String: Any] {
+            let answer = try JSONSerialization.jsonObject(with: try await engine(["world", event])) as? [String: Any]
+            guard let state = answer?["world"] as? [String: Any] else { throw Failure(description: "模擬のストアが答えません \(answer ?? [:])") }
+            return state
+        }
+        var approval: SoloSheet.Approval?
+        func open(_ target: String) async throws {
+            // 「確認票を読む」で前の画面は閉じる。もう一度出し、前の画面のボタンを新しい画面のものと取り違えない。
+            window.isReleasedWhenClosed = false
+            window.contentView = NSView()
+            for _ in 0..<100 where DeliveryCheckAnchor.views.keys.contains(where: { $0.hasPrefix("solo-") }) { try await Task.sleep(for: .milliseconds(50)) }
+            window.contentView = NSHostingView(rootView: SoloPane(workspace: workspace, opening: target, finished: {}) { approval = $0 })
+            window.setContentSize(NSSize(width: 660, height: 580))
+            window.makeKeyAndOrderFront(nil)
+        }
+        func write(_ text: String, at id: String) async throws {
+            try await click(id, in: window, whileBusy: true)
+            try await Task.sleep(for: .milliseconds(200))
+            // アプリが前面にないときは、押しても入力欄が選ばれない。画面にある入力欄を選ぶ。
+            if !(window.firstResponder is NSTextView) {
+                func field(_ view: NSView) -> NSView? {
+                    if (view as? NSTextView)?.isEditable == true || (view as? NSTextField)?.isEditable == true { return view }
+                    return view.subviews.lazy.compactMap(field).first
+                }
+                if let found = window.contentView.flatMap(field) { window.makeFirstResponder(found) }
+            }
+            guard let field = window.firstResponder as? NSTextView else {
+                throw Failure(description: "入力欄を開けません \(id) \(String(describing: window.firstResponder)) key=\(window.isKeyWindow)")
+            }
+            field.selectAll(nil)
+            field.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        var target = "shelf"
+        var answered = 0
+        var runs = 0
+        var photographed: Set<String> = []
+        var known: [String: SoloSheet.Question] = [:]
+        // 画面に出ているものだけを見て、本人と同じように押す。確認票のボタンか、公開の終わりまで続ける。
+        func advance() async throws {
+            var still = 0
+            while still < 1500 {
+                let shown = DeliveryCheckAnchor.views
+                if shown["solo-approve"] != nil {
+                    try await capture(window, workspace: workspace, name: "world-approve-\(approval?.action ?? "first")")
+                    try await click("solo-approve", in: window, whileBusy: true)
+                    return
+                }
+                if shown["solo-run"] != nil, shown["solo-state"] != nil {
+                    runs += 1
+                    guard runs <= 40 else { throw Failure(description: "「続きを進める」を押しても先へ進みません") }
+                    try await click("solo-run", in: window, whileBusy: true)
+                    try await Task.sleep(for: .milliseconds(300))
+                    still = 0
+                    continue
+                }
+                guard let id = shown.keys.first(where: { $0.hasPrefix("solo-question-") })?.dropFirst("solo-question-".count).description else {
+                    if shown["solo-headline"] != nil, try await sheet(target).phase == "done" { return }
+                    still += 1
+                    try await Task.sleep(for: .milliseconds(100))
+                    continue
+                }
+                if known[id] == nil {
+                    let now = try await sheet(target)
+                    target = now.target
+                    known = Dictionary(uniqueKeysWithValues: now.questions.map { ($0.id, $0) })
+                }
+                guard let question = known.removeValue(forKey: id) else { still += 1; try await Task.sleep(for: .milliseconds(100)); continue }
+                for point in question.points { try await click("solo-point-\(point.id)", in: window, whileBusy: true) }
+                if photographed.insert(question.points.isEmpty ? question.kind : "points").inserted {
+                    try await capture(window, workspace: workspace, name: "world-\(question.points.isEmpty ? question.kind : "points")")
+                }
+                switch question.kind {
+                case "choice":
+                    guard let first = question.options.first else { throw Failure(description: "選べる答えがありません \(id)") }
+                    try await click("solo-option-\(first.value)", in: window, whileBusy: true)
+                    if question.note_for.contains(first.value) {
+                        try await write("内容を読んで確かめた理由", at: "solo-note")
+                        try await click("solo-next", in: window, whileBusy: true)
+                    }
+                case "many":
+                    guard let first = question.options.first else { throw Failure(description: "選べる答えがありません \(id)") }
+                    try await click("solo-many-\(first.value)", in: window, whileBusy: true)
+                    try await click("solo-next", in: window, whileBusy: true)
+                default:
+                    if question.starters?.isEmpty == false {
+                        // 用意した文を押して入れ、書き足す。
+                        try await click("solo-starter-0", in: window, whileBusy: true)
+                        try await click("solo-starter-1", in: window, whileBusy: true)
+                        try await Task.sleep(for: .milliseconds(200))
+                        try await capture(window, workspace: workspace, name: "world-notes")
+                    } else if (question.value ?? "").isEmpty { try await write("・並べ替えを速くしました。", at: "solo-text") }
+                    try await click("solo-next", in: window, whileBusy: true)
+                }
+                answered += 1
+                still = 0
+                // 押した質問が画面から消えるのを待つ。最後の答えは、保存が終わると次の画面に変わる。
+                for _ in 0..<600 where DeliveryCheckAnchor.views["solo-question-\(id)"] != nil { try await Task.sleep(for: .milliseconds(50)) }
+            }
+            throw Failure(description: "画面が先へ進みません \(DeliveryCheckAnchor.views.keys.sorted())")
+        }
+        try await open(target)
+        try await advance()
+        guard approval?.action == "submit", let version = approval?.release else { throw Failure(description: "提出の確認票へ進みません \(String(describing: approval))") }
+        target = version
+        guard try await world("approve")["version"] as? String == "WAITING_FOR_REVIEW" else { throw Failure(description: "審査に出ていません") }
+        _ = try await world("reviewed")
+        known = [:]
+        try await open(target)
+        try await advance()
+        guard approval?.action == "publish" else { throw Failure(description: "公開の確認票へ進みません \(String(describing: approval))") }
+        let published = try await world("approve")["published"] as? [String: String]
+        guard published == ["version": "1.1.2", "build": "114"] else { throw Failure(description: "公開したものが違います \(String(describing: published))") }
+        known = [:]
+        try await open(target)
+        try await advance()
+        guard try await sheet(target).phase == "done" else { throw Failure(description: "公開の確認まで進みません") }
+        try await capture(window, workspace: workspace, name: "world-done")
+        FileHandle.standardError.write(Data("solo journey: \(answered) answers, published 1.1.2 (114)\n".utf8))
     }
 
     /// その場の質問。選択肢が同じ重さのボタンで並び、押すと、その答えだけを保存する。応答は合成で、設定は変えない。

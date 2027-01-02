@@ -168,6 +168,13 @@ def build_parser():
     going.add_argument("--only-release", help="確認した一覧のうち再点検する1版。提出には使用不可")
     going.add_argument("--expected-release", action="append", metavar="ID",
                        help="--to-store --draft-only の対象版を照合する。進行中の全版について1件ずつ指定")
+    alone = commands.add_parser("solo", help="公開中のiOSアプリの次の版を、質問に答えるだけで進める。エージェントは要らない")
+    alone.add_argument("id", help="登録済みのアプリID、またはバージョンのID")
+    alone.add_argument("--run", action="store_true", help="自動でできる作業を、止まるまで進める")
+    alone.add_argument("--to-store", action="store_true",
+                       help="--run と併用し、ストアの値を読む。本人が「送ってよい」と答えた版だけ、ビルドと下書きも送る。審査提出と公開はしない")
+    alone.add_argument("--answers-json", help="本人の答え。画面の質問ごとに、value・stamp・note・points をJSONで指定する")
+    alone.add_argument("--wait", type=int, metavar="分", help="別のビルドやメモリ不足が収まるのを待つ上限（0〜120分、既定は10分）")
     plan = commands.add_parser("fix-plan", help="ガード指摘の修正案を読み取りだけで表示する（ファイルは変更しない）")
     plan.add_argument("id", nargs="?", help="登録済みの対象版")
     plan.add_argument("--repo", type=Path, help="登録前に確認するアプリのフォルダ")

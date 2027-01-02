@@ -326,7 +326,9 @@ bash ~/repositories/LaunchTower/agent-os/hooks/launchtower-guard.sh /path/to/you
 
 ### Updating an app that is already published
 
-Start with `python3 delivery/launchtower.py update` before building or editing the store listing. It registers the live app for its next version, runs the audits, and `update-status` shows what carries over from the previous version and everything only you can do, asked once. The exact options are in [the store guide](agent-os/guides/STORE-WORK.md#update-a-published-app).
+For an iOS app you can do this without an AI assistant: choose 「次のバージョンを準備…」 in the Mac app, answer its questions, and press 「続きを進める」. In a terminal, `python3 delivery/launchtower.py solo <app ID>` does the same. Submitting and publishing still ask you to confirm with Touch ID.
+
+With an assistant, start with `python3 delivery/launchtower.py update` before building or editing the store listing. It registers the live app for its next version, runs the audits, and `update-status` shows what carries over from the previous version and everything only you can do, asked once. The exact options are in [the store guide](agent-os/guides/STORE-WORK.md#update-a-published-app).
 
 ## If something goes wrong
 

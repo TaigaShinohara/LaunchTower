@@ -67,7 +67,7 @@ build_app() {
   build_icon
   sync_file "$here/Resources/audit_bridge.py" "$resources/audit_bridge.py"
   sync_files_to_dir "$resources/delivery" \
-    "$repo/delivery/"{launchtower,owner_auth,lazy,ledger,readings,registration,submission,cli_parser,storegate,envnames,workspace_location,workspace_migration,ledger_backup,claims,assets,builds,stores,apple_screen,apple_assets,apple_results,testing,jdk,preflight,workflow,play_screen,readback,approval,intake,adb_inventory,requirements,leadtimes,idrules,start,fixplan,appleauth,flight,journey,update,pages,uploads,testers,contacts,listing_copy,regions,products,suggest,screenshot_sizes,app_preview,video_probe,store_lookup,creative_assets,policy_pages,device_capture,png_pixels,store_locales,android_capture,play_sizes,device_import,no_alpha,play_account,developer,naming,question_guide,health_terms,dependencies,autopilot,build_settings,standing,storestate,source_version,locale_check,locale_edit,repo_hints,xcproj,existing_listing,apple_signing,buildlog,privacy_text,compose,compose_helper,compose_layout,compose_feature,chrome_trial,chrome_driver,chrome_draft,chrome_draft_compare,chrome_draft_evidence,chrome_qa,chrome_listing,chrome_rehearsal,osg_texts,wording,audit_text}.py
+    "$repo/delivery/"{launchtower,owner_auth,lazy,ledger,readings,registration,submission,cli_parser,storegate,envnames,workspace_location,workspace_migration,ledger_backup,claims,assets,builds,stores,apple_screen,apple_assets,apple_results,testing,jdk,preflight,workflow,play_screen,readback,approval,intake,adb_inventory,requirements,leadtimes,idrules,start,fixplan,appleauth,flight,journey,update,pages,uploads,testers,contacts,listing_copy,regions,products,suggest,screenshot_sizes,app_preview,video_probe,store_lookup,creative_assets,policy_pages,device_capture,png_pixels,store_locales,android_capture,play_sizes,device_import,no_alpha,play_account,developer,naming,question_guide,health_terms,dependencies,autopilot,build_settings,standing,storestate,source_version,locale_check,locale_edit,repo_hints,xcproj,existing_listing,apple_signing,buildlog,privacy_text,compose,compose_helper,compose_layout,compose_feature,chrome_trial,chrome_driver,chrome_draft,chrome_draft_compare,chrome_draft_evidence,chrome_qa,chrome_listing,chrome_rehearsal,osg_texts,wording,audit_text,solo}.py
   sync_file "$repo/delivery/chrome_driver.cjs" "$resources/delivery/chrome_driver.cjs"
   sync_file "$repo/delivery/chrome_draft_browser.js" "$resources/delivery/chrome_draft_browser.js"
   sync_file "$repo/delivery/compose_render.swift" "$resources/delivery/compose_render.swift"
@@ -96,7 +96,7 @@ build_app() {
   fi
   sync_files_to_dir "$resources/data" \
     "$repo/data/rejection-patterns.json" "$repo/data/ruling-register.json" \
-    "$repo/data/regulatory-deadlines.json" "$repo/data/store-lead-times.json" "$repo/data/store-id-rules.json" "$repo/data/update-checks.json" "$repo/data/pages-hosting.json" "$repo/data/store-contacts.json" "$repo/data/store-distribution-regions.json" "$repo/data/store-screenshot-sizes.json" "$repo/data/store-play-screenshot-rules.json" "$repo/data/store-app-preview-specs.json" "$repo/data/store-lookup-facts.json" "$repo/data/store-creative-assets.json" "$repo/data/policy-sentences.json" "$repo/data/store-locales.json" "$repo/data/play-account-restrictions.json" "$repo/data/health-declaration-terms.json" "$repo/data/dependency-declarations.json" "$repo/data/store-screenshot-composition.json" "$repo/data/listing-vocabulary.json" "$repo/data/guard-purpose-strings.json"
+    "$repo/data/regulatory-deadlines.json" "$repo/data/store-lead-times.json" "$repo/data/store-id-rules.json" "$repo/data/update-checks.json" "$repo/data/pages-hosting.json" "$repo/data/store-contacts.json" "$repo/data/store-distribution-regions.json" "$repo/data/store-screenshot-sizes.json" "$repo/data/store-play-screenshot-rules.json" "$repo/data/store-app-preview-specs.json" "$repo/data/store-lookup-facts.json" "$repo/data/store-creative-assets.json" "$repo/data/policy-sentences.json" "$repo/data/store-locales.json" "$repo/data/play-account-restrictions.json" "$repo/data/health-declaration-terms.json" "$repo/data/dependency-declarations.json" "$repo/data/store-screenshot-composition.json" "$repo/data/listing-vocabulary.json" "$repo/data/guard-purpose-strings.json" "$repo/data/solo-questions.json"
   mkdir -p "$resources/templates"
   sync_file "$repo/templates/app-review-readiness.json" "$resources/templates/app-review-readiness.json"
   sync_files_to_dir "$resources" "$repo/LICENSE" "$repo/NOTICE" "$repo/VERSION"
@@ -132,7 +132,7 @@ case "${1:-}" in
     swift_build "$here/Sources/LaunchTowerBridge.swift" "$here/Sources/ThumbnailCache.swift" \
       "$here/Tests/BridgeAndThumbnailChecks.swift" -o "$build/BridgeAndThumbnailChecks"
     "$build/BridgeAndThumbnailChecks"
-    swift_build "$here/Sources/DeliveryCommandText.swift" \
+    swift_build "$here/Sources/DeliveryCommandText.swift" "$here/Sources/SoloSheet.swift" \
       "$here/Tests/DeliveryCommandTextChecks.swift" -o "$build/DeliveryCommandTextChecks"
     "$build/DeliveryCommandTextChecks"
     swift_build "$here/Sources/WorkspaceLocation.swift" \

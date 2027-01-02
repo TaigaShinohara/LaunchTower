@@ -14,7 +14,7 @@ printf 'Launch Tower UI fixture: %s\nState: %s\n' "$qa_dir" "$workspace"
 LAUNCHTOWER_SWIFT_JOBS=1 LAUNCHTOWER_DESKTOP_BUILD_DIR="$build" bash "$here/build.sh"
 xcrun --sdk macosx swiftc -swift-version 6 -D LAUNCHTOWER_UI_CHECK -target "$(uname -m)-apple-macosx14.0" \
   -j 1 -module-cache-path "$build/ModuleCache" \
-  "$here/Sources/SharedDeliveryView.swift" "$here/Sources/TestingPane.swift" "$here/Sources/ResumePane.swift" "$here/Sources/ReleaseIntakePane.swift" "$here/Sources/StartGuidePane.swift" "$here/Sources/StartGuideChoices.swift" "$here/Sources/StartGuideChoiceViews.swift" "$here/Sources/DeveloperAccountPane.swift" "$here/Sources/FirstRunView.swift" "$here/Sources/MissingQuestionsPane.swift" "$here/Sources/DeveloperToolsHelp.swift" "$here/Sources/StoreIdsPane.swift" "$here/Sources/LaunchTowerView.swift" "$here/Sources/JourneyRail.swift" "$here/Sources/SimpleStatus.swift" "$here/Sources/FlightProgress.swift" "$here/Sources/SimpleStatusView.swift" "$here/Sources/ReleaseListModel.swift" "$here/Sources/ReleaseRow.swift" "$here/Sources/ClaimStrip.swift" "$here/Sources/GlassSurface.swift" \
+  "$here/Sources/SharedDeliveryView.swift" "$here/Sources/TestingPane.swift" "$here/Sources/ResumePane.swift" "$here/Sources/ReleaseIntakePane.swift" "$here/Sources/StartGuidePane.swift" "$here/Sources/StartGuideChoices.swift" "$here/Sources/StartGuideChoiceViews.swift" "$here/Sources/DeveloperAccountPane.swift" "$here/Sources/FirstRunView.swift" "$here/Sources/MissingQuestionsPane.swift" "$here/Sources/SoloSheet.swift" "$here/Sources/SoloPane.swift" "$here/Sources/DeveloperToolsHelp.swift" "$here/Sources/StoreIdsPane.swift" "$here/Sources/LaunchTowerView.swift" "$here/Sources/JourneyRail.swift" "$here/Sources/SimpleStatus.swift" "$here/Sources/FlightProgress.swift" "$here/Sources/SimpleStatusView.swift" "$here/Sources/ReleaseListModel.swift" "$here/Sources/ReleaseRow.swift" "$here/Sources/ClaimStrip.swift" "$here/Sources/GlassSurface.swift" \
   "$here/Sources/LaunchTowerBridge.swift" "$here/Sources/ThumbnailCache.swift" "$here/Sources/DeliveryCommandText.swift" "$here/Sources/ReleaseNotice.swift" \
   "$here/Sources/ReleaseFlow.swift" "$here/Sources/DeliveryInputs.swift" "$here/Sources/DeliveryFlow.swift" \
   "$here/Sources/ArchiveInspection.swift" "$here/Sources/DeliveryAudit.swift" "$here/Sources/DeliveryStore.swift" \
@@ -141,20 +141,55 @@ if report["state"] != "ready":
     sys.exit(f"登録の手前まで進みません: {report['state']}")
 PY
 
-LAUNCHTOWER_UI_STATE_ROOT="$state_root" bash "$here/run-ui-check.sh" "$bundle" "$workspace" python3 -c '
+# 画面だけで、次のバージョンを登録から公開の確認まで通す。模擬のストアにつないだ、もう1つの検査用アプリで同時に流す。
+journey_workspace="$(mktemp -d "$state_root/storegate-delivery-solo.XXXXXX")"
+journey_log="$qa_dir/solo-journey.log"
+python3 "$here/Tests/solo_world.py" "$here/../delivery" "$journey_workspace" > "$qa_dir/solo-world.log" 2>&1 &
+world_pid=$!
+journey_pid=""
+stop_journey() {
+    kill "$world_pid" 2>/dev/null || true
+    if [[ -n "$journey_pid" ]]; then kill "$journey_pid" 2>/dev/null || true; fi
+}
+trap stop_journey EXIT
+for _ in $(seq 300); do
+    if [[ -f "$journey_workspace/solo-world.json" ]]; then break; fi
+    if ! kill -0 "$world_pid" 2>/dev/null; then break; fi
+    sleep 0.2
+done
+if [[ ! -f "$journey_workspace/solo-world.json" ]]; then
+    cat "$qa_dir/solo-world.log"
+    printf '模擬のストアを用意できません。\n'
+    exit 1
+fi
+
+wait_for_result='
 from pathlib import Path
 import sys, time
 
 result = Path(sys.argv[1]) / "ui-result.txt"
-pid = int(sys.argv[2])
-for _ in range(1200):
+pid = int(sys.argv[3])
+for _ in range(2000):
     if result.exists():
         message = result.read_text()
         if message != "pass":
             sys.exit(message)
-        print("GUI check passed. Unreadable list and retry, intake save and reopen, preflight, invitation, QA history, approval packet, and journey rail.")
+        print("GUI check passed. " + sys.argv[2])
         break
     time.sleep(0.3)
 else:
     sys.exit(f"Launch Tower GUI test PID {pid} did not finish.")
-' "$workspace"
+'
+LAUNCHTOWER_UI_SOLO_WORLD=1 LAUNCHTOWER_UI_STATE_ROOT="$state_root" bash "$here/run-ui-check.sh" "$bundle" "$journey_workspace" \
+    python3 -c "$wait_for_result" "$journey_workspace" "The next version of an app, from its registration to its publication, by the screen only." > "$journey_log" 2>&1 &
+journey_pid=$!
+
+main_status=0
+LAUNCHTOWER_UI_STATE_ROOT="$state_root" bash "$here/run-ui-check.sh" "$bundle" "$workspace" \
+    python3 -c "$wait_for_result" "$workspace" "Unreadable list and retry, intake save and reopen, preflight, invitation, QA history, approval packet, and journey rail." || main_status=$?
+journey_status=0
+wait "$journey_pid" || journey_status=$?
+journey_pid=""
+cat "$journey_log"
+if (( journey_status )); then cat "$qa_dir/solo-world.log"; fi
+exit $(( main_status || journey_status ))

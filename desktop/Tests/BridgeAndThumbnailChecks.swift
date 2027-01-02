@@ -526,12 +526,17 @@ struct BridgeAndThumbnailChecks {
         expect(LaunchTowerBridge.timeLimit(for: ["resume", "x", "--phase", "test", "--run"]) > 7200 + 3600,
                "limits: resume --run may build, test and upload in a row")
         expect(LaunchTowerBridge.timeLimit(for: ["go", "x"]) > 2 * 7200, "limits: go may build more than one version")
+        expect(LaunchTowerBridge.timeLimit(for: ["solo", "x", "--run", "--to-store"]) > 7200 + 3600,
+               "limits: solo --run may build and upload in a row")
+        expect(!LaunchTowerBridge.writesToStore(["solo", "x"]) && !LaunchTowerBridge.continuesAfterQuit(["solo", "x"]),
+               "solo without answers only reads")
+        expect(LaunchTowerBridge.continuesAfterQuit(["solo", "x", "--answers-json", "{}"]), "solo keeps saving answers after quit")
         expect(LaunchTowerBridge.timeLimit(for: ["list"]) <= 300, "limits: a list does not wait for long")
         expect(LaunchTowerBridge.timeLimit(for: ["prepare"]) > LaunchTowerBridge.timeLimit(for: ["prepare", "x"]),
                "limits: preparing every app waits longer than one app")
         for command in [["submit", "x"], ["publish", "x", "--use-approval"], ["upload-build", "x"], ["draft", "x"],
                         ["review-draft", "x"], ["review-signin", "x"], ["review-contact", "x"],
-                        ["data-safety", "x", "--send"], ["resume", "x", "--phase", "test", "--run"], ["go", "x", "--to-store"]] {
+                        ["data-safety", "x", "--send"], ["resume", "x", "--phase", "test", "--run"], ["go", "x", "--to-store"], ["solo", "x", "--run", "--to-store"]] {
             expect(LaunchTowerBridge.writesToStore(command), "store writes: \(command)")
         }
         for command in [["list"], ["status", "x"], ["store-status", "x"], ["data-safety", "x"], ["prepare", "x"],

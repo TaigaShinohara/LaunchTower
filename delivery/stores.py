@@ -420,6 +420,10 @@ class Apple:
             raise StoreError("App Store ConnectのアプリとBundle IDが一致しません。")
 
     def configured_territories(self):
+        return sorted(code for code, available in self.territory_choices().items() if available)
+
+    def territory_choices(self):
+        """Every territory Apple sells in, and whether this app is sold there."""
         availability = self.client.request(f"/v1/apps/{self.app}/appAvailabilityV2")["data"]
         identifier = availability["id"]
         if availability["type"] != "appAvailabilities" or not re.fullmatch(r"[A-Za-z0-9_-]+", identifier):
@@ -437,7 +441,7 @@ class Apple:
             territories[code] = available
         if not territories:
             raise StoreError("App Store Connectの配信地域を取得できません。")
-        return sorted(code for code, available in territories.items() if available)
+        return territories
 
     def price_schedule(self, territories):
         problem = "App Store Connectの配信地域と価格を読み戻せません。管理画面で照合してください。"
