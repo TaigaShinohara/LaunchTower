@@ -566,12 +566,12 @@ def extra_questions(db, profile, release, state):
                                fingerprint([report["revision"], before]),
                                choices=[{"value": "ok", "label": "全部同じ"}, {"value": "change", "label": "違うものがある（1つずつ答える）"}],
                                evidence=[f"{item['title']}: {choice_label(item, before[item['key']])}" for item in same]))
+        if "data" in {item["key"] for item in opened}:
+            opened = [item for item in opened if item["key"] != "data_types"]  # Asked only once the app is known to send something.
         individually = [item for item in opened if item not in same or (saved(db, release, "intake-same") or {}).get("value") == "change"]
         if (saved(db, release, "intake-same") or {}).get("value") == "change":
             rows = [row for row in rows if row["id"] != "intake-same"]
-        rows += [simple("intake:" + item["key"], "アプリについて", item["title"], report["revision"],
-                        choices=[option for option in item["options"] if option["value"] != intake.PENDING] or None,
-                        how=item.get("hint", ""), value=before.get(item["key"], "")) for item in individually]
+        rows += [about_app(item, report["revision"], before.get(item["key"], "")) for item in individually]
     checks = {item["name"]: item for item in state["checks"]}
     source = checks.get("source", {})
     if source.get("state") == "blocked" and source.get("audit_complete"):
@@ -625,7 +625,23 @@ def extra_questions(db, profile, release, state):
     return rows
 
 
+CODES = {"data_types": intake.DATA_TYPE_LABELS, "regulated": intake.REGULATED}
+
+
+def about_app(item, mark, value):
+    """One question about what the app is. A list of codes is a set of boxes to tick, never words to type."""
+    said = catalog()["about_app"].get(item["key"], {"ask": item["title"], "how": item.get("hint", "")})
+    codes = CODES.get(item["key"])
+    choices = [{"value": code, "label": label} for code, label in codes.items()] if codes else \
+        [option for option in item["options"] if option["value"] != intake.PENDING] or None
+    row = simple("intake:" + item["key"], "アプリについて", said["ask"], mark, choices=choices, how=said["how"], value=value,
+                 long=item["key"] == "test_plan")
+    return {**row, "kind": "many"} if codes else row
+
+
 def choice_label(item, value):
+    if item["key"] in CODES:
+        return "、".join(CODES[item["key"]].get(code, code) for code in value.split(","))
     return next((option["label"] for option in item["options"] if option["value"] == value), value)
 
 
@@ -746,6 +762,10 @@ def answer(folder, db, identifier, answers):
         if not isinstance(given, dict) or given.get("stamp") != question["stamp"]:
             raise ValueError(f"「{question['title']}」の中身が、画面を出したあとに変わりました。開き直して読み直してください。")
         value = given.get("value")
+        if question["kind"] == "many":
+            chosen = value.split(",") if isinstance(value, str) else []
+            if not set(chosen) <= {item["value"] for item in question["options"]} or "none" in chosen and len(chosen) > 1:
+                raise ValueError(f"「{question['title']}」の答えを選び直してください。")
         if question["kind"] == "choice" and value not in {item["value"] for item in question["options"]} or \
                 not isinstance(value, str) or not value.strip():
             raise ValueError(f"「{question['title']}」の答えを選んでください。")
@@ -1213,6 +1233,23 @@ def begin_sheet(folder, db, profile, parent):
             "approval": None, "later": 0, "answered": 0, "can_run": False}
 
 
+def earlier_answers(db, parent, target):
+    """What was decided about the app for the published version, or for the last version before it that was asked. They are
+    only offered: the person says whether each still holds."""
+    older = [json.loads(row["data"]) for row in db.execute(
+        "SELECT data FROM releases WHERE json_extract(data,'$.app')=? AND json_extract(data,'$.platform')='ios' "
+        "AND json_extract(data,'$.track')='production'", (parent["app"],))]
+    older = sorted((item for item in older if item["id"] != parent["id"]
+                    and version_key(item["version"]) + version_key(item["build"]) < version_key(parent["version"]) + version_key(parent["build"])),
+                   key=lambda item: version_key(item["version"]) + version_key(item["build"]), reverse=True)
+    found = {}
+    for release in (parent, *older):
+        for item in intake.checklist(release, target)["fields"]:
+            if item["value"] and item["value"] != intake.PENDING and (release is parent or item["key"] not in ("first", "price", "regions", "publication")):
+                found.setdefault(item["key"], item["value"])
+    return found
+
+
 def begin(folder, db, profile, parent, answers):
     """Register the next version from the person's answers: the numbers in the project, a copy of the published version's
     listing with the new release notes, and what stays the same."""
@@ -1245,8 +1282,7 @@ def begin(folder, db, profile, parent, answers):
     if place.exists():
         raise ValueError(f"この版のフォルダがもうあります: {place}。中身を確かめ、別のビルド番号で始めてください。")
     identifier = f"{profile['id']}/ios/{version}/{build}/production"
-    before = {item["key"]: item["value"] for item in intake.checklist(parent, target)["fields"]
-              if item["value"] and item["value"] != intake.PENDING}
+    before = earlier_answers(db, parent, target)
     if given["terms"] != "same":
         before = {key: value for key, value in before.items() if key not in ("price", "regions", "publication")}
     untouched = set_numbers(profile["repo"], version, build)

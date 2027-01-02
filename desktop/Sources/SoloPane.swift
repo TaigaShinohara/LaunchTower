@@ -80,6 +80,9 @@ struct SoloPane: View {
         }
         if let page = question.page { Link("開いて確かめる", destination: page) }
         if !question.evidence.isEmpty { EvidenceLines(lines: question.evidence) }
+        if question.kind == "choice" || question.kind == "many", let before = question.value, !before.isEmpty {
+            Text("前の版の答え: \(question.label(before))").font(.callout).foregroundStyle(Color.subtle)
+        }
         if let previous = question.previous {
             Text("前の答え: \(previous.label)\(previous.note.map { $0.isEmpty ? "" : "（\($0)）" } ?? "")。中身が変わったので、もう一度答えます。")
                 .font(.callout).foregroundStyle(Color.subtle)
@@ -98,6 +101,14 @@ struct SoloPane: View {
         case "long_text":
             TextEditor(text: answer.value).font(.body).frame(height: 130).accessibilityLabel(question.title)
                 .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4)) }
+        case "many":
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(question.options) { option in
+                    Toggle(option.label, isOn: Binding(get: { answer.wrappedValue.picked.contains(option.value) },
+                                                       set: { _ in answer.wrappedValue.toggle(option.value) }))
+                        .toggleStyle(.checkbox)
+                }
+            }
         case "choice":
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(question.options) { option in

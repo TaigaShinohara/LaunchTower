@@ -450,6 +450,24 @@ class BeginTests(World):
         self.assertEqual([commit], [item["value"] for item in offered])
         self.assertIn("作った時の最新", offered[0]["label"])
 
+    def test_answers_of_an_older_version_are_offered_and_code_lists_are_boxes(self):
+        older = {**self.parent, "id": f"{APP}/ios/1.0.0/90/production", "version": "1.0.0", "build": "90"}
+        save_config(self.db, "releases", older)
+        bare = {key: value for key, value in self.parent.items() if key != "intake"}
+        save_config(self.db, "releases", bare)
+        held = solo.earlier_answers(self.db, bare, self.profile["targets"]["ios"])
+        self.assertEqual(DECLARATIONS["encryption"], held["encryption"])
+        self.assertEqual("free", held["price"])
+        self.profile["targets"]["ios"].pop("declarations")
+        save_config(self.db, "profiles", self.profile)
+        page = self.begin()
+        self.assertIn("追加の申告が必要な分野・機能: どれもない", next(item for item in page["questions"] if item["id"] == "intake-same")["evidence"])
+        page = self.reply(page, {"intake-same": "change"})
+        boxes = next(item for item in page["questions"] if item["id"] == "intake:regulated")
+        self.assertEqual("many", boxes["kind"])
+        with self.assertRaisesRegex(ValueError, "選び直して"):
+            self.solo(page["release"], answers_json=json.dumps({boxes["id"]: {"value": "none,health", "stamp": boxes["stamp"], "points": [], "note": ""}}))
+
 
 class CatalogTests(unittest.TestCase):
     """What can be checked without running anything."""
@@ -461,6 +479,15 @@ class CatalogTests(unittest.TestCase):
         for name, text in solo.ROUTE.items():
             self.assertNotRegex(text, r"AI|エージェント|Claude|Codex", name)
             self.assertRegex(text, r"(ます|ません)。", name)
+
+    def test_every_question_about_the_app_is_said_in_plain_words(self):
+        said = solo.catalog()["about_app"]
+        for item in intake.checklist({"id": "a", "app": "a", "platform": "ios", "track": "production", "version": "1", "build": "1"},
+                                     {"platform": "ios", "locales": ["ja"], "bundle": "a.b"})["fields"]:
+            self.assertRegex(said[item["key"]]["ask"], r"か。$", item["key"])
+            row = solo.about_app(item, "s", "")
+            self.assertNotIn("カンマ", row["how"])
+            self.assertEqual(item["key"] in intake.CODE_LISTS, row["kind"] == "many", item["key"])
 
     def test_every_box_of_the_checklist_is_settled_by_something(self):
         book = solo.catalog()

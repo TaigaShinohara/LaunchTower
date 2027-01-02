@@ -55,6 +55,11 @@ struct DeliveryCommandTextChecks {
         answers["look"] = SoloAnswer(value: "maybe", note: "x", points: ["p1", "p2"])
         expect(!answers["look"]!.complete(look), "solo: only an offered choice counts")
         expect(SoloAnswers.json([:], for: sheet.questions) == nil, "solo: nothing to send")
+        var many = SoloAnswer()
+        many.toggle("health"); many.toggle("none")
+        expect(many.value == "none", "solo: none stands alone")
+        many.toggle("usage"); many.toggle("health")
+        expect(many.value == "health,usage", "solo: any number of boxes")
         expect(WorkLane.key(["solo", "a", "--run"]) == WorkLane.key(["go", "a"]) && WorkLane.key(["solo", "a/ios/1.1/2/production"]) == "a",
                "solo: shares the app's lane")
     }

@@ -35,6 +35,11 @@ struct SoloSheet: Decodable, Equatable, Sendable {
         let value: String?
         let previous: Previous?
 
+        /// 保存した値を、画面の言葉にする。
+        func label(_ value: String) -> String {
+            value.split(separator: ",").map { part in options.first { $0.value == part }?.label ?? String(part) }.joined(separator: "、")
+        }
+
         var page: URL? { URL(string: link).flatMap { $0.scheme == "https" ? $0 : nil } }
     }
 
@@ -81,11 +86,22 @@ struct SoloAnswer: Equatable, Sendable {
     var note = ""
     var points: Set<String> = []
 
+    /// いくつでも選べる質問で、印を付けたもの。
+    var picked: Set<String> { Set(value.split(separator: ",").map(String.init)) }
+
+    /// 印を付け外しする。「どれもない」は、ほかの印と一緒に付けない。
+    mutating func toggle(_ choice: String) {
+        var now = picked
+        if now.contains(choice) { now.remove(choice) } else if choice == "none" { now = ["none"] } else { now.insert(choice); now.remove("none") }
+        value = now.sorted().joined(separator: ",")
+    }
+
     func needsNote(_ question: SoloSheet.Question) -> Bool { question.note_for.contains(value) }
 
     /// 保存できる形か。挙がっている点を全部見るまで、理由が要る答えに理由を書くまでは、次へ進めない。
     func complete(_ question: SoloSheet.Question) -> Bool {
         let written = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if question.kind == "many" { return !picked.isEmpty && picked.isSubset(of: question.options.map(\.value)) }
         guard !written.isEmpty, question.kind != "choice" || question.options.contains(where: { $0.value == value }) else { return false }
         if needsNote(question), note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         return value != "ok" || points == Set(question.points.map(\.id))
@@ -116,7 +132,7 @@ enum SoloAnswers {
 
     /// 始めの値。番号のように、そのままでよいことが多い欄だけを埋めておく。選ぶ質問は、本人が押すまで空のままにする。
     static func opening(_ questions: [SoloSheet.Question]) -> [String: SoloAnswer] {
-        Dictionary(uniqueKeysWithValues: questions.filter { $0.kind != "choice" && !($0.value ?? "").isEmpty }
+        Dictionary(uniqueKeysWithValues: questions.filter { $0.kind != "choice" && $0.kind != "many" && !($0.value ?? "").isEmpty }
             .map { ($0.id, SoloAnswer(value: $0.value ?? "")) })
     }
 
